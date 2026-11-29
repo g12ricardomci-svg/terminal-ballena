@@ -1344,11 +1344,11 @@ def hay_version_nueva(cada_min=10, _ult={"t": 0.0}):
 
 
 # ----------------------------------------------------------------- ₿ BTC TENDENCIA (Williams, Donchian, Tortugas)
-SISTEMAS_4H = {"donchian": {"nombre": "DONCHIAN 20/10 4H + EMA 200", "entrar": 20, "salir": 10,
-                            "estudio": "+$149 en 1 año · 44 ops · gana 32% · caída máx $183"},
-               "tortugas": {"nombre": "TORTUGAS 55/20 4H + EMA 200", "entrar": 55, "salir": 20,
+SISTEMAS_4H = {"donchian": {"nombre": "DONCHIAN 20/10 4H + EMA 200 + VANTAGE", "entrar": 20, "salir": 10,
+                            "estudio": "+$179 en 1 año · 43 ops · gana 33% · caída máx $183"},
+               "tortugas": {"nombre": "TORTUGAS 55/20 4H + EMA 200 + VANTAGE", "entrar": 55, "salir": 20,
                             "estudio": "+$220 en 1 año · 21 ops · gana 33% · caída máx $156"}}
-ESTUDIO_WILLIAMS = "+$104 en 1 año · 98 ops · gana 48% · caída máx $90"
+ESTUDIO_WILLIAMS = "+$139 en 1 año · 93 ops · gana 49% · caída máx $90"
 
 
 def velas_4h(h1):
@@ -1404,6 +1404,12 @@ def tendencia_btc(estado, cargar=historial, ahora=None, enviar=True):
     mandar = (lambda txt: enviar_telegram(txt)[0]) if enviar else (lambda txt: True)
     n = 0
     h4 = velas_4h(h1)
+    vser = vantage_series(h1)["dir"] if CONFIG.get("filtro_vantage") else None          # voto 4H estilo Vantage
+    va_ok = lambda d, ts=None: vser is None or int(vser.loc[ts] if ts is not None else vser.iloc[-1]) == d
+    try:
+        va_txt = "\n" + linea_vantage(analisis_vantage(h1)) + " ✅ a favor" if vser is not None else ""
+    except Exception:
+        va_txt = ""
     for clave, cfg in SISTEMAS_4H.items():
         s = donchian_estado(h4, cfg["entrar"], cfg["salir"])
         pos = st.get(clave)
@@ -1420,7 +1426,7 @@ def tendencia_btc(estado, cargar=historial, ahora=None, enviar=True):
                     st[clave] = None
                     n += 1
             continue
-        if s["entra"]:
+        if s["entra"] and va_ok(s["entra"]):
             d = s["entra"]
             salida = s["sal_largo"] if d > 0 else s["sal_corto"]
             txt = (f"🟡 🐢 {'🟢 COMPRA' if d > 0 else '🔴 VENTA'} BTC/USD · {cfg['nombre']}\n"
@@ -1430,7 +1436,7 @@ def tendencia_btc(estado, cargar=historial, ahora=None, enviar=True):
                    f"🚪 Salida: cuando una vela 4H cierre {'bajo el mínimo' if d > 0 else 'sobre el máximo'} de "
                    f"{cfg['salir']} velas (hoy {fmt(salida)}) · te aviso\n"
                    f"💵 Con 0,01 lotes: hasta la salida de hoy ${_usd(abs(s['precio'] - salida)):.2f}\n"
-                   f"📊 Estudio: {cfg['estudio']} · ⚠ SL ancho: pensado para bank de $300 o más")
+                   f"📊 Estudio: {cfg['estudio']} · ⚠ SL ancho: pensado para bank de $300 o más{va_txt}")
             if mandar(txt):
                 st[clave] = {"dir": d, "entrada": s["precio"], "t": s["vela"]}
                 n += 1
@@ -1443,14 +1449,15 @@ def tendencia_btc(estado, cargar=historial, ahora=None, enviar=True):
                   f"{_usd(g):+.2f}$"):
             st["williams"] = None
             n += 1
-    elif w and w["disparo"] and not wp and st.get("williams_dia") != w["dia"]:
+    elif w and w["disparo"] and not wp and st.get("williams_dia") != w["dia"] and \
+            va_ok(w["dir"], pd.Timestamp(w["hora"])):
         d = w["dir"]
         txt = (f"🟡 ⚡ {'🟢 COMPRA' if d > 0 else '🔴 VENTA'} BTC/USD · LARRY WILLIAMS (ruptura de volatilidad)\n"
                f"📈 Superó apertura {fmt(w['apertura'])} {'+' if d > 0 else '−'} 0,7 × rango de ayer "
                f"({fmt(w['rango'])}) = {fmt(w['gatillo'])} · EMA 50 diaria a favor\n"
                f"🎯 Entrada: {fmt(w['gatillo'])}\n"
                f"🚪 Salida: en la apertura de mañana (00:00 UTC · 19:00 NY) · te aviso\n"
-               f"📊 Estudio: {ESTUDIO_WILLIAMS} · ⚠ sin SL en el estudio: pensado para bank de $300 o más")
+               f"📊 Estudio: {ESTUDIO_WILLIAMS} · ⚠ sin SL en el estudio: pensado para bank de $300 o más{va_txt}")
         if mandar(txt):
             st["williams"] = {"dir": d, "entrada": w["gatillo"], "dia": w["dia"]}
             st["williams_dia"] = w["dia"]

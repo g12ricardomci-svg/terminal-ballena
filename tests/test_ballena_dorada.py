@@ -374,6 +374,7 @@ def test_tendencia_btc_entradas_y_salidas(monkeypatch, tmp_path):
         sub = h1.iloc[:fin]
         bd.tendencia_btc(e, lambda nm, tf: sub, sub.index[-1] + pd.Timedelta(hours=1))
     assert any("DONCHIAN 20/10 4H" in x or "TORTUGAS 55/20 4H" in x for x in enviados)
+    assert all("🧭 Estilo Vantage" in x for x in enviados if x.startswith(("🟡 🐢 🟢", "🟡 🐢 🔴", "🟡 ⚡ 🟢", "🟡 ⚡ 🔴")))
     assert any("LARRY WILLIAMS" in x for x in enviados)
     entradas = [x for x in enviados if x.startswith("🟡 🐢 🟢") or x.startswith("🟡 🐢 🔴")]
     assert entradas and "🚪 Salida" in entradas[0] and "💵 Con 0,01 lotes" in entradas[0]
