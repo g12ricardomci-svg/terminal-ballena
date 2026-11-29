@@ -10,6 +10,7 @@
 //       tendencia alcista → ZONA DE COMPRA entre S1 y PP (verde): espera el retroceso ahí.
 //  4) SEÑAL: el precio llega al PP y la vela cierra a favor (venta: cierra debajo en rojo ·
 //     compra: cierra encima en verde). SL detrás de la mecha del rechazo · TP en S1 / R1 (o S2 / R2).
+//  5) MEDICIÓN: tras cada rechazo del PP, cuántas veces llegó a S1/S2 (R1/R2) y el recorrido medio.
 //  Herramienta educativa, no es asesoría financiera.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 indicator("Ballena Dorada · Pivotes", shorttitle = "Pivotes Dorada", overlay = true, max_labels_count = 500, max_lines_count = 500)
@@ -26,6 +27,8 @@ showSig  = input.bool(true, "Marcar entradas en el PP", group = grpS)
 minRR    = input.float(1.0, "R:R mínimo", minval = 0, step = 0.1, group = grpS)
 slBuf    = input.float(0.1, "Margen del SL (× ATR)", minval = 0, step = 0.05, group = grpS)
 showTab  = input.bool(true, "Panel", group = grpS)
+grpM     = "4) Medición del recorrido"
+nMed     = input.int(20, "Velas para medir después del rechazo", minval = 1, maxval = 200, group = grpM)
 
 // ─── Temporalidad automática de los pivotes ───
 f_auto() =>
@@ -111,11 +114,69 @@ if sigC
     line.new(bar_index, slC, bar_index + 12, slC, color = color.red, style = line.style_dashed)
     alert("🐋🟡 COMPRA EN PIVOTE " + syminfo.ticker + " (" + timeframe.period + ") · Entrada " + str.tostring(close, format.mintick) + " · TP " + str.tostring(tpC, format.mintick) + " · SL " + str.tostring(slC, format.mintick), alert.freq_once_per_bar_close)
 
+// ─── Medición: después de cada rechazo del PP a favor de la tendencia, ¿hasta dónde llegó el precio? ───
+var array<int>   mBar = array.new<int>()
+var array<int>   mDir = array.new<int>()
+var array<float> mE   = array.new<float>()
+var array<float> mN1  = array.new<float>()
+var array<float> mN2  = array.new<float>()
+var array<float> mFav = array.new<float>()
+var array<bool>  mH1  = array.new<bool>()
+var array<bool>  mH2  = array.new<bool>()
+var int   vN = 0
+var int   vH1 = 0
+var int   vH2 = 0
+var float vF = 0.0
+var int   cN = 0
+var int   cH1 = 0
+var int   cH2 = 0
+var float cF = 0.0
+if barstate.isconfirmed and array.size(mBar) > 0
+    for k = array.size(mBar) - 1 to 0
+        int   d  = array.get(mDir, k)
+        float e  = array.get(mE, k)
+        if d < 0
+            array.set(mH1, k, array.get(mH1, k) or low <= array.get(mN1, k))
+            array.set(mH2, k, array.get(mH2, k) or low <= array.get(mN2, k))
+            array.set(mFav, k, math.max(array.get(mFav, k), e - low))
+        else
+            array.set(mH1, k, array.get(mH1, k) or high >= array.get(mN1, k))
+            array.set(mH2, k, array.get(mH2, k) or high >= array.get(mN2, k))
+            array.set(mFav, k, math.max(array.get(mFav, k), high - e))
+        if bar_index - array.get(mBar, k) >= nMed
+            if d < 0
+                vN += 1
+                vH1 += array.get(mH1, k) ? 1 : 0
+                vH2 += array.get(mH2, k) ? 1 : 0
+                vF += array.get(mFav, k)
+            else
+                cN += 1
+                cH1 += array.get(mH1, k) ? 1 : 0
+                cH2 += array.get(mH2, k) ? 1 : 0
+                cF += array.get(mFav, k)
+            array.remove(mBar, k)
+            array.remove(mDir, k)
+            array.remove(mE, k)
+            array.remove(mN1, k)
+            array.remove(mN2, k)
+            array.remove(mFav, k)
+            array.remove(mH1, k)
+            array.remove(mH2, k)
+if barstate.isconfirmed and (venta or compra)
+    array.push(mBar, bar_index)
+    array.push(mDir, venta ? -1 : 1)
+    array.push(mE, close)
+    array.push(mN1, venta ? s1 : r1)
+    array.push(mN2, venta ? s2 : r2)
+    array.push(mFav, 0.0)
+    array.push(mH1, false)
+    array.push(mH2, false)
+
 alertcondition(sigV, "Venta en pivote", "🐋🟡 VENTA EN PIVOTE en {{ticker}} ({{interval}}) a {{close}}")
 alertcondition(sigC, "Compra en pivote", "🐋🟡 COMPRA EN PIVOTE en {{ticker}} ({{interval}}) a {{close}}")
 
 // ─── Panel ───
-var table tb = table.new(position.top_right, 2, 9, bgcolor = color.new(#111827, 5), border_color = color.new(color.gray, 70), border_width = 1)
+var table tb = table.new(position.top_right, 2, 11, bgcolor = color.new(#111827, 5), border_color = color.new(color.gray, 70), border_width = 1)
 if showTab and barstate.islast
     string tTxt = vdir == 1 ? "COMPRAR" : vdir == -1 ? "VENDER" : "NEUTRAL"
     color  tCol = vdir == 1 ? color.lime : vdir == -1 ? color.red : color.gray
@@ -138,3 +199,9 @@ if showTab and barstate.islast
     table.cell(tb, 1, 7, zona, text_color = tCol, text_size = size.small)
     table.cell(tb, 0, 8, "Precio ahora", text_color = color.silver, text_size = size.small)
     table.cell(tb, 1, 8, str.tostring(close, format.mintick), text_color = color.white, text_size = size.small)
+    string medV = vN > 0 ? "llegó a S1 " + str.tostring(100.0 * vH1 / vN, "0") + "% · S2 " + str.tostring(100.0 * vH2 / vN, "0") + "% · caída típica " + str.tostring(vF / vN, format.mintick) + " (" + str.tostring(vN) + ")" : "sin casos aún"
+    string medC = cN > 0 ? "llegó a R1 " + str.tostring(100.0 * cH1 / cN, "0") + "% · R2 " + str.tostring(100.0 * cH2 / cN, "0") + "% · subida típica " + str.tostring(cF / cN, format.mintick) + " (" + str.tostring(cN) + ")" : "sin casos aún"
+    table.cell(tb, 0, 9, "📏 Tras rechazo (venta)", text_color = color.red, text_size = size.small)
+    table.cell(tb, 1, 9, medV, text_color = color.white, text_size = size.small)
+    table.cell(tb, 0, 10, "📏 Tras rechazo (compra)", text_color = color.lime, text_size = size.small)
+    table.cell(tb, 1, 10, medC, text_color = color.white, text_size = size.small)
