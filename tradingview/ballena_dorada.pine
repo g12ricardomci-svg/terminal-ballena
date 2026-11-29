@@ -10,7 +10,8 @@
 //     30 días y sin ir contra el voto 4H.
 //  🧭 FILTROS: voto 4H estilo Vantage (4 EMAs + RSI, StochRSI, Williams %R, MACD, CCI y Momentum), solo
 //     estrategias que GANAN en el historial del gráfico, R:R mínimo y una operación a la vez.
-//  💵 Cada señal dice cuánto vale con 0,01 lotes y si cabe en tu riesgo máximo.
+//  💵 Cada señal dice cuánto vale con 0,01 lotes y si cabe en tu riesgo máximo. Reconoce solo el mercado
+//     (oro, plata, cripto, índices, forex) para el valor en dólares y el spread; funciona en cualquier gráfico.
 //  Herramienta educativa, no es asesoría financiera.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 indicator("Ballena Dorada", shorttitle = "Ballena Dorada", overlay = true, max_labels_count = 500, max_lines_count = 500, max_boxes_count = 500)
@@ -47,12 +48,33 @@ gBars    = input.int(30, "Velas máximas por operación", minval = 1, group = g5
 momDias  = input.int(30, "Tendencia de fondo (días)", minval = 5, group = g5)
 g6       = "6) Riesgo y dólares"
 slBuf    = input.float(0.1, "Margen del SL (× ATR)", minval = 0, step = 0.05, group = g6)
-valor    = input.float(0.01, "$ por cada 1 de precio con 0,01 lotes (NAS100/US30/BTC 0.01 · Oro 1)", minval = 0, group = g6)
-spreadIn = input.float(0.0, "Spread (en precio: NAS100 1.35 · US30 2 · Oro 0.30 · BTC 20)", minval = 0, group = g6)
+modoMkt  = input.string("Automático", "Valor y spread del mercado", options = ["Automático", "Manual"], group = g6, tooltip = "Automático: reconoce el mercado del gráfico (oro, plata, cripto, índices, forex) y usa valores típicos de Vantage con 0,01 lotes. Manual: usa los dos valores de abajo.")
+valorMan = input.float(0.01, "Manual: $ por cada 1 de precio con 0,01 lotes", minval = 0, group = g6)
+sprMan   = input.float(0.0, "Manual: spread (en precio)", minval = 0, group = g6)
 riesgoMx = input.float(1.0, "Riesgo máximo por operación ($)", minval = 0, group = g6)
 showTab  = input.bool(true, "Panel", group = g6)
 
 float atr = ta.atr(14)
+
+// ─── 🌍 Reconoce el mercado del gráfico (valores típicos de Vantage con 0,01 lotes) ───
+string tk = str.upper(syminfo.ticker)
+bool esOro   = str.contains(tk, "XAU") or str.contains(tk, "GOLD")
+bool esPlata = str.contains(tk, "XAG") or str.contains(tk, "SILVER")
+bool esBTC   = str.contains(tk, "BTC")
+bool esETH   = str.contains(tk, "ETH")
+bool esCripto = syminfo.type == "crypto" or esBTC or esETH
+bool esNAS   = str.contains(tk, "NAS") or str.contains(tk, "NDX") or str.contains(tk, "US100") or str.contains(tk, "USTEC") or str.startswith(tk, "NQ")
+bool esUS30  = str.contains(tk, "US30") or str.contains(tk, "DJ") or str.contains(tk, "DOW") or str.startswith(tk, "YM")
+bool esSP    = str.contains(tk, "US500") or str.contains(tk, "SPX") or str.contains(tk, "SP500") or str.startswith(tk, "ES")
+bool esDAX   = str.contains(tk, "GER") or str.contains(tk, "DAX") or str.contains(tk, "DE40")
+bool esIndice = syminfo.type == "index" or esNAS or esUS30 or esSP or esDAX or str.contains(tk, "UK100") or str.contains(tk, "JP225") or str.contains(tk, "FTSE")
+bool esForex = syminfo.type == "forex" or (str.length(tk) == 6 and not esCripto and not esOro and not esPlata and not esIndice)
+string cotiza = str.length(tk) >= 6 ? str.substring(tk, 3, 6) : ""
+float valorAuto = esOro ? 1.0 : esPlata ? 50.0 : esCripto ? 0.01 : esIndice ? 0.01 : esForex ? (cotiza == "JPY" ? 1000.0 / 150.0 : 1000.0) : 0.01
+float sprAuto   = esOro ? 0.30 : esPlata ? 0.025 : esBTC ? 20.0 : esETH ? 2.0 : esNAS ? 1.35 : esUS30 ? 2.0 : esSP ? 0.5 : esDAX ? 1.2 : esIndice ? 1.5 : esForex ? (cotiza == "JPY" ? 0.02 : 0.00015) : 0.0
+string familia  = esOro ? "Oro" : esPlata ? "Plata" : esBTC ? "Bitcoin" : esETH ? "Ethereum" : esCripto ? "Cripto" : esNAS ? "NASDAQ 100" : esUS30 ? "Dow Jones" : esSP ? "S&P 500" : esDAX ? "DAX" : esIndice ? "Índice" : esForex ? "Forex" : "Otro (revisa el valor)"
+float valor    = modoMkt == "Automático" ? valorAuto : valorMan
+float spreadIn = modoMkt == "Automático" ? sprAuto : sprMan
 
 // ─── 🧭 Voto 4H estilo Vantage (vela de 4H ya cerrada) ───
 f_voto() =>
@@ -326,6 +348,6 @@ if showTab and barstate.islast
     f_c(0, 10, "Operación activa", color.silver)
     f_c(1, 10, aD == 0 ? "ninguna (puede llegar la siguiente)" : (aD > 0 ? "🟢 " : "🔴 ") + aNom + " · entrada " + str.tostring(aE, format.mintick) + " · TP " + str.tostring(aTP, format.mintick) + " · SL " + str.tostring(aSL, format.mintick), aD == 0 ? color.gray : color.white)
     f_c(0, 11, "💵 Riesgo con 0,01 lotes", color.silver)
-    f_c(1, 11, "$ por punto " + str.tostring(valor) + " · spread " + str.tostring(spreadIn) + " · máx $" + str.tostring(riesgoMx), color.white)
+    f_c(1, 11, familia + " (" + modoMkt + ") · $ por punto " + str.tostring(valor, "#.#####") + " · spread " + str.tostring(spreadIn) + " · máx $" + str.tostring(riesgoMx), color.white)
     f_c(0, 12, "Precio", color.silver)
     f_c(1, 12, str.tostring(close, format.mintick), color.white)
