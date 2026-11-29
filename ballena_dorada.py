@@ -1704,15 +1704,19 @@ def diagnostico(n_velas=24):
                 if df is None or df.empty:
                     print(f"{nombre:<14} {tf:<4} SIN DATOS", flush=True)
                     continue
-                print(f"{nombre:<14} {tf:<4} {len(df)} velas · {df.index[0]:%m-%d %H:%M} -> {df.index[-1]:%m-%d %H:%M} UTC",
-                      flush=True)
+                va = analisis_vantage(df)
+                print(f"{nombre:<14} {tf:<4} {len(df)} velas · {df.index[0]:%m-%d %H:%M} -> {df.index[-1]:%m-%d %H:%M} UTC"
+                      f" · voto 4H {va['dir']:+d} (vender {va['venta']} · comprar {va['compra']})", flush=True)
+                sen_p, _ = senales_pivote(df, tf)
+                print(f"    rechazos del PP a favor (ultimas {n_velas} velas): {int((sen_p[-n_velas:] != 0).sum())}", flush=True)
                 for k in range(n_velas, 0, -1):
                     sub = df.iloc[:len(df) - k + 1]
                     partes = []
                     for tipo, fn in (("rango madre", senal_rango_madre), ("pivote", senal_pivote),
                                      ("envolvente", senal_envolvente), ("japonesa", senal_japonesa)):
                         s, m = fn(nombre, tf, sub)
-                        if tipo == "pivote" and not s and m.startswith(("pivote con", "SL chico")):
+                        if tipo == "pivote" and not s and m.startswith(("pivote con", "SL chico", "sin rechazo")) \
+                                and not m.startswith("sin rechazo"):
                             partes.append(f"pivote: ⛔ {m}")
                         if s:
                             ok, por = pasa_filtro(s)
