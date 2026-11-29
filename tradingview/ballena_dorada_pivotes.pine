@@ -9,7 +9,7 @@
 //       tendencia bajista → ZONA DE VENTA entre PP y R1 (rojo): espera el rebote ahí.
 //       tendencia alcista → ZONA DE COMPRA entre S1 y PP (verde): espera el retroceso ahí.
 //  4) SEÑAL: el precio llega al PP y la vela cierra a favor (venta: cierra debajo en rojo ·
-//     compra: cierra encima en verde). SL detrás de R1 / S1 · TP en S1 / R1 (o S2 / R2).
+//     compra: cierra encima en verde). SL detrás de la mecha del rechazo · TP en S1 / R1 (o S2 / R2).
 //  Herramienta educativa, no es asesoría financiera.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 indicator("Ballena Dorada · Pivotes", shorttitle = "Pivotes Dorada", overlay = true, max_labels_count = 500, max_lines_count = 500)
@@ -90,10 +90,11 @@ fill(pS1, pPP, color = vdir == 1 ? color.new(color.green, 85) : na, title = "Zon
 float atr  = ta.atr(14)
 bool venta  = vdir == -1 and high >= pp and close < pp and close < open and close[1] < pp
 bool compra = vdir == 1 and low <= pp and close > pp and close > open and close[1] > pp
-float slV = math.max(r1, high) + slBuf * atr
-float tpV = s1 < close ? s1 : s2
-float slC = math.min(s1, low) - slBuf * atr
-float tpC = r1 > close ? r1 : r2
+// SL detrás de la mecha que rechazó el PP (mínimo 0,3 ATR) · TP en S1 / R1, o S2 / R2 si no da el R:R mínimo
+float slV = math.max(math.max(high, pp) + slBuf * atr, close + 0.3 * atr)
+float tpV = s1 < close and (close - s1) >= minRR * (slV - close) ? s1 : s2
+float slC = math.min(math.min(low, pp) - slBuf * atr, close - 0.3 * atr)
+float tpC = r1 > close and (r1 - close) >= minRR * (close - slC) ? r1 : r2
 float rrV = slV > close ? (close - tpV) / (slV - close) : 0.0
 float rrC = close > slC ? (tpC - close) / (close - slC) : 0.0
 bool sigV = showSig and barstate.isconfirmed and venta and rrV >= minRR

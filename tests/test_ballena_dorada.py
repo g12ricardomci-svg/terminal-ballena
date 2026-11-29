@@ -408,6 +408,6 @@ def test_venta_en_pivote_con_tendencia_bajista(monkeypatch):
     monkeypatch.setitem(bd.CONFIG, "pv_min_rr", 0.0)
     s, motivo = bd.senal_pivote("NASDAQ 100", "5m", df2)
     assert s and s["dir"] == -1, motivo
-    assert s["sl"] > s["niveles"]["R1"] - 1e-9 and s["tp"] < s["entrada"]
+    assert s["sl"] > s["entrada"] and s["sl"] < s["niveles"]["R1"] + 1 and s["tp"] < s["entrada"]
     t = bd.texto_alerta(s)
     assert "VENTA EN PIVOTE 5M" in t and "📍 Pivotes H1:" in t and "zona de VENTA" in t and "🔁 Rebotó hasta el PP" in t
