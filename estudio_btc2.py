@@ -30,13 +30,14 @@ def informe(nombre, pnl_precio, extra=""):
           f"{100 * (usd > 0).mean():.0f}%) · mitades {usd[:m].sum():+.2f}/{usd[m:].sum():+.2f}$ · caída {caida:.2f}${extra}")
 
 
-def donchian(df, n_in=20, n_out=10, filtro=False):
+def donchian(df, n_in=20, n_out=10, filtro=False, vantage=False):
     h, l, c = (df[x].to_numpy(float) for x in ("high", "low", "close"))
     hi = pd.Series(h).rolling(n_in).max().shift(1).to_numpy()
     lo = pd.Series(l).rolling(n_in).min().shift(1).to_numpy()
     hi_o = pd.Series(h).rolling(n_out).max().shift(1).to_numpy()
     lo_o = pd.Series(l).rolling(n_out).min().shift(1).to_numpy()
     e200 = bd.ema(df["close"], 200).to_numpy()
+    vdir = bd.vantage_series(df)["dir"].to_numpy() if vantage else None
     pos, entrada, pnl = 0, 0.0, []
     for i in range(201, len(c)):
         if pos == 1 and c[i] < lo_o[i]:
@@ -46,16 +47,17 @@ def donchian(df, n_in=20, n_out=10, filtro=False):
             pnl.append(entrada - c[i])
             pos = 0
         if pos == 0:
-            if c[i] > hi[i] and (not filtro or c[i] > e200[i]):
+            if c[i] > hi[i] and (not filtro or c[i] > e200[i]) and (vdir is None or vdir[i] == 1):
                 pos, entrada = 1, c[i]
-            elif c[i] < lo[i] and (not filtro or c[i] < e200[i]):
+            elif c[i] < lo[i] and (not filtro or c[i] < e200[i]) and (vdir is None or vdir[i] == -1):
                 pos, entrada = -1, c[i]
     return pnl
 
 
-def williams(h1, k=0.5, filtro=False):
+def williams(h1, k=0.5, filtro=False, vantage=False):
     d = h1.resample("1D").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
     e50 = bd.ema(d["close"], 50)
+    vser = bd.vantage_series(h1)["dir"] if vantage else None
     pnl = []
     for j in range(51, len(d) - 1):
         dia = d.index[j]
@@ -64,11 +66,12 @@ def williams(h1, k=0.5, filtro=False):
         velas = h1[(h1.index >= dia) & (h1.index < dia + pd.Timedelta(days=1))]
         sale = d["open"].iloc[j + 1]
         tend = 1 if d["close"].iloc[j - 1] > e50.iloc[j - 1] else -1
-        for _, v in velas.iterrows():
-            if v["high"] >= arriba and (not filtro or tend > 0):
+        for ts, v in velas.iterrows():
+            vd = vser.loc[ts] if vser is not None else 0
+            if v["high"] >= arriba and (not filtro or tend > 0) and (vser is None or vd == 1):
                 pnl.append(sale - arriba)
                 break
-            if v["low"] <= abajo and (not filtro or tend < 0):
+            if v["low"] <= abajo and (not filtro or tend < 0) and (vser is None or vd == -1):
                 pnl.append(abajo - sale)
                 break
     return pnl
@@ -159,6 +162,13 @@ def main():
     d1 = h1.resample("1D").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
     print(f"BTC 1H: {len(h1)} velas · {h1.index[0]:%Y-%m-%d} -> {h1.index[-1]:%Y-%m-%d} · "
           f"BTC {d1['close'].iloc[0]:,.0f} -> {d1['close'].iloc[-1]:,.0f}")
+    print("\n0) CON EL VOTO ESTILO VANTAGE 4H (lo que se compara para Ballena Dorada)")
+    informe("Donchian 20/10 4H + EMA 200", donchian(h4, filtro=True))
+    informe("Donchian 20/10 4H + EMA 200 + VANTAGE", donchian(h4, filtro=True, vantage=True))
+    informe("Tortugas 55/20 4H + EMA 200", donchian(h4, 55, 20, True))
+    informe("Tortugas 55/20 4H + EMA 200 + VANTAGE", donchian(h4, 55, 20, True, vantage=True))
+    informe("Williams k=0.7 + EMA 50", williams(h1, 0.7, True))
+    informe("Williams k=0.7 + EMA 50 + VANTAGE", williams(h1, 0.7, True, vantage=True))
     print("\n1) DONCHIAN / TORTUGAS")
     for nom, df in (("1H", h1), ("4H", h4)):
         informe(f"Donchian 20/10 {nom}", donchian(df))
