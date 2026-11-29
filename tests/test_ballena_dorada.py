@@ -380,3 +380,34 @@ def test_tendencia_btc_entradas_y_salidas(monkeypatch, tmp_path):
     assert entradas and "🚪 Salida" in entradas[0] and "💵 Con 0,01 lotes" in entradas[0]
     st = e.d["btc_tendencia"]
     assert set(st) >= {"donchian_vela", "tortugas_vela"}
+
+
+def test_pivotes_por_temporalidad():
+    df = mercado(600)
+    P = bd.pivotes_series(df, "5m")
+    assert P["htf"] == "1h"
+    g = df.resample("1h").agg({"high": "max", "low": "min", "close": "last"})
+    i = len(df) - 1
+    prev = g[g.index < df.index[i].floor("1h")].iloc[-1]
+    pp = (prev["high"] + prev["low"] + prev["close"]) / 3
+    assert P["PP"][i] == pytest.approx(pp) and P["R1"][i] == pytest.approx(2 * pp - prev["low"])
+    assert P["S1"][i] < P["PP"][i] < P["R1"][i] < P["R2"][i] and P["S2"][i] < P["S1"][i]
+    assert bd.pivotes_series(df, "15m")["htf"] == "4h" and bd.pivotes_series(df, "1h")["htf"] == "1D"
+
+
+def test_venta_en_pivote_con_tendencia_bajista(monkeypatch):
+    df = mercado(600)
+    P = bd.pivotes_series(df, "5m")
+    pp = P["PP"][-1]
+    o, h, l, c = (df[x].to_numpy(float).copy() for x in ("open", "high", "low", "close"))
+    c[-2], o[-2], h[-2], l[-2] = pp - 3, pp - 2, pp - 1.5, pp - 3.5                  # venia debajo del PP
+    o[-1], h[-1], c[-1], l[-1] = pp - 0.5, pp + 0.4, pp - 2.0, pp - 2.2              # rebota al PP y cierra debajo
+    df2 = pd.DataFrame(dict(open=o, high=h, low=l, close=c, volume=1.0), index=df.index)
+    real = bd.vantage_series
+    monkeypatch.setattr(bd, "vantage_series", lambda d: real(d).assign(dir=-1))
+    monkeypatch.setitem(bd.CONFIG, "pv_min_rr", 0.0)
+    s, motivo = bd.senal_pivote("NASDAQ 100", "5m", df2)
+    assert s and s["dir"] == -1, motivo
+    assert s["sl"] > s["niveles"]["R1"] - 1e-9 and s["tp"] < s["entrada"]
+    t = bd.texto_alerta(s)
+    assert "VENTA EN PIVOTE 5M" in t and "📍 Pivotes H1:" in t and "zona de VENTA" in t and "🔁 Rebotó hasta el PP" in t

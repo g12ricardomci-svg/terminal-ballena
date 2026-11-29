@@ -77,6 +77,9 @@ CONFIG = {
     "reglas_mercado": {"BTC/USD": {"rango_tfs": ["15m"], "spread_x": 10, "momentum": 30}},
     # ₿ BTC TENDENCIA (libros): Larry Williams k=0,7 + EMA 50 diaria · Donchian 20/10 y Tortugas 55/20 en 4H + EMA 200
     "btc_tendencia": True, "williams_k": 0.7,
+    # 📍 PIVOTES por temporalidad (vela mayor anterior): 5M -> 1H · 15M -> 4H · 1H -> dia. Entrada en el PP a favor
+    # del voto Vantage 4H (venta: rebota al PP y cierra debajo · compra: retrocede al PP y cierra encima)
+    "pivote": True, "pivote_tf": {"5m": "1h", "15m": "4h", "1h": "1D"}, "pv_min_rr": 1.0,
     "valor_001": {"XAU/USD (Oro)": 1.0, "BTC/USD": 0.01, "NASDAQ 100": 0.01}, "riesgo_usd": 1.0,
     "madre_pct": False,
     "envolvente": False, "env_cuerpo_atr": 1.0, "env_rr": 2.0, "env_velas": 20,
@@ -940,7 +943,7 @@ def historial(nombre, tf):
 def pasa_filtro(s):
     """Solo senales con ventaja medida: gana en el historial (>= min_ev R), a favor de la tendencia, R:R >= min_rr
     y sin noticia. Devuelve (True/False, motivo)."""
-    if not CONFIG["filtro_estricto"] or s.get("estrategia", "").startswith("rango_madre"):
+    if not CONFIG["filtro_estricto"] or s.get("estrategia", "").startswith(("rango_madre", "pivote")):
         return True, ""                                               # el rango de la madre manda siempre
     if s.get("noticia"):
         return False, "noticia"
@@ -1102,6 +1105,8 @@ def texto_rango_madre(s):
                f"{fmt(abs(s['tp'] - s['entrada']))}"]
     lineas = cab + [
         f"🛑 SL: {fmt(s['sl'])} ({'bajo' if compra else 'sobre'} el rango · {fmt(s['riesgo'])}) · R:R 1:{s['rr']:.1f}"]
+    if s.get("pivotes"):
+        lineas.append(linea_pivotes(s["pivotes"], s.get("pivote_htf", "1D"), s["dir"]))
     if s.get("vantage"):
         lineas.append(linea_vantage(s["vantage"]) + " ✅ a favor")
     v = CONFIG["valor_001"].get(s["activo"])
@@ -1185,6 +1190,141 @@ def linea_vantage(va):
             f"EMAs {va['emas_venta']}/4 venden{piv}")
 
 
+# ----------------------------------------------------------------- 📍 PIVOTES POR TEMPORALIDAD
+NOMBRE_PIVOTE = {"1h": "H1", "4h": "H4", "1D": "diario", "1W": "semanal"}
+
+
+def pivotes_series(df, tf):
+    """Pivotes clasicos (PP, R1, R2, S1, S2) de la vela MAYOR anterior ya cerrada, para cada vela."""
+    htf = CONFIG["pivote_tf"].get(tf, "1D")
+    g = df.resample(htf, label="left", closed="left").agg({"high": "max", "low": "min", "close": "last"}).dropna()
+    prev = g.shift(1)
+    pos = g.index.searchsorted(df.index, side="right") - 1
+    ok = pos >= 0
+    pos = np.clip(pos, 0, None)
+    H, L, C = (np.where(ok, prev[x].to_numpy()[pos], np.nan) for x in ("high", "low", "close"))
+    pp = (H + L + C) / 3
+    return {"PP": pp, "R1": 2 * pp - L, "S1": 2 * pp - H, "R2": pp + (H - L), "S2": pp - (H - L), "htf": htf}
+
+
+def _plan_pivote(h, l, c, a, P, i, d):
+    e = c[i]
+    if d < 0:
+        sl = max(P["R1"][i], h[i]) + CONFIG["rm_margen_sl"] * a[i]
+        tp = P["S1"][i] if P["S1"][i] < e else P["S2"][i]
+    else:
+        sl = min(P["S1"][i], l[i]) - CONFIG["rm_margen_sl"] * a[i]
+        tp = P["R1"][i] if P["R1"][i] > e else P["R2"][i]
+    return e, tp, sl
+
+
+def senales_pivote(df, tf, vdir=None):
+    """+1 / -1 por vela: rechazo del PP a favor del voto Vantage 4H."""
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    P = pivotes_series(df, tf)
+    if vdir is None:
+        vdir = vantage_series(df)["dir"].to_numpy()
+    pp, pc = P["PP"], np.r_[np.nan, c[:-1]]
+    with np.errstate(invalid="ignore"):
+        venta = (vdir == -1) & (h >= pp) & (c < pp) & (c < o) & (pc < pp)
+        compra = (vdir == 1) & (l <= pp) & (c > pp) & (c > o) & (pc > pp)
+    return np.where(venta, -1, np.where(compra, 1, 0)), P
+
+
+def historial_pivote(df, senal, P, d, coste, hasta):
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    a = atr(df).to_numpy()
+    nv = CONFIG["rm_velas"]
+    rs, gana, velas = [], 0, []
+    for i in np.nonzero(senal == d)[0]:
+        if i + nv >= hasta or i < 15:
+            continue
+        e, tp, sl = _plan_pivote(h, l, c, a, P, i, d)
+        riesgo = abs(e - sl)
+        if not np.isfinite(riesgo) or riesgo <= 0 or abs(tp - e) / riesgo < CONFIG["pv_min_rr"]:
+            continue
+        r = None
+        for k in range(i + 1, i + 1 + nv):
+            if (l[k] <= sl) if d > 0 else (h[k] >= sl):
+                r = -1.0
+                break
+            if (h[k] >= tp) if d > 0 else (l[k] <= tp):
+                r, gana = abs(tp - e) / riesgo, gana + 1
+                velas.append(k - i)
+                break
+        if r is None:
+            r = (c[i + nv] - e) * d / riesgo
+        rs.append(r - coste / riesgo)
+    n = len(rs)
+    return {"n": n, "llega": 100 * gana / n if n else 0.0, "ev": float(np.mean(rs)) if n else 0.0,
+            "velas": float(np.median(velas)) if velas else None}
+
+
+def senal_pivote(nombre, tf, df):
+    if not CONFIG.get("pivote") or df is None or len(df) < 120:
+        return None, "sin datos"
+    reglas = CONFIG.get("reglas_mercado", {}).get(nombre, {})
+    if reglas.get("rango_tfs") and tf not in reglas["rango_tfs"]:
+        return None, f"pivote de {nombre} solo en {', '.join(reglas['rango_tfs'])}"
+    senal, P = senales_pivote(df, tf)
+    i = len(df) - 1
+    d = int(senal[i])
+    if d == 0:
+        return None, "sin rechazo del pivote a favor de la tendencia"
+    h, l, c = (df[x].to_numpy(float) for x in ("high", "low", "close"))
+    a = atr(df).to_numpy()
+    e, tp, sl = _plan_pivote(h, l, c, a, P, i, d)
+    riesgo = abs(e - sl)
+    if not np.isfinite(riesgo) or riesgo <= 0 or abs(tp - e) / riesgo < CONFIG["pv_min_rr"]:
+        return None, "pivote con R:R bajo"
+    if reglas.get("spread_x") and riesgo < reglas["spread_x"] * MERCADOS[nombre]["spread"]:
+        return None, "SL chico frente al spread"
+    hist = historial_pivote(df, senal, P, d, MERCADOS[nombre]["spread"], i)
+    niveles = {k: float(P[k][i]) for k in ("R2", "R1", "PP", "S1", "S2")}
+    return {"activo": nombre, "tipo": MERCADOS[nombre]["tipo"], "tf": tf, "estrategia": f"pivote_{tf}", "dir": d,
+            "bias": d, "entrada": e, "tp": tp, "sl": sl, "riesgo": riesgo, "rr": abs(tp - e) / riesgo,
+            "niveles": niveles, "htf": P["htf"], "hist": hist, "vela": df.index[i],
+            "id": f"pivote|{tf}|{nombre}|{df.index[i]}"}, ""
+
+
+def linea_pivotes(niveles, htf, d=0):
+    zona = (f" → zona de VENTA {fmt(niveles['PP'])}–{fmt(niveles['R1'])}" if d < 0 else
+            f" → zona de COMPRA {fmt(niveles['S1'])}–{fmt(niveles['PP'])}" if d > 0 else "")
+    return (f"📍 Pivotes {NOMBRE_PIVOTE.get(htf, htf)}: R2 {fmt(niveles['R2'])} · R1 {fmt(niveles['R1'])} · "
+            f"PP {fmt(niveles['PP'])} · S1 {fmt(niveles['S1'])} · S2 {fmt(niveles['S2'])}{zona}")
+
+
+def texto_pivote(s):
+    compra = s["dir"] > 0
+    hora = pd.Timestamp(s["vela"]).tz_convert(NY) + pd.Timedelta(minutes=TF_MIN[s["tf"]])
+    nv = s["niveles"]
+    lineas = [
+        f"🟡 📍 {'🟢 COMPRA' if compra else '🔴 VENTA'} {s['activo']} · {'COMPRA' if compra else 'VENTA'} EN PIVOTE "
+        f"{NOMBRE_TF[s['tf']]}",
+        linea_pivotes(nv, s["htf"], s["dir"]),
+        (f"🔁 Retrocedió hasta el PP {fmt(nv['PP'])} y cerró encima con vela verde · tendencia 4H COMPRAR" if compra else
+         f"🔁 Rebotó hasta el PP {fmt(nv['PP'])} y cerró debajo con vela roja · tendencia 4H VENDER"),
+        f"🎯 Entrada: {fmt(s['entrada'])} ({hora:%H:%M} NY)",
+        f"✅ TP ({'R1' if compra and abs(s['tp'] - nv['R1']) < 1e-9 else 'R2' if compra else 'S1' if abs(s['tp'] - nv['S1']) < 1e-9 else 'S2'}): "
+        f"{fmt(s['tp'])} · {fmt(abs(s['tp'] - s['entrada']))}",
+        f"🛑 SL ({'bajo S1' if compra else 'sobre R1'}): {fmt(s['sl'])} · {fmt(s['riesgo'])} · R:R 1:{s['rr']:.1f}"]
+    if s.get("vantage"):
+        lineas.append(linea_vantage(s["vantage"]) + " ✅ a favor")
+    v = CONFIG["valor_001"].get(s["activo"])
+    if v:
+        sp = MERCADOS[s["activo"]]["spread"]
+        sl_usd, tp_usd = (s["riesgo"] + sp) * v, max(abs(s["tp"] - s["entrada"]) - sp, 0) * v
+        lineas.append(f"💵 Con 0,01 lotes: SL ${sl_usd:.2f} · TP ${tp_usd:.2f} · "
+                      + (f"✅ cabe en ${CONFIG['riesgo_usd']:g}" if sl_usd <= CONFIG["riesgo_usd"] else
+                         f"⛔ no cabe en ${CONFIG['riesgo_usd']:g}"))
+    hst = s["hist"]
+    if hst["n"]:
+        lineas.append(f"📊 Historial ({hst['n']} casos): llegó al TP antes que al SL el {hst['llega']:.0f}%"
+                      + (f" · tardó ~{hst['velas']:.0f} velas" if hst.get("velas") else "")
+                      + f" · {hst['ev']:+.2f} R por operación {'✓' if hst['ev'] > 0 else '⚠'}")
+    return "\n".join(lineas)
+
+
 def analizar_todas(nombre, tf=None, cargar=historial, ahora=None):
     meta = MERCADOS[nombre]
     if not mercado_abierto(meta["tipo"], ahora):
@@ -1197,21 +1337,28 @@ def analizar_todas(nombre, tf=None, cargar=historial, ahora=None):
             e, motivo_e = senal_envolvente(nombre, t, df)
             j, motivo_j = senal_japonesa(nombre, t, df)
             r, motivo_r = senal_rango_madre(nombre, t, df)
+            pv, motivo_p = senal_pivote(nombre, t, df)
+            if r is not None and CONFIG.get("pivote"):
+                Pr = pivotes_series(df, t)
+                r["pivotes"] = {k: float(Pr[k][-1]) for k in ("R2", "R1", "PP", "S1", "S2")}
+                r["pivote_htf"] = Pr["htf"]
         except Exception as ex:
             s, motivo, e, motivo_e, j, motivo_j, r, motivo_r = None, f"error: {ex}", None, "", None, "", None, ""
+            pv, motivo_p = None, ""
         motivos[NOMBRE_TF[t]] = motivo
         motivos[f"⚡{NOMBRE_TF[t]}"] = motivo_e
         motivos[f"🎌{NOMBRE_TF[t]}"] = motivo_j
         motivos[f"📦{NOMBRE_TF[t]}"] = motivo_r
-        if CONFIG["filtro_vantage"] and any((s, e, j, r)):
+        motivos[f"📍{NOMBRE_TF[t]}"] = motivo_p
+        if CONFIG["filtro_vantage"] and any((s, e, j, r, pv)):
             try:
                 va = analisis_vantage(df)
             except Exception:
                 va = None
-            for x in (s, e, j, r):
+            for x in (s, e, j, r, pv):
                 if x and va:
                     x["vantage"] = va
-        for x in (s, e, j, r):
+        for x in (s, e, j, r, pv):
             if x and CONFIG["filtro_vantage"] and x.get("vantage") and x["vantage"]["dir"] != x["dir"]:
                 motivos[f"filtro {x['estrategia']}"] = (
                     f"contra el análisis estilo Vantage 4H ({ {1: 'comprar', -1: 'vender', 0: 'neutral'}[x['vantage']['dir']] })")
@@ -1237,6 +1384,8 @@ def texto_alerta(s):
         return texto_japonesa(s)
     if s.get("estrategia", "").startswith("rango_madre"):
         return texto_rango_madre(s)
+    if s.get("estrategia", "").startswith("pivote"):
+        return texto_pivote(s)
     compra = s["dir"] > 0
     hora = pd.Timestamp(s["vela"]).tz_convert(NY) + pd.Timedelta(minutes=TF_MIN[s["tf"]])
     nv, flecha = CONFIG["velas_adelante"], "▲" if compra else "▼"
