@@ -1,0 +1,23 @@
+name: Prueba mercados Vantage
+
+# Solo para mirar: la Ballena Dorada en todos los mercados de Vantage con datos reales en vivo. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: [prueba_vantage.py]
+
+permissions:
+  contents: read
+
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance TA-Lib
+      - run: python prueba_vantage.py
