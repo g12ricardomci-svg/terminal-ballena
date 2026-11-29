@@ -1891,6 +1891,11 @@ def diagnostico(n_velas=24):
                     print(f"{nombre:<14} {tf:<4} SIN DATOS", flush=True)
                     continue
                 va = analisis_vantage(df)
+                pv = va.get("pivotes") or {}
+                if tf == "1h" and pv:
+                    print(f"{nombre:<14} PRECIO {fmt(df['close'].iloc[-1])} · pivotes del día (17:00 NY): "
+                          f"R2 {fmt(pv['R2'])} · R1 {fmt(pv['R1'])} · PP {fmt(pv['PP'])} · S1 {fmt(pv['S1'])} · "
+                          f"S2 {fmt(pv['S2'])} · momentum 30d {momentum_dir(df):+d}", flush=True)
                 print(f"{nombre:<14} {tf:<4} {len(df)} velas · {df.index[0]:%m-%d %H:%M} -> {df.index[-1]:%m-%d %H:%M} UTC"
                       f" · voto 4H {va['dir']:+d} (vender {va['venta']} · comprar {va['compra']})", flush=True)
                 sen_p, _ = senales_pivote(df, tf)
