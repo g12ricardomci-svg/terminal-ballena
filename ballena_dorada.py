@@ -52,10 +52,11 @@ MERCADOS = {   # oro, BTC y Nasdaq 100 (nombre -> tipo, ticker de Yahoo, simbolo
     "XAU/USD (Oro)": {"tipo": "oro", "yf": "GC=F", "ccxt": "PAXG/USDT", "spread": 0.30},
     "BTC/USD": {"tipo": "cripto", "yf": "BTC-USD", "ccxt": "BTC/USDT", "spread": 20.0},
     "NASDAQ 100": {"tipo": "indice", "yf": "NQ=F", "spread": 1.35},
+    "Dow Jones (US30)": {"tipo": "indice", "yf": "YM=F", "spread": 2.0},
 }
 CONFIG = {
     "temporalidades": {"5m": "1h", "15m": "1h", "1h": "4h"},   # temporalidad -> vela mayor (CRT de la mayor)
-    "dias_historial": {"5m": 30, "15m": 60, "1h": 365},       # historial que "carga" cada temporalidad
+    "dias_historial": {"5m": 45, "15m": 60, "1h": 365},       # historial que "carga" cada temporalidad
     "atr_madre": 1.0, "cuerpo_min": 30.0,       # 1) vela madre
     "velas_adelante": 5, "min_casos": 20,       # 2-3) direccion 5 velas despues · minimo de casos para fiarse
     "alcance_tp": 60, "alcance_sl": 80,         # 4) TP: 60 % llego · SL: solo el 20 % fue mas alla
@@ -81,19 +82,16 @@ CONFIG = {
     # 📍 PIVOTES por temporalidad (vela mayor anterior): 5M -> 1H · 15M -> 4H · 1H -> dia. Entrada en el PP a favor
     # del voto Vantage 4H (venta: rebota al PP y cierra debajo · compra: retrocede al PP y cierra encima)
     "pivote": True, "pivote_tf": {"5m": "1h", "15m": "4h", "1h": "1D"}, "pv_min_rr": 1.0,
-    # 🔄 PIVOTES DE GIRO (techo/piso de 30 velas + cambio de estructura). Solo lo que gano en las 2 mitades del estudio:
-    # mercado -> tf -> lado (-1 venta / 1 compra) -> (TP en R, exigir voto Vantage, resumen del estudio)
-    "giros": {
-        "NASDAQ 100": {"5m": {-1: (2, False, "+$11,86 en 1 mes · 51 giros · SL típico $1,34")},
-                       "15m": {-1: (1, False, "+$19,56 en 2 meses · 39 giros · llegó a 1R el 51% · SL típico $1,53"),
-                               1: (2, False, "+$11,20 en 2 meses · 37 giros · SL típico $2,14")},
-                       "1h": {-1: (2, True, "+$41,95 en 1 año · 18 giros · SL típico $4,60")}},
-        "BTC/USD": {"15m": {-1: (2, False, "+$100,82 en 2 meses · 58 giros · SL típico $5,51")}},
-        "XAU/USD (Oro)": {"5m": {-1: (2, True, "+$68,26 en 1 mes · 37 giros · SL típico $9,85")},
-                          "15m": {-1: (1, True, "+$220,16 en 2 meses · 25 giros · llegó a 1R el 64%")},
-                          "1h": {-1: (2, False, "+$565,65 en 1 año · 93 giros · SL típico $45")}}},
+    # 🔄 PIVOTES DE GIRO (techo/piso de 30 velas + cambio de estructura) SOLO A FAVOR DE LA TENDENCIA DE 30 DIAS:
+    # mercado bajando -> solo giros en techo (venta) · subiendo -> solo giros en piso (compra). TP 2R.
+    "giros": {"activo": True, "tfs": ["5m", "15m", "1h"], "momentum": 30, "rr": 2,
+              "compras_probadas": ["Dow Jones (US30)"],
+              "estudio_venta": "venta a favor de la tendencia: +0,12 R por operación · 180 giros · gana en las 2 mitades",
+              "estudio_compra": "compra en Dow Jones: +0,30 R por operación en 1H · +0,12 en 15M · gana en las 2 mitades",
+              "estudio_prueba": "🧪 compra EN PRUEBA: en el estudio todavía no ganó fuera del Dow Jones (-0,13 R por "
+                                "operación, 117 casos) · tómala solo en Demo"},
     "giro_ventana": 30, "giro_k": 3, "giro_conf": 15, "giro_prev": 5, "giro_velas": 30,
-    "valor_001": {"XAU/USD (Oro)": 1.0, "BTC/USD": 0.01, "NASDAQ 100": 0.01}, "riesgo_usd": 1.0,
+    "valor_001": {"XAU/USD (Oro)": 1.0, "BTC/USD": 0.01, "NASDAQ 100": 0.01, "Dow Jones (US30)": 0.01}, "riesgo_usd": 1.0,
     "madre_pct": False,
     "envolvente": False, "env_cuerpo_atr": 1.0, "env_rr": 2.0, "env_velas": 20,
     # 🎌 DICCIONARIO DE VELAS JAPONESAS (61 patrones de TA-Lib), cada uno aprendido como la vela madre
@@ -1254,19 +1252,32 @@ def medicion_giro(df, casos, d, rr, coste, hasta):
             "r3": 100 * np.mean(l3) if n else 0.0, "mfe": float(np.median(mfe)) if n else 0.0}
 
 
+def momentum_dir(df, dias=30):
+    """+1 si el ultimo dia cerrado esta mas arriba que hace `dias` dias, -1 si mas abajo, 0 sin datos."""
+    d1 = df["close"].resample("1D").last().dropna()
+    d1 = d1[d1.index < df.index[-1].floor("1D")]
+    if len(d1) <= dias:
+        return 0
+    return int(np.sign(d1.iloc[-1] - d1.iloc[-1 - dias]))
+
+
 def senal_giro(nombre, tf, df):
-    reglas = CONFIG.get("giros", {}).get(nombre, {}).get(tf)
-    if not reglas or df is None or len(df) < 150:
+    cfg = CONFIG.get("giros", {})
+    if not cfg.get("activo") or tf not in cfg.get("tfs", []) or df is None or len(df) < 150:
         return None, "sin giros activos aquí"
     i = len(df) - 1
-    for d, (rr, exige_v, estudio) in reglas.items():
+    d = momentum_dir(df, cfg["momentum"])
+    if d == 0:
+        return None, "sin tendencia de fondo (30 días) clara"
+    rr = cfg["rr"]
+    probada = d < 0 or nombre in cfg["compras_probadas"]
+    estudio = cfg["estudio_venta"] if d < 0 else cfg["estudio_compra"] if probada else cfg["estudio_prueba"]
+    for _ in (0,):
         casos = casos_giro(df, d)
         ult = [x for x in casos if x[1] == i]
         if not ult:
-            continue
+            return None, f"sin giro confirmado a favor de la tendencia de 30 días ({'sube' if d > 0 else 'baja'})"
         j, t, e, sl, extremo, roto = ult[-1]
-        if exige_v and int(vantage_series(df)["dir"].iloc[-1]) != d:
-            return None, "giro contra el voto Vantage 4H"
         riesgo = abs(e - sl)
         if riesgo <= 0:
             continue
@@ -1277,7 +1288,7 @@ def senal_giro(nombre, tf, df):
         return {"activo": nombre, "tipo": MERCADOS[nombre]["tipo"], "tf": tf, "estrategia": f"giro_{tf}", "dir": d,
                 "bias": d, "entrada": e, "sl": sl, "riesgo": riesgo, "tp": e + d * rr * riesgo, "rr": float(rr),
                 "tp1": e + d * riesgo, "tp3": e + d * 3 * riesgo, "extremo": extremo, "roto": roto,
-                "t_giro": df.index[j], "estudio": estudio, "med": med, "vela": df.index[i],
+                "t_giro": df.index[j], "estudio": estudio, "med": med, "vela": df.index[i], "prueba": not probada,
                 "id": f"giro|{tf}|{nombre}|{df.index[i]}"}, ""
     return None, "sin giro confirmado en la última vela"
 
@@ -1288,7 +1299,9 @@ def texto_giro(s):
     hg = pd.Timestamp(s["t_giro"]).tz_convert(NY)
     m = s["med"]
     lineas = [
-        f"🟡 🔄 {'🟢 COMPRA' if compra else '🔴 VENTA'} {s['activo']} · GIRO CONFIRMADO {NOMBRE_TF[s['tf']]}",
+        f"🟡 🔄 {'🟢 COMPRA' if compra else '🔴 VENTA'} {s['activo']} · GIRO CONFIRMADO {NOMBRE_TF[s['tf']]}"
+        + (" · 🧪 EN PRUEBA" if s.get("prueba") else ""),
+        f"📈 Tendencia de fondo (30 días): {'SUBIENDO → solo compras' if compra else 'BAJANDO → solo ventas'}",
         (f"⛰ Piso en {fmt(s['extremo'])} ({hg:%H:%M} NY) · rompió el último máximo de la bajada {fmt(s['roto'])}"
          if compra else
          f"🏔 Techo en {fmt(s['extremo'])} ({hg:%H:%M} NY) · rompió el último mínimo de la subida {fmt(s['roto'])}")
