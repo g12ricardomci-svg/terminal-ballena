@@ -1906,9 +1906,15 @@ def diagnostico(n_velas=24):
                     for tipo, fn in (("rango madre", senal_rango_madre), ("pivote", senal_pivote), ("giro", senal_giro),
                                      ("envolvente", senal_envolvente), ("japonesa", senal_japonesa)):
                         s, m = fn(nombre, tf, sub)
-                        if tipo == "pivote" and not s and m.startswith(("pivote con", "SL chico", "sin rechazo")) \
-                                and not m.startswith("sin rechazo"):
-                            partes.append(f"pivote: ⛔ {m}")
+                        if not s and m.startswith(("pivote con", "SL chico", "sin ventaja", "giro contra", "giro sin",
+                                                   "TP demasiado", "contra el momentum")):
+                            partes.append(f"{tipo}: ⛔ {m}")
+                        if s and tipo != "giro" and CONFIG["filtro_vantage"]:
+                            vd = int(vantage_series(sub)["dir"].iloc[-1])
+                            if vd != s["dir"]:
+                                partes.append(f"{tipo}: {'COMPRA' if s['dir'] > 0 else 'VENTA'} ⛔ filtrada "
+                                              f"(contra el voto Vantage 4H {vd:+d})")
+                                continue
                         if s:
                             ok, por = pasa_filtro(s)
                             partes.append(f"{tipo}: {'COMPRA' if s['dir'] > 0 else 'VENTA'} "
