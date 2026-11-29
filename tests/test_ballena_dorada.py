@@ -452,3 +452,13 @@ def test_giro_en_techo_confirmado(monkeypatch):
     assert bd.senal_giro("NASDAQ 100", "4h", df2)[0] is None
     monkeypatch.setattr(bd, "momentum_dir", lambda df, dias=30: 1)         # mercado subiendo -> no hay venta
     assert bd.senal_giro("NASDAQ 100", "5m", df2)[0] is None
+
+
+def test_giro_sin_ventaja_propia_no_se_envia(monkeypatch):
+    monkeypatch.setattr(bd, "momentum_dir", lambda df, dias=30: -1)
+    monkeypatch.setattr(bd, "medicion_giro", lambda *a, **k: {"n": 145, "ev": -0.01, "gana": 40, "r1": 40, "r2": 19,
+                                                                "r3": 10, "mfe": 0.8})
+    df = mercado(400)
+    monkeypatch.setattr(bd, "casos_giro", lambda d, dd: [(len(df) - 10, len(df) - 1, 100.0, 101.0, 101.0, 99.5)])
+    s, motivo = bd.senal_giro("BTC/USD", "5m", df)
+    assert s is None and "sin ventaja en su propia medición" in motivo
