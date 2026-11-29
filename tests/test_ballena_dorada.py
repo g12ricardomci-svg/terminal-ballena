@@ -422,3 +422,29 @@ def test_btc_pivotes_en_5m_15m_y_1h():
     for tf in ("5m", "1h"):
         _, motivo = bd.senal_pivote("BTC/USD", tf, df)
         assert "solo en" not in motivo
+
+
+def test_giro_en_techo_confirmado():
+    df = mercado(400)
+    o, h, l, c = (df[x].to_numpy(float).copy() for x in ("open", "high", "low", "close"))
+    base = float(c[-40])
+    n = len(c)
+    # subida hasta un techo claro, luego caida que rompe el ultimo minimo de la subida
+    for k, idx in enumerate(range(n - 40, n - 6)):
+        o[idx] = base + k * 0.8
+        c[idx] = o[idx] + 0.6
+        h[idx], l[idx] = c[idx] + 0.2, o[idx] - 0.2
+    techo = n - 7
+    h[techo] = c[techo] + 6
+    for k, idx in enumerate(range(n - 6, n)):
+        o[idx] = c[idx - 1]
+        c[idx] = o[idx] - (0.3 if idx < n - 1 else 5.0)
+        h[idx], l[idx] = o[idx] + 0.1, c[idx] - 0.1
+    df2 = pd.DataFrame(dict(open=o, high=h, low=l, close=c, volume=1.0), index=df.index)
+    casos = bd.casos_giro(df2, -1)
+    assert any(t == n - 1 for _, t, *_ in casos)
+    s, motivo = bd.senal_giro("NASDAQ 100", "5m", df2)
+    assert s and s["dir"] == -1 and s["sl"] > s["entrada"] and s["tp"] < s["entrada"], motivo
+    t = bd.texto_alerta(s)
+    assert "GIRO CONFIRMADO 5M" in t and "🏔 Techo en" in t and "✅ TP 2R" in t and "📊 Estudio:" in t
+    assert bd.senal_giro("NASDAQ 100", "4h", df2)[0] is None
