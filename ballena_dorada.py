@@ -1700,9 +1700,11 @@ def diagnostico(n_velas=24):
                 for k in range(n_velas, 0, -1):
                     sub = df.iloc[:len(df) - k + 1]
                     partes = []
-                    for tipo, fn in (("rango madre", senal_rango_madre), ("envolvente", senal_envolvente),
-                                     ("japonesa", senal_japonesa)):
+                    for tipo, fn in (("rango madre", senal_rango_madre), ("pivote", senal_pivote),
+                                     ("envolvente", senal_envolvente), ("japonesa", senal_japonesa)):
                         s, m = fn(nombre, tf, sub)
+                        if tipo == "pivote" and not s and m.startswith(("pivote con", "SL chico")):
+                            partes.append(f"pivote: ⛔ {m}")
                         if s:
                             ok, por = pasa_filtro(s)
                             partes.append(f"{tipo}: {'COMPRA' if s['dir'] > 0 else 'VENTA'} "
