@@ -106,7 +106,7 @@ def test_manda_solo_a_un_chat_y_nombre(monkeypatch):
     monkeypatch.setenv("TELEGRAM_CHAT_IDS", "1496321437,5880373359")
     assert bd._chats() == ["1496321437"]
     assert bd.ENCABEZADO == "🐋🟡 BALLENA DORADA"
-    assert list(bd.MERCADOS) == ["XAU/USD (Oro)", "BTC/USD", "NASDAQ 100"]
+    assert list(bd.MERCADOS) == ["XAU/USD (Oro)", "BTC/USD", "NASDAQ 100", "Dow Jones (US30)"]
     assert set(bd.CONFIG["temporalidades"]) == {"5m", "15m", "1h"}
 
 
@@ -424,7 +424,8 @@ def test_btc_pivotes_en_5m_15m_y_1h():
         assert "solo en" not in motivo
 
 
-def test_giro_en_techo_confirmado():
+def test_giro_en_techo_confirmado(monkeypatch):
+    monkeypatch.setattr(bd, "momentum_dir", lambda df, dias=30: -1)        # mercado bajando -> solo ventas
     df = mercado(400)
     o, h, l, c = (df[x].to_numpy(float).copy() for x in ("open", "high", "low", "close"))
     base = float(c[-40])
@@ -447,4 +448,7 @@ def test_giro_en_techo_confirmado():
     assert s and s["dir"] == -1 and s["sl"] > s["entrada"] and s["tp"] < s["entrada"], motivo
     t = bd.texto_alerta(s)
     assert "GIRO CONFIRMADO 5M" in t and "🏔 Techo en" in t and "✅ TP 2R" in t and "📊 Estudio:" in t
+    assert "BAJANDO → solo ventas" in t and "EN PRUEBA" not in t
     assert bd.senal_giro("NASDAQ 100", "4h", df2)[0] is None
+    monkeypatch.setattr(bd, "momentum_dir", lambda df, dias=30: 1)         # mercado subiendo -> no hay venta
+    assert bd.senal_giro("NASDAQ 100", "5m", df2)[0] is None
