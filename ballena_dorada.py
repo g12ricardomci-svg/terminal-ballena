@@ -1285,6 +1285,10 @@ def senal_giro(nombre, tf, df):
         if reglas_m.get("spread_x") and riesgo < reglas_m["spread_x"] * MERCADOS[nombre]["spread"]:
             return None, "SL chico frente al spread"
         med = medicion_giro(df, casos, d, rr, MERCADOS[nombre]["spread"], i)
+        if med["n"] >= 15 and med["ev"] <= 0:
+            return None, f"giro sin ventaja en su propia medición ({med['ev']:+.2f} R por operación)"
+        if int(vantage_series(df)["dir"].iloc[-1]) == -d:
+            return None, "giro contra el voto Vantage 4H"
         return {"activo": nombre, "tipo": MERCADOS[nombre]["tipo"], "tf": tf, "estrategia": f"giro_{tf}", "dir": d,
                 "bias": d, "entrada": e, "sl": sl, "riesgo": riesgo, "tp": e + d * rr * riesgo, "rr": float(rr),
                 "tp1": e + d * riesgo, "tp3": e + d * 3 * riesgo, "extremo": extremo, "roto": roto,
