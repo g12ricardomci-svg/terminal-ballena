@@ -81,6 +81,18 @@ CONFIG = {
     # 📍 PIVOTES por temporalidad (vela mayor anterior): 5M -> 1H · 15M -> 4H · 1H -> dia. Entrada en el PP a favor
     # del voto Vantage 4H (venta: rebota al PP y cierra debajo · compra: retrocede al PP y cierra encima)
     "pivote": True, "pivote_tf": {"5m": "1h", "15m": "4h", "1h": "1D"}, "pv_min_rr": 1.0,
+    # 🔄 PIVOTES DE GIRO (techo/piso de 30 velas + cambio de estructura). Solo lo que gano en las 2 mitades del estudio:
+    # mercado -> tf -> lado (-1 venta / 1 compra) -> (TP en R, exigir voto Vantage, resumen del estudio)
+    "giros": {
+        "NASDAQ 100": {"5m": {-1: (2, False, "+$11,86 en 1 mes · 51 giros · SL típico $1,34")},
+                       "15m": {-1: (1, False, "+$19,56 en 2 meses · 39 giros · llegó a 1R el 51% · SL típico $1,53"),
+                               1: (2, False, "+$11,20 en 2 meses · 37 giros · SL típico $2,14")},
+                       "1h": {-1: (2, True, "+$41,95 en 1 año · 18 giros · SL típico $4,60")}},
+        "BTC/USD": {"15m": {-1: (2, False, "+$100,82 en 2 meses · 58 giros · SL típico $5,51")}},
+        "XAU/USD (Oro)": {"5m": {-1: (2, True, "+$68,26 en 1 mes · 37 giros · SL típico $9,85")},
+                          "15m": {-1: (1, True, "+$220,16 en 2 meses · 25 giros · llegó a 1R el 64%")},
+                          "1h": {-1: (2, False, "+$565,65 en 1 año · 93 giros · SL típico $45")}}},
+    "giro_ventana": 30, "giro_k": 3, "giro_conf": 15, "giro_prev": 5, "giro_velas": 30,
     "valor_001": {"XAU/USD (Oro)": 1.0, "BTC/USD": 0.01, "NASDAQ 100": 0.01}, "riesgo_usd": 1.0,
     "madre_pct": False,
     "envolvente": False, "env_cuerpo_atr": 1.0, "env_rr": 2.0, "env_velas": 20,
@@ -1191,6 +1203,116 @@ def linea_vantage(va):
             f"EMAs {va['emas_venta']}/4 venden{piv}")
 
 
+# ----------------------------------------------------------------- 🔄 PIVOTES DE GIRO
+def casos_giro(df, d):
+    """(i_giro, t_confirmacion, entrada, sl, extremo, nivel_roto) de cada giro confirmado. d=1 piso (compra),
+    d=-1 techo (venta, se calcula en espejo)."""
+    h, l, c = (df[x].to_numpy(float) for x in ("high", "low", "close"))
+    sg = 1 if d > 0 else -1
+    if d < 0:
+        h, l, c = -l, -h, -c
+    a = atr(df).to_numpy()
+    n, V, K = len(c), CONFIG["giro_ventana"], CONFIG["giro_k"]
+    out = []
+    for j in range(V, n - K):
+        if l[j] != l[j - V:j + 1].min() or l[j] != l[j - K:j + K + 1].min():
+            continue
+        lh = h[j - CONFIG["giro_prev"]:j].max()
+        for t in range(j + K, min(j + CONFIG["giro_conf"] + 1, n)):
+            if l[t] < l[j]:
+                break
+            if c[t] > lh:
+                out.append((j, t, c[t] * sg, (l[j] - 0.1 * a[t]) * sg, l[j] * sg, lh * sg))
+                break
+    return out
+
+
+def medicion_giro(df, casos, d, rr, coste, hasta):
+    h, l, c = (df[x].to_numpy(float) for x in ("high", "low", "close"))
+    nv = CONFIG["giro_velas"]
+    rs, l1, l2, l3, mfe = [], [], [], [], []
+    for j, t, e, sl, *_ in casos:
+        if t + nv >= hasta:
+            continue
+        r = abs(e - sl)
+        if r <= 0:
+            continue
+        H, L = h[t + 1:t + 1 + nv], l[t + 1:t + 1 + nv]
+        fav = np.maximum.accumulate((H - e) if d > 0 else (e - L)) / r
+        adv = np.maximum.accumulate((e - L) if d > 0 else (H - e)) / r
+        t_sl = int(np.argmax(adv >= 1)) if (adv >= 1).any() else 10 ** 6
+        t_tp = int(np.argmax(fav >= rr)) if (fav >= rr).any() else 10 ** 6
+        R = -1.0 if (t_sl < nv and t_sl <= t_tp) else float(rr) if t_tp < nv else (c[t + nv] - e) * d / r
+        rs.append(R - coste / r)
+        l1.append((fav >= 1).any())
+        l2.append((fav >= 2).any())
+        l3.append((fav >= 3).any())
+        mfe.append(fav.max())
+    n = len(rs)
+    return {"n": n, "ev": float(np.mean(rs)) if n else 0.0, "gana": 100 * np.mean(np.array(rs) > 0) if n else 0.0,
+            "r1": 100 * np.mean(l1) if n else 0.0, "r2": 100 * np.mean(l2) if n else 0.0,
+            "r3": 100 * np.mean(l3) if n else 0.0, "mfe": float(np.median(mfe)) if n else 0.0}
+
+
+def senal_giro(nombre, tf, df):
+    reglas = CONFIG.get("giros", {}).get(nombre, {}).get(tf)
+    if not reglas or df is None or len(df) < 150:
+        return None, "sin giros activos aquí"
+    i = len(df) - 1
+    for d, (rr, exige_v, estudio) in reglas.items():
+        casos = casos_giro(df, d)
+        ult = [x for x in casos if x[1] == i]
+        if not ult:
+            continue
+        j, t, e, sl, extremo, roto = ult[-1]
+        if exige_v and int(vantage_series(df)["dir"].iloc[-1]) != d:
+            return None, "giro contra el voto Vantage 4H"
+        riesgo = abs(e - sl)
+        if riesgo <= 0:
+            continue
+        reglas_m = CONFIG.get("reglas_mercado", {}).get(nombre, {})
+        if reglas_m.get("spread_x") and riesgo < reglas_m["spread_x"] * MERCADOS[nombre]["spread"]:
+            return None, "SL chico frente al spread"
+        med = medicion_giro(df, casos, d, rr, MERCADOS[nombre]["spread"], i)
+        return {"activo": nombre, "tipo": MERCADOS[nombre]["tipo"], "tf": tf, "estrategia": f"giro_{tf}", "dir": d,
+                "bias": d, "entrada": e, "sl": sl, "riesgo": riesgo, "tp": e + d * rr * riesgo, "rr": float(rr),
+                "tp1": e + d * riesgo, "tp3": e + d * 3 * riesgo, "extremo": extremo, "roto": roto,
+                "t_giro": df.index[j], "estudio": estudio, "med": med, "vela": df.index[i],
+                "id": f"giro|{tf}|{nombre}|{df.index[i]}"}, ""
+    return None, "sin giro confirmado en la última vela"
+
+
+def texto_giro(s):
+    compra = s["dir"] > 0
+    hora = pd.Timestamp(s["vela"]).tz_convert(NY) + pd.Timedelta(minutes=TF_MIN[s["tf"]])
+    hg = pd.Timestamp(s["t_giro"]).tz_convert(NY)
+    m = s["med"]
+    lineas = [
+        f"🟡 🔄 {'🟢 COMPRA' if compra else '🔴 VENTA'} {s['activo']} · GIRO CONFIRMADO {NOMBRE_TF[s['tf']]}",
+        (f"⛰ Piso en {fmt(s['extremo'])} ({hg:%H:%M} NY) · rompió el último máximo de la bajada {fmt(s['roto'])}"
+         if compra else
+         f"🏔 Techo en {fmt(s['extremo'])} ({hg:%H:%M} NY) · rompió el último mínimo de la subida {fmt(s['roto'])}")
+        + " → cambio de estructura",
+        f"🎯 Entrada: {fmt(s['entrada'])} ({hora:%H:%M} NY)",
+        f"✅ TP {s['rr']:g}R: {fmt(s['tp'])} · (1R {fmt(s['tp1'])} · 3R {fmt(s['tp3'])})",
+        f"🛑 SL ({'bajo el piso' if compra else 'sobre el techo'}): {fmt(s['sl'])} · {fmt(s['riesgo'])}"]
+    if m["n"]:
+        lineas.append(f"📏 Medición {NOMBRE_TF[s['tf']]} ({m['n']} giros): llegó a 1R el {m['r1']:.0f}% · 2R el "
+                      f"{m['r2']:.0f}% · 3R el {m['r3']:.0f}% · recorrido típico {m['mfe']:.1f}R · "
+                      f"{m['ev']:+.2f} R por operación {'✓' if m['ev'] > 0 else '⚠'}")
+    if s.get("vantage"):
+        lineas.append(linea_vantage(s["vantage"]))
+    v = CONFIG["valor_001"].get(s["activo"])
+    if v:
+        sp = MERCADOS[s["activo"]]["spread"]
+        sl_usd, tp_usd = (s["riesgo"] + sp) * v, max(abs(s["tp"] - s["entrada"]) - sp, 0) * v
+        lineas.append(f"💵 Con 0,01 lotes: SL ${sl_usd:.2f} · TP ${tp_usd:.2f} · "
+                      + (f"✅ cabe en ${CONFIG['riesgo_usd']:g}" if sl_usd <= CONFIG["riesgo_usd"] else
+                         f"⛔ no cabe en ${CONFIG['riesgo_usd']:g}"))
+    lineas.append(f"📊 Estudio: {s['estudio']}")
+    return "\n".join(lineas)
+
+
 # ----------------------------------------------------------------- 📍 PIVOTES POR TEMPORALIDAD
 NOMBRE_PIVOTE = {"1h": "H1", "4h": "H4", "1D": "diario", "1W": "semanal"}
 
@@ -1365,27 +1487,32 @@ def analizar_todas(nombre, tf=None, cargar=historial, ahora=None):
             j, motivo_j = senal_japonesa(nombre, t, df)
             r, motivo_r = senal_rango_madre(nombre, t, df)
             pv, motivo_p = senal_pivote(nombre, t, df)
+            gi, motivo_g = senal_giro(nombre, t, df)
             if r is not None and CONFIG.get("pivote"):
                 Pr = pivotes_series(df, t)
                 r["pivotes"] = {k: float(Pr[k][-1]) for k in ("R2", "R1", "PP", "S1", "S2")}
                 r["pivote_htf"] = Pr["htf"]
         except Exception as ex:
             s, motivo, e, motivo_e, j, motivo_j, r, motivo_r = None, f"error: {ex}", None, "", None, "", None, ""
-            pv, motivo_p = None, ""
+            pv, motivo_p, gi, motivo_g = None, "", None, ""
         motivos[NOMBRE_TF[t]] = motivo
         motivos[f"⚡{NOMBRE_TF[t]}"] = motivo_e
         motivos[f"🎌{NOMBRE_TF[t]}"] = motivo_j
         motivos[f"📦{NOMBRE_TF[t]}"] = motivo_r
         motivos[f"📍{NOMBRE_TF[t]}"] = motivo_p
-        if CONFIG["filtro_vantage"] and any((s, e, j, r, pv)):
+        motivos[f"🔄{NOMBRE_TF[t]}"] = motivo_g
+        if CONFIG["filtro_vantage"] and any((s, e, j, r, pv, gi)):
             try:
                 va = analisis_vantage(df)
             except Exception:
                 va = None
-            for x in (s, e, j, r, pv):
+            for x in (s, e, j, r, pv, gi):
                 if x and va:
                     x["vantage"] = va
-        for x in (s, e, j, r, pv):
+        for x in (s, e, j, r, pv, gi):
+            if x and x.get("estrategia", "").startswith("giro"):
+                senales.append(x)                       # el giro usa sus propias reglas del estudio
+                continue
             if x and CONFIG["filtro_vantage"] and x.get("vantage") and x["vantage"]["dir"] != x["dir"]:
                 motivos[f"filtro {x['estrategia']}"] = (
                     f"contra el análisis estilo Vantage 4H ({ {1: 'comprar', -1: 'vender', 0: 'neutral'}[x['vantage']['dir']] })")
@@ -1413,6 +1540,8 @@ def texto_alerta(s):
         return texto_rango_madre(s)
     if s.get("estrategia", "").startswith("pivote"):
         return texto_pivote(s)
+    if s.get("estrategia", "").startswith("giro"):
+        return texto_giro(s)
     compra = s["dir"] > 0
     hora = pd.Timestamp(s["vela"]).tz_convert(NY) + pd.Timedelta(minutes=TF_MIN[s["tf"]])
     nv, flecha = CONFIG["velas_adelante"], "▲" if compra else "▼"
@@ -1730,7 +1859,7 @@ def diagnostico(n_velas=24):
                 for k in range(n_velas, 0, -1):
                     sub = df.iloc[:len(df) - k + 1]
                     partes = []
-                    for tipo, fn in (("rango madre", senal_rango_madre), ("pivote", senal_pivote),
+                    for tipo, fn in (("rango madre", senal_rango_madre), ("pivote", senal_pivote), ("giro", senal_giro),
                                      ("envolvente", senal_envolvente), ("japonesa", senal_japonesa)):
                         s, m = fn(nombre, tf, sub)
                         if tipo == "pivote" and not s and m.startswith(("pivote con", "SL chico", "sin rechazo")) \
