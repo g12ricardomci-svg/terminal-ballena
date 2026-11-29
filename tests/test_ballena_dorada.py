@@ -406,6 +406,9 @@ def test_venta_en_pivote_con_tendencia_bajista(monkeypatch):
     real = bd.vantage_series
     monkeypatch.setattr(bd, "vantage_series", lambda d: real(d).assign(dir=-1))
     monkeypatch.setitem(bd.CONFIG, "pv_min_rr", 0.0)
+    monkeypatch.setattr(bd, "historial_pivote", lambda *a, **k: {"n": 40, "llega": 55.0, "ev": 0.2, "velas": 4.0,
+                                                                   "n_med": 40, "nivel1": 60.0, "nivel2": 30.0,
+                                                                   "recorrido": 3.0, "contra80": 2.0})
     s, motivo = bd.senal_pivote("NASDAQ 100", "5m", df2)
     assert s and s["dir"] == -1, motivo
     assert s["sl"] > s["entrada"] and s["sl"] < s["niveles"]["R1"] + 1 and s["tp"] < s["entrada"]
@@ -466,3 +469,23 @@ def test_giro_sin_ventaja_propia_no_se_envia(monkeypatch):
     monkeypatch.setattr(bd, "casos_giro", lambda d, dd: [(len(df) - 10, len(df) - 1, 100.0, 101.0, 101.0, 99.5)])
     s, motivo = bd.senal_giro("NASDAQ 100", "5m", df)
     assert s is None and "sin ventaja en su propia medición" in motivo
+
+
+
+def test_pivotes_alineados_al_dia_del_broker():
+    df = mercado(3000)
+    o = bd.origen_vantage(df)
+    assert o.tz_convert(bd.NY).hour == 17 and o <= df.index[-1]
+    g = bd.mayor(df, "4h", {"close": "last"}).dropna()
+    assert all(((ix.tz_convert(bd.NY).hour - 17) % 4) == 0 for ix in g.index[-10:])
+
+
+def test_giro_solo_primera_ruptura():
+    """Si el cierre sobre el nivel ocurre antes de confirmar el piso, el giro no se opera (seria entrada tardia)."""
+    n = 60
+    c = np.r_[np.linspace(110, 100, 40), [100.5, 104.0, 104.5, 105.0, 105.5], np.full(n - 45, 105.0)]
+    o = np.r_[c[0], c[:-1]]
+    df = pd.DataFrame(dict(open=o, high=np.maximum(o, c) + 0.1, low=np.minimum(o, c) - 0.1, close=c, volume=1.0),
+                      index=pd.date_range("2026-11-20", periods=n, freq="5min", tz="UTC"))
+    casos = bd.casos_giro(df, 1)
+    assert not any(j == 39 for j, *_ in casos)                       # rompio en la vela 41 (antes de confirmar)
