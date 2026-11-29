@@ -1087,6 +1087,8 @@ def senal_rango_madre(nombre, tf, df):
     hist = historial_rango(df, senal, tipo, color_madre, coste, i)
     if hist["n"] < CONFIG["min_casos"]:                                 # pocos casos con ese color de madre
         hist = {**historial_rango(df, senal, tipo, None, coste, i), "todas": True}
+    if hist["n"] >= CONFIG["min_casos"] and hist["ev"] <= 0:
+        return None, f"sin ventaja en su propio historial ({hist['ev']:+.2f} R por operación)"
     return {"activo": nombre, "tipo": MERCADOS[nombre]["tipo"], "tf": tf, "estrategia": f"rango_madre_{tf}",
             "dir": d, "bias": d, "entrada": e, "tp": tp, "sl": sl, "riesgo": riesgo,
             "rr": abs(tp - e) / riesgo if riesgo > 0 else 0.0, "madre_h": h[i - 1], "madre_l": l[i - 1],
@@ -1137,13 +1139,30 @@ def texto_rango_madre(s):
 
 
 # ----------------------------------------------------------------- 🧭 ANALISIS ESTILO VANTAGE AI
+def origen_vantage(df):
+    """Las velas de 4H y diarias del broker arrancan a las 17:00 de Nueva York (cierre del dia de mercado). Devuelve
+    ese origen (en UTC) para que nuestras velas mayores coincidan con las de Vantage."""
+    t = pd.Timestamp(df.index[-1]).tz_convert(NY)
+    o = t.normalize() + pd.Timedelta(hours=17)
+    if o > t:
+        o -= pd.Timedelta(days=1)
+    return o.tz_convert("UTC")
+
+
+def mayor(df, tf, agg):
+    """Resample a la temporalidad mayor alineado con el broker (4H y diario desde las 17:00 NY)."""
+    if tf in ("1h", "60min", "1H"):
+        return df.resample(tf, label="left", closed="left").agg(agg)
+    freq = "24h" if tf in ("1D", "D", "1d") else tf          # "24h" para que el origen de las 17:00 NY aplique
+    return df.resample(freq, label="left", closed="left", origin=origen_vantage(df)).agg(agg)
+
+
 def vantage_series(df):
     """Para cada vela: el voto de la ultima vela de 4H CERRADA, como el medidor de Vantage AI.
     EMA 5/20/50/100 (precio encima = comprar) + RSI, StochRSI, Williams %R, MACD, CCI y Momentum.
     Devuelve DataFrame con compra, venta, neutral, emas_venta, emas_compra y dir (+1 comprar, -1 vender, 0 neutral)."""
     v_tf = CONFIG["vantage_tf"]
-    h4 = df.resample(v_tf, label="left", closed="left").agg(
-        {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    h4 = mayor(df, v_tf, {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
     c, h, l = h4["close"], h4["high"], h4["low"]
     votos = [np.sign(c - ema(c, n)) for n in (5, 20, 50, 100)]
     r = rsi(c)
@@ -1176,8 +1195,8 @@ def vantage_series(df):
 
 
 def pivotes(df):
-    """Pivotes clasicos del dia anterior (PP, R1, R2, S1, S2)."""
-    d = df.resample("1D").agg({"high": "max", "low": "min", "close": "last"}).dropna()
+    """Pivotes clasicos del dia anterior (PP, R1, R2, S1, S2), con el dia del broker (cierre 17:00 NY)."""
+    d = mayor(df, "1D", {"high": "max", "low": "min", "close": "last"}).dropna()
     if len(d) < 2:
         return None
     H, L, C = (float(d[x].iloc[-2]) for x in ("high", "low", "close"))
@@ -1216,11 +1235,12 @@ def casos_giro(df, d):
         if l[j] != l[j - V:j + 1].min() or l[j] != l[j - K:j + K + 1].min():
             continue
         lh = h[j - CONFIG["giro_prev"]:j].max()
-        for t in range(j + K, min(j + CONFIG["giro_conf"] + 1, n)):
+        for t in range(j + 1, min(j + CONFIG["giro_conf"] + 1, n)):
             if l[t] < l[j]:
                 break
-            if c[t] > lh:
-                out.append((j, t, c[t] * sg, (l[j] - 0.1 * a[t]) * sg, l[j] * sg, lh * sg))
+            if c[t] > lh:                                   # PRIMER cierre sobre el nivel (cambio de estructura)
+                if t >= j + K:                              # el piso/techo ya estaba confirmado: entrada valida
+                    out.append((j, t, c[t] * sg, (l[j] - 0.1 * a[t]) * sg, l[j] * sg, lh * sg))
                 break
     return out
 
@@ -1337,7 +1357,7 @@ NOMBRE_PIVOTE = {"1h": "H1", "4h": "H4", "1D": "diario", "1W": "semanal"}
 def pivotes_series(df, tf):
     """Pivotes clasicos (PP, R1, R2, S1, S2) de la vela MAYOR anterior ya cerrada, para cada vela."""
     htf = CONFIG["pivote_tf"].get(tf, "1D")
-    g = df.resample(htf, label="left", closed="left").agg({"high": "max", "low": "min", "close": "last"}).dropna()
+    g = mayor(df, htf, {"high": "max", "low": "min", "close": "last"}).dropna()
     prev = g.shift(1)
     pos = g.index.searchsorted(df.index, side="right") - 1
     ok = pos >= 0
@@ -1396,7 +1416,7 @@ def historial_pivote(df, senal, P, d, coste, hasta):
             adv.append(max(0.0, (hh.max() - c[i]) if d < 0 else (c[i] - ll.min())))
         e, tp, sl = _plan_pivote(h, l, c, a, P, i, d)
         riesgo = abs(e - sl)
-        if not np.isfinite(riesgo) or riesgo <= 0 or abs(tp - e) / riesgo < CONFIG["pv_min_rr"]:
+        if not np.isfinite(riesgo) or riesgo <= 0 or (tp - e) * d <= 0 or abs(tp - e) / riesgo < CONFIG["pv_min_rr"]:
             continue
         r = None
         for k in range(i + 1, i + 1 + nv):
@@ -1434,11 +1454,13 @@ def senal_pivote(nombre, tf, df):
     a = atr(df).to_numpy()
     e, tp, sl = _plan_pivote(h, l, c, a, P, i, d)
     riesgo = abs(e - sl)
-    if not np.isfinite(riesgo) or riesgo <= 0 or abs(tp - e) / riesgo < CONFIG["pv_min_rr"]:
+    if not np.isfinite(riesgo) or riesgo <= 0 or (tp - e) * d <= 0 or abs(tp - e) / riesgo < CONFIG["pv_min_rr"]:
         return None, "pivote con R:R bajo"
     if reglas.get("spread_x") and riesgo < reglas["spread_x"] * MERCADOS[nombre]["spread"]:
         return None, "SL chico frente al spread"
     hist = historial_pivote(df, senal, P, d, MERCADOS[nombre]["spread"], i)
+    if hist["n"] >= 15 and hist["ev"] <= 0:
+        return None, f"sin ventaja en su propio historial ({hist['ev']:+.2f} R por operación)"
     niveles = {k: float(P[k][i]) for k in ("R2", "R1", "PP", "S1", "S2")}
     return {"activo": nombre, "tipo": MERCADOS[nombre]["tipo"], "tf": tf, "estrategia": f"pivote_{tf}", "dir": d,
             "bias": d, "entrada": e, "tp": tp, "sl": sl, "riesgo": riesgo, "rr": abs(tp - e) / riesgo,
