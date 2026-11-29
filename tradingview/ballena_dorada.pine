@@ -1,0 +1,331 @@
+//@version=6
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+//  🐋🟡 BALLENA DORADA · todo el bot en un indicador (5M · 15M · 1H)
+//  📦 RANGO DE LA VELA MADRE: vela siguiente VERDE con >50 % del cuerpo dentro del rango → busca el MÁXIMO;
+//     ROJA → busca el MÍNIMO. MADRE AL REVÉS: la siguiente envuelve el cuerpo de la madre → sigue su color
+//     el tamaño del rango.
+//  📍 PIVOTES (PP, R1, R2, S1, S2 de la vela mayor: 5M→1H · 15M→4H · 1H→Diario): con tendencia bajista vende
+//     el rechazo del PP (rebota y cierra debajo); con tendencia alcista compra el retroceso al PP.
+//  🔄 GIROS: techo/piso de 30 velas + PRIMER cierre que rompe la estructura, solo a favor de la tendencia de
+//     30 días y sin ir contra el voto 4H.
+//  🧭 FILTROS: voto 4H estilo Vantage (4 EMAs + RSI, StochRSI, Williams %R, MACD, CCI y Momentum), solo
+//     estrategias que GANAN en el historial del gráfico, R:R mínimo y una operación a la vez.
+//  💵 Cada señal dice cuánto vale con 0,01 lotes y si cabe en tu riesgo máximo.
+//  Herramienta educativa, no es asesoría financiera.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+indicator("Ballena Dorada", shorttitle = "Ballena Dorada", overlay = true, max_labels_count = 500, max_lines_count = 500, max_boxes_count = 500)
+
+// ─── Ajustes ───
+g1       = "1) Estrategias"
+useR     = input.bool(true, "📦 Rango de la vela madre", group = g1)
+useP     = input.bool(true, "📍 Pivotes (rechazo del PP)", group = g1)
+useG     = input.bool(true, "🔄 Giros confirmados", group = g1)
+g2       = "2) Filtros"
+useV     = input.bool(true, "Solo a favor del voto 4H estilo Vantage", group = g2)
+vTf      = input.timeframe("240", "Temporalidad del voto", group = g2)
+margen   = input.int(2, "Diferencia mínima de votos", minval = 1, maxval = 6, group = g2)
+useEdge  = input.bool(true, "Solo estrategias que ganan en el historial del gráfico", group = g2)
+minCasos = input.int(15, "Casos mínimos para juzgar el historial", minval = 1, group = g2)
+oneAtT   = input.bool(true, "Una operación a la vez", group = g2)
+g3       = "3) Rango de la vela madre"
+atrMult  = input.float(1.0, "Madre: rango ≥ N × ATR(14)", minval = 0, step = 0.1, group = g3)
+minBody  = input.float(30, "Madre: cuerpo ≥ % de su rango", minval = 0, maxval = 100, group = g3)
+pctIn    = input.float(50, "Vela siguiente: más de este % del cuerpo dentro", minval = 0, maxval = 100, group = g3)
+rmMinRR  = input.float(0.5, "R:R mínimo", minval = 0, step = 0.1, group = g3)
+rmBars   = input.int(20, "Velas máximas por operación", minval = 1, group = g3)
+g4       = "4) Pivotes"
+htfIn    = input.timeframe("", "Temporalidad de los pivotes (vacío = automática)", group = g4)
+pvMinRR  = input.float(1.0, "R:R mínimo", minval = 0, step = 0.1, group = g4)
+showPiv  = input.bool(true, "Dibujar PP, R1, R2, S1, S2 y la zona de entrada", group = g4)
+g5       = "5) Giros"
+gV       = input.int(30, "Techo/piso de N velas", minval = 5, group = g5)
+gK       = input.int(3, "Velas a cada lado para confirmar", minval = 1, maxval = 10, group = g5)
+gConf    = input.int(15, "Velas máximas para la ruptura", minval = 2, group = g5)
+gPrev    = input.int(5, "Velas del último máximo/mínimo", minval = 2, group = g5)
+gRR      = input.float(2.0, "TP en R", minval = 0.5, step = 0.5, group = g5)
+gBars    = input.int(30, "Velas máximas por operación", minval = 1, group = g5)
+momDias  = input.int(30, "Tendencia de fondo (días)", minval = 5, group = g5)
+g6       = "6) Riesgo y dólares"
+slBuf    = input.float(0.1, "Margen del SL (× ATR)", minval = 0, step = 0.05, group = g6)
+valor    = input.float(0.01, "$ por cada 1 de precio con 0,01 lotes (NAS100/US30/BTC 0.01 · Oro 1)", minval = 0, group = g6)
+spreadIn = input.float(0.0, "Spread (en precio: NAS100 1.35 · US30 2 · Oro 0.30 · BTC 20)", minval = 0, group = g6)
+riesgoMx = input.float(1.0, "Riesgo máximo por operación ($)", minval = 0, group = g6)
+showTab  = input.bool(true, "Panel", group = g6)
+
+float atr = ta.atr(14)
+
+// ─── 🧭 Voto 4H estilo Vantage (vela de 4H ya cerrada) ───
+f_voto() =>
+    float r   = ta.rsi(close, 14)
+    float k   = ta.sma(ta.stoch(r, r, r, 14), 3)
+    float hh  = ta.highest(high, 14)
+    float ll  = ta.lowest(low, 14)
+    float wr  = hh != ll ? -100 * (hh - close) / (hh - ll) : -50.0
+    [m, sg, _] = ta.macd(close, 12, 26, 9)
+    float cci = ta.cci(hlc3, 20)
+    int b = 0
+    int v = 0
+    b += close > ta.ema(close, 5) ? 1 : 0
+    v += close < ta.ema(close, 5) ? 1 : 0
+    b += close > ta.ema(close, 20) ? 1 : 0
+    v += close < ta.ema(close, 20) ? 1 : 0
+    b += close > ta.ema(close, 50) ? 1 : 0
+    v += close < ta.ema(close, 50) ? 1 : 0
+    b += close > ta.ema(close, 100) ? 1 : 0
+    v += close < ta.ema(close, 100) ? 1 : 0
+    b += r < 30 ? 1 : 0
+    v += r > 70 ? 1 : 0
+    b += k < 20 ? 1 : 0
+    v += k > 80 ? 1 : 0
+    b += wr < -80 ? 1 : 0
+    v += wr > -20 ? 1 : 0
+    b += m > sg ? 1 : 0
+    v += m < sg ? 1 : 0
+    b += cci < -100 ? 1 : 0
+    v += cci > 100 ? 1 : 0
+    b += close > close[10] ? 1 : 0
+    v += close < close[10] ? 1 : 0
+    [b[1], v[1]]
+[vB, vS] = request.security(syminfo.tickerid, vTf, f_voto(), lookahead = barmerge.lookahead_on)
+int vdir = vB - vS >= margen ? 1 : vS - vB >= margen ? -1 : 0
+
+// ─── 📈 Tendencia de fondo (30 días, días ya cerrados) ───
+[dC1, dCn] = request.security(syminfo.tickerid, "D", [close[1], close[momDias + 1]], lookahead = barmerge.lookahead_on)
+int mom = dC1 > dCn ? 1 : dC1 < dCn ? -1 : 0
+
+// ─── 📍 Pivotes de la vela mayor anterior ───
+f_auto() =>
+    int s = timeframe.in_seconds()
+    s <= 60 ? "15" : s <= 300 ? "60" : s <= 900 ? "240" : s <= 3600 ? "D" : s <= 14400 ? "W" : "M"
+string htf = htfIn == "" ? f_auto() : htfIn
+[pH, pL, pC] = request.security(syminfo.tickerid, htf, [high[1], low[1], close[1]], lookahead = barmerge.lookahead_on)
+float pp = (pH + pL + pC) / 3
+float r1 = 2 * pp - pL
+float s1 = 2 * pp - pH
+float r2 = pp + (pH - pL)
+float s2 = pp - (pH - pL)
+bool nuevaPiv = ta.change(pp) != 0
+plot(showPiv and not nuevaPiv ? r2 : na, "R2", color = color.new(color.red, 50), style = plot.style_linebr)
+pR1 = plot(showPiv and not nuevaPiv ? r1 : na, "R1", color = color.new(color.red, 20), style = plot.style_linebr)
+pPP = plot(showPiv and not nuevaPiv ? pp : na, "PP", color = color.new(color.orange, 0), style = plot.style_linebr, linewidth = 2)
+pS1 = plot(showPiv and not nuevaPiv ? s1 : na, "S1", color = color.new(color.green, 20), style = plot.style_linebr)
+plot(showPiv and not nuevaPiv ? s2 : na, "S2", color = color.new(color.green, 50), style = plot.style_linebr)
+fill(pPP, pR1, color = vdir == -1 ? color.new(color.red, 88) : na, title = "Zona de VENTA")
+fill(pS1, pPP, color = vdir == 1 ? color.new(color.green, 88) : na, title = "Zona de COMPRA")
+
+// ─── 📦 Rango de la vela madre ───
+float mH   = high[1]
+float mL   = low[1]
+float mRng = mH - mL
+float mTop = math.max(open[1], close[1])
+float mBot = math.min(open[1], close[1])
+float top  = math.max(open, close)
+float bot  = math.min(open, close)
+float body = top - bot
+bool  madreOk  = mRng > 0 and mRng >= atrMult * nz(atr[1]) and (mTop - mBot) >= minBody / 100 * mRng
+float dentro   = body > 0 ? math.max(0.0, math.min(top, mH) - math.max(bot, mL)) / body * 100 : 0.0
+bool  inOk     = madreOk and dentro > pctIn
+bool  envuelve = top >= mTop and bot <= mBot and body > (mTop - mBot) and (high - low) >= atrMult * nz(atr)
+int   sigR = envuelve and close > open and close[1] < open[1] ? 2 : envuelve and close < open and close[1] > open[1] ? -2 : inOk and close > open and close < mH ? 1 : inOk and close < open and close > mL ? -1 : 0
+int   dR   = sigR > 0 ? 1 : sigR < 0 ? -1 : 0
+bool  revR = math.abs(sigR) == 2
+float rH   = math.max(high, high[1])
+float rL   = math.min(low, low[1])
+float tpR  = revR ? close + dR * (rH - rL) : (dR > 0 ? mH : mL)
+float slR0 = dR > 0 ? rL - slBuf * atr : rH + slBuf * atr
+float slR  = math.abs(close - slR0) < 0.3 * atr ? close - dR * 0.3 * atr : slR0
+float rkR  = math.abs(close - slR)
+bool  rawR = useR and dR != 0 and rkR > 0 and (tpR - close) * dR > 0 and math.abs(tpR - close) / rkR >= rmMinRR
+
+// ─── 📍 Rechazo del PP a favor del voto ───
+bool  pvV  = vdir == -1 and high >= pp and close < pp and close < open and close[1] < pp
+bool  pvC  = vdir == 1 and low <= pp and close > pp and close > open and close[1] > pp
+int   dP   = pvV ? -1 : pvC ? 1 : 0
+float slP  = dP < 0 ? math.max(math.max(high, pp) + slBuf * atr, close + 0.3 * atr) : math.min(math.min(low, pp) - slBuf * atr, close - 0.3 * atr)
+float rkP  = math.abs(close - slP)
+float tpP  = dP < 0 ? (s1 < close and close - s1 >= pvMinRR * rkP ? s1 : s2) : (r1 > close and r1 - close >= pvMinRR * rkP ? r1 : r2)
+bool  rawP = useP and dP != 0 and rkP > 0 and (tpP - close) * dP > 0 and math.abs(tpP - close) / rkP >= pvMinRR
+
+// ─── 🔄 Giros: techo/piso de N velas + PRIMER cierre que rompe la estructura ───
+float plo     = ta.pivotlow(low, gK, gK)
+float phi     = ta.pivothigh(high, gK, gK)
+bool  esPiso  = not na(plo) and low[gK] == ta.lowest(low, gV + 1)[gK]
+bool  esTecho = not na(phi) and high[gK] == ta.highest(high, gV + 1)[gK]
+float lhPiso  = ta.highest(high, gPrev)[gK + 1]            // último máximo de la bajada
+float hlTecho = ta.lowest(low, gPrev)[gK + 1]              // último mínimo de la subida
+float maxCPre = ta.highest(close, math.max(gK - 1, 1))[1]   // cierres entre el giro y su confirmación
+float minCPre = ta.lowest(close, math.max(gK - 1, 1))[1]
+var float gPiso  = na
+var float gLh    = na
+var int   gJp    = -1
+var float gTecho = na
+var float gHl    = na
+var int   gJt    = -1
+if esPiso and not (gK > 1 and maxCPre > lhPiso)
+    gPiso := low[gK]
+    gLh   := lhPiso
+    gJp   := bar_index - gK
+if esTecho and not (gK > 1 and minCPre < hlTecho)
+    gTecho := high[gK]
+    gHl    := hlTecho
+    gJt    := bar_index - gK
+int   dG   = 0
+float slG  = na
+if not na(gPiso)
+    if low < gPiso or bar_index - gJp > gConf
+        gPiso := na
+    else if close > gLh
+        dG    := 1
+        slG   := gPiso - slBuf * atr
+        gPiso := na
+if not na(gTecho) and dG == 0
+    if high > gTecho or bar_index - gJt > gConf
+        gTecho := na
+    else if close < gHl
+        dG     := -1
+        slG    := gTecho + slBuf * atr
+        gTecho := na
+float rkG  = math.abs(close - nz(slG, close))
+float tpG  = close + dG * gRR * rkG
+bool  rawG = useG and dG != 0 and rkG > 0 and dG == mom
+
+// ─── Historial en el gráfico: cada señal se sigue hasta TP, SL o fin de tiempo ───
+// índice = estrategia*2 + lado → 0 rango▲ · 1 rango▼ · 2 pivote▲ · 3 pivote▼ · 4 giro▲ · 5 giro▼
+var array<int>   sN  = array.new<int>(6, 0)
+var array<int>   sW  = array.new<int>(6, 0)
+var array<float> sR  = array.new<float>(6, 0.0)
+var array<float> vE  = array.new<float>()
+var array<float> vTP = array.new<float>()
+var array<float> vSL = array.new<float>()
+var array<int>   vD  = array.new<int>()
+var array<int>   vI  = array.new<int>()
+var array<int>   vBar = array.new<int>()
+var array<int>   vM  = array.new<int>()
+f_ix(int s, int d) => s * 2 + (d > 0 ? 0 : 1)
+f_ok(int ix) =>
+    int n = array.get(sN, ix)
+    not useEdge or n < minCasos or array.get(sR, ix) / n > 0
+if barstate.isconfirmed and array.size(vE) > 0
+    for k = array.size(vE) - 1 to 0
+        int   d  = array.get(vD, k)
+        float e  = array.get(vE, k)
+        float t  = array.get(vTP, k)
+        float s  = array.get(vSL, k)
+        float rk = math.abs(e - s)
+        bool hitS = d > 0 ? low <= s : high >= s
+        bool hitT = d > 0 ? high >= t : low <= t
+        bool fin  = bar_index - array.get(vBar, k) >= array.get(vM, k)
+        if hitS or hitT or fin
+            float R = hitS ? -1.0 : hitT ? math.abs(t - e) / rk : (close - e) * d / rk
+            R -= rk > 0 ? spreadIn / rk : 0.0
+            int ix = array.get(vI, k)
+            array.set(sN, ix, array.get(sN, ix) + 1)
+            array.set(sW, ix, array.get(sW, ix) + (hitT and not hitS ? 1 : 0))
+            array.set(sR, ix, array.get(sR, ix) + R)
+            array.remove(vE, k)
+            array.remove(vTP, k)
+            array.remove(vSL, k)
+            array.remove(vD, k)
+            array.remove(vI, k)
+            array.remove(vBar, k)
+            array.remove(vM, k)
+f_seguir(float e, float tp, float sl, int d, int ix, int mx) =>
+    array.push(vE, e)
+    array.push(vTP, tp)
+    array.push(vSL, sl)
+    array.push(vD, d)
+    array.push(vI, ix)
+    array.push(vBar, bar_index)
+    array.push(vM, mx)
+if barstate.isconfirmed
+    if rawR
+        f_seguir(close, tpR, slR, dR, f_ix(0, dR), rmBars)
+    if rawP
+        f_seguir(close, tpP, slP, dP, f_ix(1, dP), rmBars)
+    if rawG
+        f_seguir(close, tpG, slG, dG, f_ix(2, dG), gBars)
+
+// ─── Operación activa (una a la vez) y su resultado ───
+var float aE   = na
+var float aTP  = na
+var float aSL  = na
+var int   aD   = 0
+var int   aBar = -1
+var int   aMax = 0
+var string aNom = ""
+if barstate.isconfirmed and aD != 0 and bar_index > aBar
+    bool hitS = aD > 0 ? low <= aSL : high >= aSL
+    bool hitT = aD > 0 ? high >= aTP : low <= aTP
+    bool fin  = bar_index - aBar >= aMax
+    if hitS or hitT or fin
+        float rk = math.abs(aE - aSL)
+        float R  = hitS ? -1.0 : hitT ? math.abs(aTP - aE) / rk : (close - aE) * aD / rk
+        string res = hitS ? "🛑 SL" : hitT ? "✅ TP" : "⌛ tiempo"
+        label.new(bar_index, aD > 0 ? high : low, res + " " + str.tostring(R, "+0.0;-0.0") + "R", style = aD > 0 ? label.style_label_down : label.style_label_up, color = hitT and not hitS ? color.new(color.green, 20) : hitS ? color.new(color.red, 20) : color.new(color.gray, 30), textcolor = color.white, size = size.tiny)
+        aD := 0
+
+// ─── Elegir la señal a mostrar (giro > pivote > rango) con los filtros ───
+bool showG = rawG and (not useV or vdir != -dG) and f_ok(f_ix(2, dG))
+bool showP = rawP and f_ok(f_ix(1, dP))
+bool showR = rawR and (not useV or vdir == dR) and f_ok(f_ix(0, dR))
+bool libre = not oneAtT or aD == 0
+int   sel  = barstate.isconfirmed and libre ? (showG ? 3 : showP ? 2 : showR ? 1 : 0) : 0
+int   dS   = sel == 3 ? dG : sel == 2 ? dP : sel == 1 ? dR : 0
+float tpS  = sel == 3 ? tpG : sel == 2 ? tpP : tpR
+float slS  = sel == 3 ? slG : sel == 2 ? slP : slR
+string nomS = sel == 3 ? "🔄 GIRO CONFIRMADO" : sel == 2 ? (dS < 0 ? "📍 VENTA EN PIVOTE" : "📍 COMPRA EN PIVOTE") : sel == 1 ? (revR ? "🔄 MADRE AL REVÉS" : "📦 RANGO MADRE") : ""
+int   ixS  = sel == 3 ? f_ix(2, dS) : sel == 2 ? f_ix(1, dS) : f_ix(0, dS)
+
+f_hist(int ix) =>
+    int n = array.get(sN, ix)
+    n > 0 ? str.tostring(n) + " casos · llegó al TP " + str.tostring(100.0 * array.get(sW, ix) / n, "0") + "% · " + str.tostring(array.get(sR, ix) / n, "+0.00;-0.00") + " R/op" : "sin casos aún"
+
+if sel != 0
+    float rk   = math.abs(close - slS)
+    float slU  = (rk + spreadIn) * valor
+    float tpU  = math.max(math.abs(tpS - close) - spreadIn, 0) * valor
+    string cab = slU <= riesgoMx ? "✅ cabe en $" + str.tostring(riesgoMx) : "⛔ no cabe en $" + str.tostring(riesgoMx)
+    string txt = (dS > 0 ? "🟢 COMPRA · " : "🔴 VENTA · ") + nomS + "\nEntrada " + str.tostring(close, format.mintick) + "\nTP " + str.tostring(tpS, format.mintick) + " · SL " + str.tostring(slS, format.mintick) + " · R:R 1:" + str.tostring(math.abs(tpS - close) / rk, "0.0") + "\n💵 0,01 lotes: SL $" + str.tostring(slU, "0.00") + " · TP $" + str.tostring(tpU, "0.00") + " · " + cab + "\n📊 " + f_hist(ixS)
+    label.new(bar_index, dS > 0 ? low : high, txt, style = dS > 0 ? label.style_label_up : label.style_label_down, color = dS > 0 ? color.new(color.green, 10) : color.new(color.red, 10), textcolor = color.white, size = size.small)
+    line.new(bar_index, tpS, bar_index + 15, tpS, color = color.green, style = line.style_dashed)
+    line.new(bar_index, slS, bar_index + 15, slS, color = color.red, style = line.style_dashed)
+    if sel == 1
+        box.new(bar_index - 1, revR ? rH : mH, bar_index, revR ? rL : mL, border_color = color.new(color.purple, 20), bgcolor = color.new(color.purple, 85))
+    aE   := close
+    aTP  := tpS
+    aSL  := slS
+    aD   := dS
+    aBar := bar_index
+    aMax := sel == 3 ? gBars : rmBars
+    aNom := nomS
+    alert("🐋🟡 BALLENA DORADA · " + (dS > 0 ? "COMPRA " : "VENTA ") + syminfo.ticker + " (" + timeframe.period + ") · " + nomS + " · Entrada " + str.tostring(close, format.mintick) + " · TP " + str.tostring(tpS, format.mintick) + " · SL " + str.tostring(slS, format.mintick) + " · " + cab, alert.freq_once_per_bar_close)
+
+alertcondition(sel != 0 and dS > 0, "Ballena Dorada · COMPRA", "🐋🟡 Ballena Dorada: COMPRA en {{ticker}} ({{interval}}) a {{close}}")
+alertcondition(sel != 0 and dS < 0, "Ballena Dorada · VENTA", "🐋🟡 Ballena Dorada: VENTA en {{ticker}} ({{interval}}) a {{close}}")
+
+// ─── Panel ───
+var table tb = table.new(position.top_right, 2, 13, bgcolor = color.new(#111827, 5), border_color = color.new(color.gray, 70), border_width = 1)
+f_c(int c, int r, string t, color col) =>
+    table.cell(tb, c, r, t, text_color = col, text_size = size.small)
+if showTab and barstate.islast
+    f_c(0, 0, "🐋🟡 BALLENA DORADA", color.yellow)
+    f_c(1, 0, syminfo.ticker + " · " + timeframe.period, color.silver)
+    f_c(0, 1, "🧭 Voto " + vTf, color.silver)
+    f_c(1, 1, (vdir == 1 ? "COMPRAR" : vdir == -1 ? "VENDER" : "NEUTRAL") + " (" + str.tostring(vS) + " venden · " + str.tostring(vB) + " compran)", vdir == 1 ? color.lime : vdir == -1 ? color.red : color.gray)
+    f_c(0, 2, "📈 Tendencia " + str.tostring(momDias) + " días", color.silver)
+    f_c(1, 2, mom == 1 ? "SUBIENDO → giros de compra" : mom == -1 ? "BAJANDO → giros de venta" : "sin datos", mom == 1 ? color.lime : mom == -1 ? color.red : color.gray)
+    f_c(0, 3, "📍 Pivotes (" + htf + ")", color.silver)
+    f_c(1, 3, "R1 " + str.tostring(r1, format.mintick) + " · PP " + str.tostring(pp, format.mintick) + " · S1 " + str.tostring(s1, format.mintick), color.orange)
+    array<string> nombres = array.from("📦 Rango ▲", "📦 Rango ▼", "📍 Pivote ▲", "📍 Pivote ▼", "🔄 Giro ▲", "🔄 Giro ▼")
+    for i = 0 to 5
+        int   n  = array.get(sN, i)
+        float ev = n > 0 ? array.get(sR, i) / n : 0.0
+        string est = n < minCasos ? " (pocos casos)" : ev > 0 ? " ✓ activa" : " ⚠ apagada"
+        f_c(0, 4 + i, array.get(nombres, i), color.white)
+        f_c(1, 4 + i, f_hist(i) + est, n < minCasos ? color.gray : ev > 0 ? color.lime : color.orange)
+    f_c(0, 10, "Operación activa", color.silver)
+    f_c(1, 10, aD == 0 ? "ninguna (puede llegar la siguiente)" : (aD > 0 ? "🟢 " : "🔴 ") + aNom + " · entrada " + str.tostring(aE, format.mintick) + " · TP " + str.tostring(aTP, format.mintick) + " · SL " + str.tostring(aSL, format.mintick), aD == 0 ? color.gray : color.white)
+    f_c(0, 11, "💵 Riesgo con 0,01 lotes", color.silver)
+    f_c(1, 11, "$ por punto " + str.tostring(valor) + " · spread " + str.tostring(spreadIn) + " · máx $" + str.tostring(riesgoMx), color.white)
+    f_c(0, 12, "Precio", color.silver)
+    f_c(1, 12, str.tostring(close, format.mintick), color.white)
