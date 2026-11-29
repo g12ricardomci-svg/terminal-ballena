@@ -74,7 +74,8 @@ CONFIG = {
     # 🧭 ANALISIS ESTILO VANTAGE AI (4H): 4 EMAs + 6 osciladores votan; solo se manda lo que va a favor del voto
     "filtro_vantage": True, "vantage_tf": "4h", "vantage_margen": 2,
     # ₿ BTC: el rango de la madre SOLO en 15M y con 3 filtros (Vantage 4H + momentum 30 dias + SL >= 10 x spread)
-    "reglas_mercado": {"BTC/USD": {"rango_tfs": ["15m"], "spread_x": 10, "momentum": 30}},
+    "reglas_mercado": {"BTC/USD": {"rango_tfs": ["15m"], "pivote_tfs": ["5m", "15m", "1h"], "spread_x": 10,
+                                   "momentum": 30}},
     # ₿ BTC TENDENCIA (libros): Larry Williams k=0,7 + EMA 50 diaria · Donchian 20/10 y Tortugas 55/20 en 4H + EMA 200
     "btc_tendencia": True, "williams_k": 0.7,
     # 📍 PIVOTES por temporalidad (vela mayor anterior): 5M -> 1H · 15M -> 4H · 1H -> dia. Entrada en el PP a favor
@@ -1270,8 +1271,9 @@ def senal_pivote(nombre, tf, df):
     if not CONFIG.get("pivote") or df is None or len(df) < 120:
         return None, "sin datos"
     reglas = CONFIG.get("reglas_mercado", {}).get(nombre, {})
-    if reglas.get("rango_tfs") and tf not in reglas["rango_tfs"]:
-        return None, f"pivote de {nombre} solo en {', '.join(reglas['rango_tfs'])}"
+    tfs_ok = reglas.get("pivote_tfs", reglas.get("rango_tfs"))
+    if tfs_ok and tf not in tfs_ok:
+        return None, f"pivote de {nombre} solo en {', '.join(tfs_ok)}"
     senal, P = senales_pivote(df, tf)
     i = len(df) - 1
     d = int(senal[i])
