@@ -1243,9 +1243,18 @@ def historial_pivote(df, senal, P, d, coste, hasta):
     a = atr(df).to_numpy()
     nv = CONFIG["rm_velas"]
     rs, gana, velas = [], 0, []
+    lleg1, lleg2, fav, adv = [], [], [], []
     for i in np.nonzero(senal == d)[0]:
         if i + nv >= hasta or i < 15:
             continue
+        # medicion del recorrido despues del rechazo (S1/S2 en ventas, R1/R2 en compras)
+        hh, ll = h[i + 1:i + 1 + nv], l[i + 1:i + 1 + nv]
+        n1, n2 = (P["S1"][i], P["S2"][i]) if d < 0 else (P["R1"][i], P["R2"][i])
+        if np.isfinite(n1) and np.isfinite(n2):
+            lleg1.append(bool((ll <= n1).any()) if d < 0 else bool((hh >= n1).any()))
+            lleg2.append(bool((ll <= n2).any()) if d < 0 else bool((hh >= n2).any()))
+            fav.append(max(0.0, (c[i] - ll.min()) if d < 0 else (hh.max() - c[i])))
+            adv.append(max(0.0, (hh.max() - c[i]) if d < 0 else (c[i] - ll.min())))
         e, tp, sl = _plan_pivote(h, l, c, a, P, i, d)
         riesgo = abs(e - sl)
         if not np.isfinite(riesgo) or riesgo <= 0 or abs(tp - e) / riesgo < CONFIG["pv_min_rr"]:
@@ -1263,8 +1272,11 @@ def historial_pivote(df, senal, P, d, coste, hasta):
             r = (c[i + nv] - e) * d / riesgo
         rs.append(r - coste / riesgo)
     n = len(rs)
+    m = len(lleg1)
     return {"n": n, "llega": 100 * gana / n if n else 0.0, "ev": float(np.mean(rs)) if n else 0.0,
-            "velas": float(np.median(velas)) if velas else None}
+            "velas": float(np.median(velas)) if velas else None, "n_med": m,
+            "nivel1": 100 * np.mean(lleg1) if m else 0.0, "nivel2": 100 * np.mean(lleg2) if m else 0.0,
+            "recorrido": float(np.median(fav)) if m else 0.0, "contra80": float(np.percentile(adv, 80)) if m else 0.0}
 
 
 def senal_pivote(nombre, tf, df):
@@ -1327,6 +1339,12 @@ def texto_pivote(s):
                       + (f"✅ cabe en ${CONFIG['riesgo_usd']:g}" if sl_usd <= CONFIG["riesgo_usd"] else
                          f"⛔ no cabe en ${CONFIG['riesgo_usd']:g}"))
     hst = s["hist"]
+    if hst.get("n_med"):
+        n1, n2 = ("R1", "R2") if compra else ("S1", "S2")
+        lineas.append(f"📏 Medición {NOMBRE_TF[s['tf']]} ({hst['n_med']} rechazos del PP a favor de la tendencia): "
+                      f"llegó a {n1} el {hst['nivel1']:.0f}% · a {n2} el {hst['nivel2']:.0f}% · "
+                      f"{'subida' if compra else 'caída'} típica {fmt(hst['recorrido'])} · en contra (80%) "
+                      f"{fmt(hst['contra80'])}")
     if hst["n"]:
         lineas.append(f"📊 Historial ({hst['n']} casos): llegó al TP antes que al SL el {hst['llega']:.0f}%"
                       + (f" · tardó ~{hst['velas']:.0f} velas" if hst.get("velas") else "")

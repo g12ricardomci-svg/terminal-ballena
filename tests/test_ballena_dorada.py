@@ -411,6 +411,8 @@ def test_venta_en_pivote_con_tendencia_bajista(monkeypatch):
     assert s["sl"] > s["entrada"] and s["sl"] < s["niveles"]["R1"] + 1 and s["tp"] < s["entrada"]
     t = bd.texto_alerta(s)
     assert "VENTA EN PIVOTE 5M" in t and "📍 Pivotes H1:" in t and "zona de VENTA" in t and "🔁 Rebotó hasta el PP" in t
+    if s["hist"]["n_med"]:
+        assert "📏 Medición 5M" in t and "llegó a S1 el" in t and "caída típica" in t
 
 
 def test_btc_pivotes_en_5m_15m_y_1h():
