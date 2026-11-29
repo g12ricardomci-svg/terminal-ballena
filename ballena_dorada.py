@@ -1208,13 +1208,19 @@ def pivotes_series(df, tf):
 
 
 def _plan_pivote(h, l, c, a, P, i, d):
-    e = c[i]
+    """SL detras de la mecha que rechazo el PP (+ margen, minimo 0,3 ATR). TP en S1 / R1, o S2 / R2 si el primero
+    no da el R:R minimo."""
+    e, m = c[i], CONFIG["rm_margen_sl"] * a[i]
     if d < 0:
-        sl = max(P["R1"][i], h[i]) + CONFIG["rm_margen_sl"] * a[i]
-        tp = P["S1"][i] if P["S1"][i] < e else P["S2"][i]
+        sl = max(h[i], P["PP"][i]) + m
+        sl = max(sl, e + 0.3 * a[i])
+        riesgo = sl - e
+        tp = P["S1"][i] if P["S1"][i] < e and (e - P["S1"][i]) >= CONFIG["pv_min_rr"] * riesgo else P["S2"][i]
     else:
-        sl = min(P["S1"][i], l[i]) - CONFIG["rm_margen_sl"] * a[i]
-        tp = P["R1"][i] if P["R1"][i] > e else P["R2"][i]
+        sl = min(l[i], P["PP"][i]) - m
+        sl = min(sl, e - 0.3 * a[i])
+        riesgo = e - sl
+        tp = P["R1"][i] if P["R1"][i] > e and (P["R1"][i] - e) >= CONFIG["pv_min_rr"] * riesgo else P["R2"][i]
     return e, tp, sl
 
 
@@ -1307,7 +1313,8 @@ def texto_pivote(s):
         f"🎯 Entrada: {fmt(s['entrada'])} ({hora:%H:%M} NY)",
         f"✅ TP ({'R1' if compra and abs(s['tp'] - nv['R1']) < 1e-9 else 'R2' if compra else 'S1' if abs(s['tp'] - nv['S1']) < 1e-9 else 'S2'}): "
         f"{fmt(s['tp'])} · {fmt(abs(s['tp'] - s['entrada']))}",
-        f"🛑 SL ({'bajo S1' if compra else 'sobre R1'}): {fmt(s['sl'])} · {fmt(s['riesgo'])} · R:R 1:{s['rr']:.1f}"]
+        f"🛑 SL ({'bajo' if compra else 'sobre'} la mecha del rechazo): {fmt(s['sl'])} · {fmt(s['riesgo'])} · "
+        f"R:R 1:{s['rr']:.1f}"]
     if s.get("vantage"):
         lineas.append(linea_vantage(s["vantage"]) + " ✅ a favor")
     v = CONFIG["valor_001"].get(s["activo"])
