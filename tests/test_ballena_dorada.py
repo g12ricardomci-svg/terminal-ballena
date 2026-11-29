@@ -426,6 +426,10 @@ def test_btc_pivotes_en_5m_15m_y_1h():
 
 def test_giro_en_techo_confirmado(monkeypatch):
     monkeypatch.setattr(bd, "momentum_dir", lambda df, dias=30: -1)        # mercado bajando -> solo ventas
+    real = bd.vantage_series
+    monkeypatch.setattr(bd, "vantage_series", lambda d: real(d).assign(dir=0))   # voto neutral: no va en contra
+    monkeypatch.setattr(bd, "medicion_giro", lambda *a, **k: {"n": 40, "ev": 0.2, "gana": 50, "r1": 50, "r2": 25,
+                                                                "r3": 10, "mfe": 1.1})
     df = mercado(400)
     o, h, l, c = (df[x].to_numpy(float).copy() for x in ("open", "high", "low", "close"))
     base = float(c[-40])
@@ -460,5 +464,5 @@ def test_giro_sin_ventaja_propia_no_se_envia(monkeypatch):
                                                                 "r3": 10, "mfe": 0.8})
     df = mercado(400)
     monkeypatch.setattr(bd, "casos_giro", lambda d, dd: [(len(df) - 10, len(df) - 1, 100.0, 101.0, 101.0, 99.5)])
-    s, motivo = bd.senal_giro("BTC/USD", "5m", df)
+    s, motivo = bd.senal_giro("NASDAQ 100", "5m", df)
     assert s is None and "sin ventaja en su propia medición" in motivo
