@@ -1,0 +1,21 @@
+name: Prueba jefa
+
+# Una sola ronda de la jefa SIN enviar nada a Telegram, para revisar en el registro que todo funciona.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance
+      - run: python ballena_analista.py --jefa --una-vez --estado prueba.json --estado-riki prueba_riki.json
+      - run: python -c "import ballena_analista as a; print(len(a.calendario()), 'noticias fuertes esta semana'); [print(n, a.sentimiento(n, a.MERCADOS[n][3])) for n in a.MERCADOS]"
