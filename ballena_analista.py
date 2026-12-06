@@ -1448,11 +1448,18 @@ def lectura_cacheada(nombre, max_min=60):
     return L
 
 
+def chats_jefa():
+    """La jefa manda a sus DOS chats: el de la Ballena Riki/Dorada y el otro id (secreto TELEGRAM_CHAT_IDS, que el
+    flujo le pasa como JEFA_CHAT_IDS). Sin repetir."""
+    ids = bd._chats() + [i.strip() for i in os.environ.get("JEFA_CHAT_IDS", "").replace(";", ",").split(",")]
+    return list(dict.fromkeys(i for i in ids if i))
+
+
 def enviar(msg, mandar=True):
     print("\n" + msg, flush=True)
     if mandar:
         bd.ENCABEZADO = ENCABEZADO
-        ok, r = bd.enviar_telegram(msg)
+        ok, r = bd.enviar_telegram(msg, chats=chats_jefa())
         print(f"  -> Telegram: {'OK' if ok else r}", flush=True)
 
 
@@ -1828,7 +1835,7 @@ def main():
             continue
         print("\n" + msg, flush=True)
         if a.enviar:
-            ok, r = bd.enviar_telegram(msg)
+            ok, r = bd.enviar_telegram(msg, chats=chats_jefa())
             print(f"  -> Telegram: {'OK' if ok else r}", flush=True)
 
 

@@ -152,10 +152,11 @@ def _pausa_tg():
 ENCABEZADO = "🐋🟡 BALLENA DORADA"
 
 
-def enviar_telegram(texto, png=None):
-    """Texto (o foto con el texto como pie si cabe en 1024) a todos los chats, con el nombre del bot arriba."""
+def enviar_telegram(texto, png=None, chats=None):
+    """Texto (o foto con el texto como pie si cabe en 1024) a todos los chats, con el nombre del bot arriba.
+    `chats` cambia los destinos solo para este mensaje (la jefa manda a sus dos chats)."""
     texto = f"{ENCABEZADO}\n{texto}"
-    token, ids = secreto("TELEGRAM_TOKEN"), _chats()
+    token, ids = secreto("TELEGRAM_TOKEN"), chats or _chats()
     if not token or not ids:
         return False, "Faltan TELEGRAM_TOKEN / TELEGRAM_CHAT_IDS"
     errores = []
