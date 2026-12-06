@@ -361,3 +361,23 @@ def test_noticia_avisa_a_la_operacion_abierta():
     ab = {"dir": -1, "entrada": 46481.9, "tp": 44817.12, "sl": 46923.25}
     assert "VA EN CONTRA DE TU VENTA" in ba.aviso_operacion(ab, 1)
     assert "a favor" in ba.aviso_operacion(ab, -1) and ba.aviso_operacion(None, 1) == ""
+
+
+def test_gestion_del_examen_y_break_even(monkeypatch):
+    # el TP en vivo es el que probo el examen (no un nivel a 3,8 R que nunca se probo)
+    ex = {k: {"usa": False} for k in ("barrido", "estructura", "parcial", "reversion")}
+    ex["gestion"] = {"tp_r": 1.5, "be": True, "r": 0.2, "acierto": 0.5}
+    dec = ba.decidir(lectura_falsa(40), [], velas15(), examen=ex)
+    p = dec["plan"]
+    assert abs(abs(p["tp"] - p["entrada"]) - 1.5 * abs(p["entrada"] - p["sl"])) < 1e-6 and p["be"]
+    # la venta de BTC: +1,14R a favor y luego al SL -> con BE sale en cero
+    idx = pd.date_range("2026-12-06 18:00", periods=3, freq="5min", tz="UTC")
+    v = pd.DataFrame({"open": [46480, 46100, 46500], "high": [46490, 46300, 46980], "low": [46300, 45978, 46100],
+                      "close": [46350, 46200, 46950]}, index=idx)
+    ab = {"dir": -1, "entrada": 46481.9, "tp": 44817.12, "sl": 46923.25, "t": "2026-12-06 17:59+00:00", "be": True}
+    assert ba.seguir(ab, v) == "be"
+    ab.update(be_ok=True, sl=ab["entrada"], t=ab.pop("t_evento"))
+    assert ba.seguir(ab, v) == "sl" and ba.resultado_usd({**ab, "valor": 0.01, "lotes": 0.01}, "sl", v) == 0
+    o, h, l, c = (np.array(x, float) for x in ([10, 10, 10], [10, 11.2, 10.1], [10, 10.5, 8.9], [10, 11, 9]))
+    assert ba.simular(o, h, l, c, 0, 1, 10.0, 9.0, 13.0, 0.0, be=True)[0] == 0.0
+    assert ba.simular(o, h, l, c, 0, 1, 10.0, 9.0, 13.0, 0.0)[0] == -1.0
