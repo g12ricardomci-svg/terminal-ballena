@@ -406,3 +406,13 @@ def test_examen_valida_fuera_de_muestra_y_contra_tendencia():
     baja = pd.DataFrame({"open": c + 0.2, "high": c + 0.5, "low": c - 0.5, "close": c, "volume": 1.0}, index=idx)
     dec = ba.decidir(lectura_falsa(40), [], baja, examen=bloquea)  # la lectura dice COMPRA
     assert dec["tipo"] == "descartada" and "contra la tendencia de 15M" in dec["motivo"]
+
+
+def test_no_decide_con_datos_viejos_ni_persigue():
+    v = velas15()
+    assert ba.datos_atrasados(v, v.index[-1] + pd.Timedelta(minutes=20)) == 0
+    assert ba.datos_atrasados(v, v.index[-1] + pd.Timedelta(hours=3)) > 35
+    plan = {"entrada": 100.0, "sl": 99.0}
+    assert ba.llega_tarde(plan, 1, 100.2) == "" and ba.llega_tarde(plan, 1, None) == ""
+    assert "a favor" in ba.llega_tarde(plan, 1, 100.5) and "en contra" in ba.llega_tarde(plan, 1, 99.4)
+    assert "a favor" in ba.llega_tarde({"entrada": 100.0, "sl": 101.0}, -1, 99.5)
