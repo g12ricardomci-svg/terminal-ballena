@@ -350,3 +350,9 @@ def test_panel_dice_como_va_la_operacion():
     ab = {"dir": -1, "entrada": 46481.9, "tp": 44817.12, "sl": 46923.25, "precio": 46000.0, "valor": 0.01, "lotes": 0.01}
     t = ba.texto_como_va(ab)
     assert "🟢" in t and "+4.82 $" in t and "+1.09 R" in t and "71%" in t
+
+
+def test_noticia_avisa_a_la_operacion_abierta():
+    ab = {"dir": -1, "entrada": 46481.9, "tp": 44817.12, "sl": 46923.25}
+    assert "VA EN CONTRA DE TU VENTA" in ba.aviso_operacion(ab, 1)
+    assert "a favor" in ba.aviso_operacion(ab, -1) and ba.aviso_operacion(None, 1) == ""
