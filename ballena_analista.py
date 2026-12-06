@@ -973,14 +973,8 @@ def _plan_valido(v):
 UMBRAL_SCORE = 25          # la jefa opera cuando su lectura tiene al menos este score (de -100 a +100)
 
 
-def gatillo(df, d):
-    """El momento de entrar en 15M a favor de la lectura: retroceso (2 de las 4 velas anteriores en contra) y una
-    vela con cuerpo que cierra mas alla de la anterior en la direccion de la lectura. Devuelve (entrada, sl) o None."""
-    if df is None or len(df) < 30:
-        return None
-    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
-    a = float(bd.atr(df).iloc[-1])
-    i = len(c) - 1
+def _gatillo_en(o, h, l, c, a, i, d):
+    """El gatillo de 15M en la vela i (sirve en vivo y en el examen): (entrada, sl, primera vela del retroceso)."""
     rango = h[i] - l[i]
     if a <= 0 or rango <= 0 or abs(c[i] - o[i]) < 0.4 * rango:
         return None
@@ -995,7 +989,206 @@ def gatillo(df, d):
         sl = c[i] - d * 0.5 * a
     if abs(c[i] - sl) > 3 * a:
         return None                                             # stop demasiado lejos
-    return float(c[i]), float(sl)
+    return float(c[i]), float(sl), k0
+
+
+def gatillo(df, d):
+    """El momento de entrar en 15M a favor de la lectura: retroceso (2 de las 4 velas anteriores en contra) y una
+    vela con cuerpo que cierra mas alla de la anterior en la direccion de la lectura. Devuelve (entrada, sl) o None."""
+    if df is None or len(df) < 30:
+        return None
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    g = _gatillo_en(o, h, l, c, float(bd.atr(df).iloc[-1]), len(c) - 1, d)
+    return None if g is None else g[:2]
+
+
+# ----------------------------------------------------------------- PIEZAS DEL VEREDICTO CONSENSO
+# Barrido de liquidez, estructura BOS/ChoCH, modo reversion (Z-Score/RSI(2) de Connors) y TP1 + break-even.
+# Cada pieza pasa un EXAMEN EN LINEA con el historial real de 15M de cada mercado: solo se usa si ayuda.
+def estructura(df, izq=3, der=2, edad=35):
+    """Swings, barridos y rupturas vela a vela (sin mirar el futuro): barrido_alc / barrido_baj (rompe el swing y
+    cierra dentro) y estr (+1 / -1 = la ultima ruptura BOS/ChoCH de las ultimas `edad` velas; 0 = ninguna)."""
+    h, l, c = (df[x].to_numpy(float) for x in ("high", "low", "close"))
+    n = len(c)
+    b_alc, b_baj, estr = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, int)
+    alto = bajo = np.nan
+    e_alto = e_bajo = 0
+    ult, e_ult = 0, 10 ** 9
+    for i in range(n):
+        k = i - der                                             # el swing se confirma `der` velas despues
+        if k - izq >= 0:
+            if h[k] == h[k - izq:i + 1].max():
+                alto, e_alto = h[k], 0
+            if l[k] == l[k - izq:i + 1].min():
+                bajo, e_bajo = l[k], 0
+        e_alto, e_bajo, e_ult = e_alto + 1, e_bajo + 1, e_ult + 1
+        if e_alto > edad:
+            alto = np.nan
+        if e_bajo > edad:
+            bajo = np.nan
+        if not np.isnan(bajo) and l[i] < bajo < c[i]:
+            b_alc[i] = True
+        if not np.isnan(alto) and h[i] > alto > c[i]:
+            b_baj[i] = True
+        if i and not np.isnan(alto) and c[i] > alto >= c[i - 1]:
+            ult, e_ult, alto = 1, 0, np.nan
+        if i and not np.isnan(bajo) and c[i] < bajo <= c[i - 1]:
+            ult, e_ult, bajo = -1, 0, np.nan
+        estr[i] = ult if e_ult <= edad else 0
+    return {"barrido_alc": b_alc, "barrido_baj": b_baj, "estr": estr}
+
+
+def _rsi(c, n=2):
+    d = pd.Series(c).diff()
+    sube = d.clip(lower=0).ewm(alpha=1 / n, adjust=False).mean()
+    baja = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
+    return (100 - 100 / (1 + sube / baja.replace(0, np.nan))).fillna(50).to_numpy()
+
+
+def reversion_votos(df, est=None, n=20, rango=48, div=8):
+    """Votos del modo REVERSION por vela: R1 Z-Score/RSI(2) (1,5), R2 posicion en el rango (1), R3 barrido (2),
+    R4 divergencia (1,5). Devuelve (votos en % con signo, media de 20, z)."""
+    est = est or estructura(df)
+    c, h, l = (df[x].to_numpy(float) for x in ("close", "high", "low"))
+    s = pd.Series(c)
+    m, sd = s.rolling(n).mean().to_numpy(), s.rolling(n).std().to_numpy()
+    z = np.where(sd > 0, (c - m) / np.where(sd > 0, sd, 1), 0.0)
+    r2 = _rsi(c)
+    hi, lo = pd.Series(h).rolling(rango).max().to_numpy(), pd.Series(l).rolling(rango).min().to_numpy()
+    pos = np.where(hi - lo > 0, (c - lo) / np.where(hi - lo > 0, hi - lo, 1) * 100, 50)
+    prev_l = pd.Series(l).shift().rolling(div).min().to_numpy()
+    prev_h = pd.Series(h).shift().rolling(div).max().to_numpy()
+    prev_zl = pd.Series(z).shift().rolling(div).min().to_numpy()
+    prev_zh = pd.Series(z).shift().rolling(div).max().to_numpy()
+    arriba = (z <= -1.5) | (r2 <= 30)
+    abajo = (z >= 1.5) | (r2 >= 70)
+    v1 = np.where(arriba & ~abajo, 1, np.where(abajo & ~arriba, -1, 0))
+    v2 = np.where(pos <= 35, 1, np.where(pos >= 65, -1, 0))
+    v3 = np.where(est["barrido_alc"], 1, np.where(est["barrido_baj"], -1, 0))
+    v4 = np.where((l < prev_l) & (z > prev_zl) & (z < -0.8), 1, np.where((h > prev_h) & (z < prev_zh) & (z > 0.8), -1, 0))
+    total = 1.5 + 1.0 + 2.0 + 1.5
+    alc = (1.5 * (v1 == 1) + 1.0 * (v2 == 1) + 2.0 * (v3 == 1) + 1.5 * (v4 == 1)) / total * 100
+    baj = (1.5 * (v1 == -1) + 1.0 * (v2 == -1) + 2.0 * (v3 == -1) + 1.5 * (v4 == -1)) / total * 100
+    return alc - baj, alc, baj, m, z
+
+
+def senal_reversion(o, c, alc, baj, m, a, i, minimo=55.0):
+    """Reversion en la vela i: consenso >= 55 % del peso, vela que ya gira a favor y la media a >= 0,8 R.
+    Devuelve (dir, entrada, sl, tp) o None. SL = 1,5 ATR, TP = la media de 20."""
+    for d, pct in ((1, alc[i]), (-1, baj[i])):
+        if pct < minimo or (c[i] - o[i]) * d <= 0 or np.isnan(m[i]) or a <= 0:
+            continue
+        e = float(c[i])
+        sl, tp = e - d * 1.5 * a, float(m[i])
+        if (tp - e) * d >= 0.8 * 1.5 * a:
+            return d, e, float(sl), tp
+    return None
+
+
+def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False):
+    """R neto (con spread) de una operacion abierta al cierre de la vela i. Con `parcial`: 50 % en 1R y SL a la
+    entrada. Si una vela toca SL y TP a la vez, cuenta el SL (lo peor)."""
+    r = abs(e - sl)
+    if r <= 0:
+        return None, i
+    tp1, banco, resto, stop = e + d * r, 0.0, 1.0, sl
+    for k in range(i + 1, min(len(c), i + 1 + max_velas)):
+        if (l[k] <= stop) if d > 0 else (h[k] >= stop):
+            return banco + resto * (stop - e) * d / r - coste / r, k
+        if parcial and resto == 1.0 and ((h[k] >= tp1) if d > 0 else (l[k] <= tp1)):
+            banco, resto, stop = 0.5, 0.5, e
+        if (h[k] >= tp) if d > 0 else (l[k] <= tp):
+            return banco + resto * (tp - e) * d / r - coste / r, k
+    k = min(len(c) - 1, i + max_velas)
+    if k <= i:
+        return None, i
+    return banco + resto * (c[k] - e) * d / r - coste / r, k
+
+
+def examen_piezas(df, coste):
+    """EXAMEN EN LINEA con el historial real de 15M: ¿cada pieza nueva mejora a la jefa en este mercado?
+    La direccion de fondo se aproxima con la EMA 50/200 de 15M (la lectura completa no existe hacia atras)."""
+    if df is None or len(df) < 400:
+        return None
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    a = bd.atr(df).to_numpy()
+    s = pd.Series(c)
+    e50, e200 = s.ewm(span=50).mean().to_numpy(), s.ewm(span=200).mean().to_numpy()
+    est = estructura(df)
+    neto, alc, baj, m, _ = reversion_votos(df, est)
+    base, parc, con_barrido, con_estr, rev = [], [], [], [], []
+    i, libre = 250, 250
+    while i < len(c) - 1:
+        if i < libre:
+            i += 1
+            continue
+        d = 1 if e50[i] > e200[i] and c[i] > e200[i] else -1 if e50[i] < e200[i] and c[i] < e200[i] else 0
+        g = _gatillo_en(o, h, l, c, a[i], i, d) if d else None
+        if g:
+            e, sl, k0 = g
+            tp = e + d * 1.5 * abs(e - sl)
+            r1, fin = simular(o, h, l, c, i, d, e, sl, tp, coste)
+            r2, _ = simular(o, h, l, c, i, d, e, sl, tp, coste, parcial=True)
+            if r1 is not None:
+                base.append(r1)
+                parc.append(r2)
+                barr = (est["barrido_alc"] if d > 0 else est["barrido_baj"])[k0:i + 1].any()
+                if barr:
+                    con_barrido.append(r1)
+                if est["estr"][i] == d:
+                    con_estr.append(r1)
+                libre = fin + 1
+                i += 1
+                continue
+        sr = senal_reversion(o, c, alc, baj, m, a[i], i)
+        if sr:
+            d, e, sl, tp = sr
+            r, fin = simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=5)
+            if r is not None:
+                rev.append(r)
+                libre = fin + 1
+        i += 1
+    med = lambda x: float(np.mean(x)) if x else 0.0
+    b = med(base)
+    res = {"n": len(base), "base": b, "dias": round((df.index[-1] - df.index[0]).days),
+           "barrido": {"n": len(con_barrido), "r": med(con_barrido)},
+           "estructura": {"n": len(con_estr), "r": med(con_estr)},
+           "parcial": {"n": len(parc), "r": med(parc)},
+           "reversion": {"n": len(rev), "r": med(rev), "acierto": float(np.mean([x > 0 for x in rev])) if rev else 0}}
+    res["barrido"]["usa"] = res["barrido"]["n"] >= 8 and res["barrido"]["r"] > max(b, 0)
+    res["estructura"]["usa"] = res["estructura"]["n"] >= 8 and res["estructura"]["r"] > max(b, 0)
+    res["parcial"]["usa"] = len(parc) >= 8 and res["parcial"]["r"] > b
+    res["reversion"]["usa"] = res["reversion"]["n"] >= 10 and res["reversion"]["r"] > 0.05
+    return res
+
+
+def texto_examen(nombre, ex):
+    if not ex:
+        return f"🧪 {nombre}: sin historial suficiente para el examen"
+    marca = lambda x: "✅ la uso" if x["usa"] else "❌ no la uso"
+    return (f"🧪 EXAMEN EN LÍNEA · {nombre} · {ex['dias']} días de 15M reales, con spread\n"
+            f"Base (retroceso + vela que reanuda): {ex['n']} ops · {ex['base']:+.2f} R/op\n"
+            f"• Barrido de liquidez: {ex['barrido']['n']} ops · {ex['barrido']['r']:+.2f} R/op → {marca(ex['barrido'])}\n"
+            f"• Estructura BOS/ChoCH a favor: {ex['estructura']['n']} ops · {ex['estructura']['r']:+.2f} R/op → "
+            f"{marca(ex['estructura'])}\n"
+            f"• TP1 (50 % en 1R) + break-even: {ex['parcial']['r']:+.2f} R/op vs {ex['base']:+.2f} → {marca(ex['parcial'])}\n"
+            f"• Modo reversión (Z/RSI(2), rango, barrido, divergencia): {ex['reversion']['n']} ops · "
+            f"{ex['reversion']['r']:+.2f} R/op · acierto {100 * ex['reversion']['acierto']:.0f}% → {marca(ex['reversion'])}")
+
+
+def piezas_vivas(df15, d):
+    """Lo que dicen ahora las piezas en la ultima vela de 15M (para la direccion d de la lectura)."""
+    df = df15.iloc[-400:]
+    est = estructura(df)
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    i = len(c) - 1
+    g = _gatillo_en(o, h, l, c, float(bd.atr(df).iloc[-1]), i, d) if d else None
+    k0 = g[2] if g else max(0, i - 4)
+    barr = bool((est["barrido_alc"] if d > 0 else est["barrido_baj"])[k0:i + 1].any()) if d else False
+    neto, alc, baj, m, z = reversion_votos(df, est)
+    sr = senal_reversion(o, c, alc, baj, m, float(bd.atr(df).iloc[-1]), i)
+    return {"barrido": barr, "estr": int(est["estr"][i]), "reversion": sr, "rev_alc": float(alc[i]),
+            "rev_baj": float(baj[i]), "z": float(z[i])}
 
 
 def objetivo_tp(e, sl, d, niv, rr_min=1.2):
@@ -1033,33 +1226,72 @@ def razones(L, d):
     return pro, contra
 
 
-def decidir(L, votos, df15, pesos=None):
+def decidir(L, votos, df15, pesos=None, examen=None):
     """LA JEFA DECIDE CON TODO LO QUE LEE: grafico, intermercado, modelo, noticias y paginas de trading.
     Las ballenas son una opinion mas (cada una suma o resta 8 puntos), no mandan. Opera cuando su score llega a
     +-25 y el grafico de 15M da el momento (retroceso y vela que reanuda). ⭐ 25-44 (riesgo a la mitad),
-    ⭐⭐ 45-59, ⭐⭐⭐ 60 o mas."""
+    ⭐⭐ 45-59, ⭐⭐⭐ 60 o mas. Con `examen`, suma las piezas que aprobaron en este mercado: estructura BOS/ChoCH
+    (+-8), barrido de liquidez (+10), TP1 + break-even y el modo REVERSION cuando no hay entrada de tendencia."""
     if not L:
         return None
     pesos = pesos or {}
+    ex = examen or {}
+    usa = lambda k: bool(ex.get(k, {}).get("usa"))
     base = puntuar_votos(L["sesgo"]["detalle"], pesos) if L["sesgo"].get("detalle") else L["sesgo"]["score"]
     neto = sum(v["dir"] * v["peso"] * pesos.get(f"ballena {v['ballena']}", 1.0) for v in votos)
     score = float(np.clip(base + 8 * neto, -100, 100))
+    pz = None
+    if ex and df15 is not None and len(df15) >= 30:
+        try:
+            pz = piezas_vivas(df15, int(np.sign(score)))
+        except Exception:
+            pz = None
+    extra_fuentes, pro_extra, contra_extra = {}, [], []
+    if pz and usa("estructura") and pz["estr"]:
+        score = float(np.clip(score + 8 * pz["estr"] * pesos.get("estructura 15M", 1.0), -100, 100))
+        extra_fuentes["estructura 15M"] = pz["estr"]
+        (pro_extra if pz["estr"] == np.sign(score) else contra_extra).append(
+            "estructura 15M " + ("alcista" if pz["estr"] > 0 else "bajista") + " (BOS/ChoCH)")
+
+    def por_reversion(motivo, paso):
+        """Sin entrada de tendencia: la jefa mira si hay una REVERSION aprobada por el examen."""
+        r = pz["reversion"] if pz and usa("reversion") else None
+        if r and score * r[0] > -45:                            # la lectura no puede estar fuerte en contra
+            d, e, sl, tp = r
+            fu = {f: dd for f, dd, _ in L["sesgo"].get("detalle", []) if dd}
+            fu["reversión 15M"] = d
+            pct = pz["rev_alc"] if d > 0 else pz["rev_baj"]
+            return {"fuentes": fu, "tipo": "decision", "modo": "REVERSIÓN", "dir": d, "estrellas": 1,
+                    "score": score, "base": base, "titulo": "REVERSIÓN A LA MEDIA (riesgo a la mitad)",
+                    "plan": {"entrada": e, "tp": tp, "sl": sl, "tf": "15m", "donde": "media de 20",
+                             "tp1": e + d * abs(e - sl) if usa("parcial") else None, "expira_min": 75},
+                    "a_favor": [v for v in votos if v["dir"] == d], "en_contra": [v for v in votos if v["dir"] == -d],
+                    "pro": [f"consenso de reversión {pct:.0f}% (Z {pz['z']:+.1f})"]
+                           + (["barrido de liquidez"] if pz["barrido"] else []),
+                    "contra": [f"la lectura va {'a favor' if score * d > 0 else 'en contra'} (score {score:+.0f})"],
+                    "riesgo_x": 0.5}
+        return {"tipo": "descartada", "motivo": motivo, "dir": int(np.sign(score)), "score": score, "paso": paso}
+
     if abs(score) < UMBRAL_SCORE:
-        return {"tipo": "descartada", "motivo": f"lectura sin fuerza (score {score:+.0f})", "score": score,
-                "dir": int(np.sign(score)), "paso": 0}
+        return por_reversion(f"lectura sin fuerza (score {score:+.0f})", 0)
     d = 1 if score > 0 else -1
     if L["tend"]["z4h"] * d >= 2.5:
-        return {"tipo": "descartada", "motivo": "precio muy estirado: espero un retroceso", "dir": d,
-                "score": score, "paso": 1}
+        return por_reversion("precio muy estirado: espero un retroceso", 1)
     g = gatillo(df15, d)
     if not g:
-        return {"tipo": "descartada", "motivo": "esperando el momento en 15M (retroceso y vela que reanuda)", "dir": d,
-                "score": score, "paso": 2}
+        return por_reversion("esperando el momento en 15M (retroceso y vela que reanuda)", 2)
     e, sl = g
+    if pz and pz["barrido"]:
+        if usa("barrido"):
+            score = float(np.clip(score + 10 * d * pesos.get("barrido 15M", 1.0), -100, 100))
+            extra_fuentes["barrido 15M"] = d
+        pro_extra.append("barrido de liquidez en el retroceso")
     tp, donde = objetivo_tp(e, sl, d, L["niv"])
     a = abs(score)
     estrellas = 3 if a >= 60 else 2 if a >= 45 else 1
     pro, contra = razones(L, d)
+    pro += pro_extra
+    contra += contra_extra
     mitad = estrellas == 1
     for x in L.get("extras", []):
         if x.get("dir"):
@@ -1068,10 +1300,13 @@ def decidir(L, votos, df15, pesos=None):
             mitad = True
             contra.append(x["texto"].replace("⚠ ", ""))
     fuentes = {f: dd for f, dd, _ in L["sesgo"].get("detalle", []) if dd}
+    fuentes.update(extra_fuentes)
     fuentes.update({f"ballena {v['ballena']}": v["dir"] for v in votos})
-    return {"fuentes": fuentes, "tipo": "decision", "dir": d, "estrellas": estrellas, "score": score, "base": base,
+    return {"fuentes": fuentes, "tipo": "decision", "modo": "TENDENCIA", "dir": d, "estrellas": estrellas,
+            "score": score, "base": base,
             "titulo": {3: "DECISIÓN FUERTE", 2: "DECISIÓN", 1: "OPORTUNIDAD (riesgo a la mitad)"}[estrellas],
-            "plan": {"entrada": e, "tp": tp, "sl": sl, "tf": "15m", "donde": donde},
+            "plan": {"entrada": e, "tp": tp, "sl": sl, "tf": "15m", "donde": donde,
+                     "tp1": e + d * abs(e - sl) if usa("parcial") and abs(tp - e) > abs(e - sl) * 1.05 else None},
             "a_favor": [v for v in votos if v["dir"] == d], "en_contra": [v for v in votos if v["dir"] == -d],
             "pro": pro, "contra": contra, "riesgo_x": 0.5 if mitad else 1.0}
 
@@ -1094,6 +1329,10 @@ def texto_decision(nombre, dec, L, capital=None):
           f"🎯 Entrada {f(p['entrada'])} · ✅ TP {f(p['tp'])} ({p.get('donde', '')}) · 🛑 SL {f(p['sl'])} · "
           f"R:R 1:{premio / riesgo:.1f}",
           f"💵 Con 0,01 lotes: arriesgas ${r_usd:.2f} para ganar ${g_usd:.2f}"]
+    if p.get("tp1"):
+        li.append(f"🎯 TP1 {f(p['tp1'])} (1R): cierra el 50% y mueve el SL a la entrada (break-even)")
+    if dec.get("modo") == "REVERSIÓN":
+        li.append("↩️ Modo REVERSIÓN: busca la vuelta a la media; si en 75 min no llega, te aviso para cerrar")
     if capital:
         tope = capital * CAPITAL["riesgo_pct"] / 100
         tope *= dec.get("riesgo_x", 1.0)
@@ -1127,18 +1366,24 @@ def texto_decision(nombre, dec, L, capital=None):
 
 
 def seguir(abierta, velas):
-    """Resultado de la operacion abierta con las velas cerradas despues de la entrada: 'tp', 'sl', 'expira' o None."""
+    """Resultado de la operacion abierta con las velas cerradas despues de la entrada: 'tp', 'sl', 'tp1' (50 % en
+    1R y SL a break-even; deja la hora en abierta['t_evento']), 'expira' o None."""
     if velas is None or velas.empty:
         return None
     t0 = pd.Timestamp(abierta["t"])
     v = velas[velas.index > t0]
     d, tp, sl = abierta["dir"], abierta["tp"], abierta["sl"]
-    for _, x in v.iterrows():
+    tp1 = abierta.get("tp1") if not abierta.get("tp1_ok") else None
+    for t, x in v.iterrows():
         if (x["low"] <= sl) if d > 0 else (x["high"] >= sl):
             return "sl"
         if (x["high"] >= tp) if d > 0 else (x["low"] <= tp):
             return "tp"
-    if len(v) and v.index[-1] - t0 >= pd.Timedelta(hours=24):
+        if tp1 is not None and ((x["high"] >= tp1) if d > 0 else (x["low"] <= tp1)):
+            abierta["t_evento"] = str(t)
+            return "tp1"
+    if len(v) and v.index[-1] - pd.Timestamp(abierta.get("t0", abierta["t"])) >= pd.Timedelta(
+            minutes=abierta.get("expira_min", 24 * 60)):
         return "expira"
     return None
 
@@ -1201,15 +1446,17 @@ def enviar(msg, mandar=True):
 
 
 def resultado_usd(ab, res, velas):
-    """Ganancia o perdida en $ con los lotes sugeridos."""
+    """Ganancia o perdida en $ con los lotes sugeridos (cuenta el 50 % ya cerrado en el TP1)."""
     v, lot = ab.get("valor", 0.01), ab.get("lotes", 0.01)
+    resto = 0.5 if ab.get("tp1_ok") else 1.0
+    banco = 0.5 * abs(ab["tp1"] - ab["entrada"]) if ab.get("tp1_ok") else 0.0
     if res == "tp":
-        mov = abs(ab["tp"] - ab["entrada"])
+        mov = (ab["tp"] - ab["entrada"]) * ab["dir"]
     elif res == "sl":
-        mov = -abs(ab["entrada"] - ab["sl"])
+        mov = (ab["sl"] - ab["entrada"]) * ab["dir"]
     else:
         mov = (float(velas["close"].iloc[-1]) - ab["entrada"]) * ab["dir"] if velas is not None and len(velas) else 0.0
-    return mov * v * lot / 0.01
+    return (banco + resto * mov) * v * lot / 0.01
 
 
 def stops_hoy(mem, ahora=None):
@@ -1258,16 +1505,26 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                 res = seguir(ab, velas)
             except Exception:
                 velas, res = None, None
+            if res == "tp1":
+                ab["tp1_ok"], ab["sl"], ab["t"] = True, ab["entrada"], ab.pop("t_evento", ab["t"])
+                banco = 0.5 * abs(ab["tp1"] - ab["entrada"]) * ab.get("valor", 0.01) * ab.get("lotes", 0.01) / 0.01
+                enviar(f"🎯 TP1 ✓ · {'COMPRA' if ab['dir'] > 0 else 'VENTA'} {nombre}: cierra el 50% en "
+                       f"{bd.fmt(ab['tp1'])} (+${banco:.2f}) y mueve el SL a la entrada {bd.fmt(ab['entrada'])}.\n"
+                       f"El resto sigue hacia el TP {bd.fmt(ab['tp'])} sin riesgo.", mandar)
+                enviados += 1
+                mem.guardar()
+                continue
             if res:
                 usd = resultado_usd(ab, res, velas)
                 mem.d["capital"] = round(mem.d["capital"] + usd, 2)
                 aprender(mem, ab.get("fuentes"), ab["dir"] if res == "tp" else -ab["dir"] if res == "sl"
                          else int(np.sign(usd)))
-                if res == "sl":
+                if res == "sl" and usd < 0:
                     dia = f"{bd._ny(ahora):%Y-%m-%d}"
                     stops = mem.d.setdefault("stops", {})
                     stops[dia] = stops.get(dia, 0) + 1
-                txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛑 TOCÓ EL SL", "expira": "⌛ 24 h sin llegar: ciérrala a mano"}[res]
+                txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛡 BREAK-EVEN: salió en la entrada" if ab.get("tp1_ok")
+                       else "🛑 TOCÓ EL SL", "expira": "⌛ tiempo cumplido sin llegar: ciérrala a mano"}[res]
                 cap = mem.d["capital"]
                 enviar(f"{txt} · {'COMPRA' if ab['dir'] > 0 else 'VENTA'} {nombre} ({ab['tf']}) · entrada "
                        f"{bd.fmt(ab['entrada'])} · TP {bd.fmt(ab['tp'])} · SL {bd.fmt(ab['sl'])}\n"
@@ -1299,7 +1556,8 @@ def ronda_jefa(mem, mandar=True, ahora=None):
         except Exception as e:
             print(f"  ! lectura {nombre}: {e}", flush=True)
             L = None
-        dec = decidir(L, votos, df15, pesos_aprendidos(mem))
+        ex = examen_cacheado(mem, nombre, clave, mandar)
+        dec = decidir(L, votos, df15, pesos_aprendidos(mem), ex)
         bloqueo, _ = noticia_cerca(nombre, eventos, ahora)
         try:
             mem.d.setdefault("panel", {})[nombre] = ficha_mercado(nombre, dec, L, df15, votos, bloqueo)
@@ -1318,11 +1576,33 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                                      "valor": v, "lotes": lotes_para(mem.d["capital"] * dec.get("riesgo_x", 1.0),
                                                                      abs(p["entrada"] - p["sl"]) * v),
                                      "tf": bd.NOMBRE_TF.get(p["tf"], p["tf"]),
-                                     "fuentes": dec.get("fuentes", {}),
-                                     "t": str(df15.index[-1] + pd.Timedelta(minutes=14))}   # desde el cierre de la vela
+                                     "fuentes": dec.get("fuentes", {}), "modo": dec.get("modo", "TENDENCIA"),
+                                     "tp1": p.get("tp1"), "expira_min": p.get("expira_min", 24 * 60),
+                                     "t": str(df15.index[-1] + pd.Timedelta(minutes=14)),   # desde el cierre de la vela
+                                     "t0": str(df15.index[-1] + pd.Timedelta(minutes=14))}
         enviados += 1
     mem.guardar()
     return enviados
+
+
+def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
+    """El examen en linea de las piezas nuevas, repetido cada 12 h con el historial real de 15M. Avisa por Telegram
+    cuando cambia lo que la jefa usa en ese mercado."""
+    exs = mem.d.setdefault("examen", {})
+    x = exs.get(nombre)
+    if x and time.time() - x.get("t", 0) < horas * 3600:
+        return x.get("res")
+    try:
+        res = examen_piezas(bd.historial(clave, "15m"), float(bd.MERCADOS[clave].get("spread", 0.0)))
+    except Exception as e:
+        print(f"  ! examen {nombre}: {e}", flush=True)
+        res = None
+    usa = lambda r: sorted(k for k in ("barrido", "estructura", "parcial", "reversion") if r and r[k]["usa"])
+    if res and (not x or usa(x.get("res")) != usa(res)):
+        enviar(texto_examen(nombre, res), mandar)
+    exs[nombre] = {"t": time.time(), "res": res}
+    print(f"  {nombre}: examen en línea → usa {', '.join(usa(res)) or 'ninguna pieza nueva'}", flush=True)
+    return res
 
 
 def preparacion(df, d):
@@ -1377,7 +1657,9 @@ def texto_panel(mem, ahora=None):
         lineas.append(f"🥇 Más cerca de entrar: {fichas[0]['nombre']}")
     for m, ab in mem.d["abiertas"].items():
         lineas.append(f"\n💼 {m}: {'COMPRA' if ab['dir'] > 0 else 'VENTA'} abierta · entrada {bd.fmt(ab['entrada'])}"
-                      f" · TP {bd.fmt(ab['tp'])} · SL {bd.fmt(ab['sl'])} · {ab.get('lotes', 0.01):.2f} lotes")
+                      f" · TP {bd.fmt(ab['tp'])} · SL {bd.fmt(ab['sl'])} · {ab.get('lotes', 0.01):.2f} lotes"
+                      + (" · TP1 ✓ sin riesgo" if ab.get("tp1_ok") else f" · TP1 {bd.fmt(ab['tp1'])}" if ab.get("tp1") else "")
+                      + (" · ↩️ reversión" if ab.get("modo") == "REVERSIÓN" else ""))
     barra = {0: "○○○", 1: "●○○", 2: "●●○", 3: "●●●"}
     for i, f in enumerate(fichas, 1):
         lado = "🟢 COMPRA" if f["dir"] > 0 else "🔴 VENTA" if f["dir"] < 0 else "⚪ NEUTRAL"
@@ -1386,6 +1668,10 @@ def texto_panel(mem, ahora=None):
         if f["claves"]:
             lineas.append("   " + " · ".join(f["claves"][:5]))
         lineas.append(f"   👉 Falta: {f['falta']}")
+        ex = (mem.d.get("examen", {}).get(f["nombre"]) or {}).get("res")
+        if ex:
+            nombres = {"barrido": "barrido", "estructura": "BOS/ChoCH", "parcial": "TP1+BE", "reversion": "reversión"}
+            lineas.append("   🧪 Piezas: " + " · ".join(f"{v} {'✅' if ex[k]['usa'] else '❌'}" for k, v in nombres.items()))
     if not fichas and not mem.d["abiertas"]:
         lineas.append("Ningún mercado abierto ahora mismo.")
     if cerrados:
