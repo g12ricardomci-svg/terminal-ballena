@@ -208,3 +208,40 @@ def test_palabras_completas_no_dentro_de_otras():
     assert ba.puntuar("Stocks fell as Nasdaq tumbles", "indice") == -1
     assert ba.puntuar("Bitcoin rallied after ETF approval", "cripto") == 1
     assert ba.es_importante("Fed holds rates steady") and ba.es_importante("Hackers drain exchange")
+
+
+# ----------------------------------------------------------------- mas lecturas y aprendizaje
+def test_score_con_pesos_aprendidos():
+    detalle = [("noticias", 1, 1.0), ("tendencia 1D", -1, 2.0)]
+    assert round(ba.puntuar_votos(detalle)) == -33
+    assert ba.puntuar_votos(detalle, {"tendencia 1D": 0.5, "noticias": 1.5}) > 0
+
+
+def test_aprende_de_sus_resultados(tmp_path):
+    mem = ba.Memoria(str(tmp_path / "m.json"))
+    for _ in range(10):
+        ba.aprender(mem, {"noticias": 1, "COT": -1}, 1)
+    p = ba.pesos_aprendidos(mem)
+    assert p["noticias"] > 1.3 and p["COT"] < 0.6
+    assert "noticias: 100%" in ba.texto_aprendizaje(mem)
+
+
+def test_lecturas_extra(monkeypatch):
+    monkeypatch.setattr(ba, "_cache", lambda clave, minutos, fn: {
+        "vix": {"vix": 30.0, "vix3m": 25.0, "ratio": 1.2},
+        "fg_cripto": {"valor": 10, "texto": "Extreme Fear"},
+        "fg_acciones": {"valor": 85, "texto": "extreme greed"},
+        "derivados": {"funding": 0.0005, "largos_cortos": 2.5, "oi_cambio": 8.0},
+        "gigantes": {"arriba": 6, "total": 6, "cambio5d": 2.0, "resultados": ["NVIDIA (09/12)"]},
+    }.get(clave, {"neto": 1000.0, "cambio": 50.0, "fecha": "2026-12-01", "indice": 95.0}))
+    btc = {x["fuente"]: x for x in ba.lecturas_extra("Bitcoin", "cripto")}
+    assert btc["estructura del VIX"]["dir"] == -1 and btc["miedo y codicia"]["dir"] == 1
+    assert btc["derivados BTC"]["dir"] == -1 and btc["COT"]["dir"] == -1
+    nas = {x["fuente"]: x for x in ba.lecturas_extra("NASDAQ 100", "indice")}
+    assert nas["6 gigantes"]["dir"] == 1 and nas["miedo y codicia"]["dir"] == -1 and nas["resultados"]["riesgo_mitad"]
+    oro = {x["fuente"]: x for x in ba.lecturas_extra("Oro (XAU)", "oro")}
+    assert oro["estructura del VIX"]["dir"] == 1 and "miedo y codicia" not in oro
+    L = lectura_falsa(65)
+    L["extras"] = list(nas.values())
+    dec = ba.decidir(L, [], velas15())
+    assert dec["riesgo_x"] == 0.5 and any("NVIDIA" in c for c in dec["contra"])

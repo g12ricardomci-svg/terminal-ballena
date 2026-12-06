@@ -18,4 +18,13 @@ jobs:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
       - run: python ballena_analista.py --jefa --una-vez --estado prueba.json --estado-riki prueba_riki.json
-      - run: python -c "import ballena_analista as a; print(len(a.calendario()), 'noticias fuertes esta semana'); [print(n, a.sentimiento(n, a.MERCADOS[n][3])) for n in a.MERCADOS]"
+      - run: |
+          python - <<'PY'
+          import ballena_analista as a
+          print(len(a.calendario()), "noticias fuertes esta semana")
+          print("Bono 2 años:", a.bono2().tail(2).to_dict())
+          for n in a.MERCADOS:
+              print("\n==", n)
+              for x in a.lecturas_extra(n, a.MERCADOS[n][3]):
+                  print("  ", x.get("dir"), x["texto"])
+          PY

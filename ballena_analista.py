@@ -25,6 +25,11 @@ No busca una sola senal: LEE el mercado como un analista de un fondo y lo resume
  10) NOTICIAS EN TIEMPO REAL: calendario economico (noticias de alto impacto: no opera 15 min antes y despues),
      titulares del mundo (Google News y Yahoo Finance) con su sentimiento por mercado como un voto mas, y aviso
      de NOTICIA IMPORTANTE (Fed, guerra, aranceles, ETF, hackeos...).
+ 12) MAS LECTURAS: estructura del VIX (1 mes vs 3 meses), indice de miedo y codicia (acciones y cripto),
+     derivados de Bitcoin (funding, interes abierto, largos/cortos), las 6 gigantes del NASDAQ y su calendario de
+     resultados, el informe COT de la CFTC (que hacen los grandes especuladores) y el bono a 2 anos (la Fed).
+ 13) APRENDE DE SUS RESULTADOS: cada fuente que acierta gana peso y la que falla lo pierde (y los domingos te
+     cuenta lo que aprendio).
  11) CRECER EL CAPITAL: lleva tu capital con cada resultado, calcula los lotes con el 2 % de riesgo (interes
      compuesto: al crecer la cuenta crecen los lotes) y para el dia tras 3 stops.
 
@@ -63,11 +68,15 @@ MERCADOS = {
 EXTRA_DORADA = {"S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
                 "DAX (GER40)": {"tipo": "indice", "yf": "^GDAXI", "spread": 1.2, "valor": 0.011}}
 EXTERNOS = {"VIX": "^VIX", "DXY": "DX-Y.NYB", "BONO10": "^TNX", "NAS": "NQ=F"}
+FRED_BONO2 = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2"
 # cada impulsor: (clave, signo esperado: +1 el mercado sube cuando sube el impulsor, -1 al reves, nombre)
 IMPULSORES = {
-    "oro": [("DXY", -1, "Dólar (DXY)"), ("BONO10", -1, "Bono 10 años"), ("VIX", +1, "VIX (miedo)")],
-    "indice": [("VIX", -1, "VIX (miedo)"), ("BONO10", -1, "Bono 10 años"), ("DXY", -1, "Dólar (DXY)")],
-    "cripto": [("NAS", +1, "NASDAQ"), ("DXY", -1, "Dólar (DXY)"), ("VIX", -1, "VIX (miedo)")],
+    "oro": [("DXY", -1, "Dólar (DXY)"), ("BONO10", -1, "Bono 10 años"), ("BONO2", -1, "Bono 2 años (Fed)"),
+            ("VIX", +1, "VIX (miedo)")],
+    "indice": [("VIX", -1, "VIX (miedo)"), ("BONO10", -1, "Bono 10 años"), ("BONO2", -1, "Bono 2 años (Fed)"),
+               ("DXY", -1, "Dólar (DXY)")],
+    "cripto": [("NAS", +1, "NASDAQ"), ("DXY", -1, "Dólar (DXY)"), ("VIX", -1, "VIX (miedo)"),
+               ("BONO2", -1, "Bono 2 años (Fed)")],
 }
 OHLCV = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
 
@@ -163,13 +172,13 @@ def intermercado(familia, diario, ext):
         if s is None or len(s) < 70:
             continue
         c = s["close"]
-        cambio = float(c.iloc[-1] - c.iloc[-6]) if clave == "BONO10" else float(100 * (c.iloc[-1] / c.iloc[-6] - 1))
-        ri = (c.diff() if clave == "BONO10" else np.log(c).diff())
+        cambio = float(c.iloc[-1] - c.iloc[-6]) if clave.startswith("BONO") else float(100 * (c.iloc[-1] / c.iloc[-6] - 1))
+        ri = (c.diff() if clave.startswith("BONO") else np.log(c).diff())
         ri.index = ri.index.tz_convert(NY).normalize().tz_localize(None) if ri.index.tz is not None else ri.index.normalize()
         ri = ri.groupby(level=0).last()
         j = pd.concat([rm, ri], axis=1, join="inner").dropna().iloc[-60:]
         corr = float(j.iloc[:, 0].corr(j.iloc[:, 1])) if len(j) > 20 else 0.0
-        umbral = 0.03 if clave == "BONO10" else 0.5
+        umbral = 0.03 if clave.startswith("BONO") else 0.5
         favor = int(np.sign(cambio) * signo) if abs(cambio) >= umbral else 0
         out.append({"clave": clave, "nombre": nombre, "nivel": float(c.iloc[-1]), "cambio": cambio,
                     "favorece": favor, "corr": corr if np.isfinite(corr) else 0.0})
@@ -321,32 +330,41 @@ def niveles(h1):
 
 
 # ----------------------------------------------------------------- SINTESIS
-def sesgo(tend, inter, mod, reg, noticias=None, analistas=None):
-    votos = []                                          # (direccion, peso)
+def puntuar_votos(detalle, pesos=None):
+    """Score de -100 a +100 con los votos (fuente, direccion, peso) y los pesos aprendidos de cada fuente."""
+    pesos = pesos or {}
+    total = sum(p * pesos.get(f, 1.0) for f, _, p in detalle)
+    return 100 * sum(d * p * pesos.get(f, 1.0) for f, d, p in detalle) / total if total else 0.0
+
+
+def sesgo(tend, inter, mod, reg, noticias=None, analistas=None, extras=None, pesos=None):
+    votos = []                                          # (fuente, direccion, peso)
     if noticias and noticias.get("dir"):
-        votos.append((noticias["dir"], 1.0))
+        votos.append(("noticias", noticias["dir"], 1.0))
     if analistas and analistas.get("dir"):
-        votos.append((analistas["dir"], 1.0))
+        votos.append(("páginas de trading", analistas["dir"], 1.0))
     for tf, peso in (("1D", 2.0), ("4H", 1.5), ("1H", 1.0)):
-        votos.append((tend["tf"].get(tf, 0), peso))
-    for m in (tend["mom20"], tend["mom60"]):
-        votos.append((int(np.sign(m)) if abs(m) >= 0.5 else 0, 1.0))
+        votos.append((f"tendencia {tf}", tend["tf"].get(tf, 0), peso))
+    for nombre, m in (("momentum 20d", tend["mom20"]), ("momentum 60d", tend["mom60"])):
+        votos.append((nombre, int(np.sign(m)) if abs(m) >= 0.5 else 0, 1.0))
     for x in inter:
-        votos.append((x["favorece"], 0.75))
+        votos.append((x.get("nombre", x.get("clave", "intermercado")), x["favorece"], 0.75))
     if mod["ventaja"] and abs(mod["prob"] - 0.5) >= 0.03:
-        votos.append((1 if mod["prob"] > 0.5 else -1, 2.0))
+        votos.append(("modelo", 1 if mod["prob"] > 0.5 else -1, 2.0))
     if tend["z4h"] >= 2:
-        votos.append((-1, 1.0 if reg["tipo"] != "TENDENCIA" else 0.5))
+        votos.append(("estiramiento", -1, 1.0 if reg["tipo"] != "TENDENCIA" else 0.5))
     elif tend["z4h"] <= -2:
-        votos.append((1, 1.0 if reg["tipo"] != "TENDENCIA" else 0.5))
-    total = sum(p for _, p in votos)
-    score = 100 * sum(d * p for d, p in votos) / total if total else 0.0
-    con = [d for d, _ in votos if d != 0]
+        votos.append(("estiramiento", 1, 1.0 if reg["tipo"] != "TENDENCIA" else 0.5))
+    for x in extras or []:
+        if x.get("dir"):
+            votos.append((x["fuente"], x["dir"], x.get("peso", 1.0)))
+    score = puntuar_votos(votos, pesos)
+    con = [d for _, d, _ in votos if d != 0]
     acuerdo = sum(1 for d in con if d == np.sign(score)) if score else 0
     etiqueta = ("ALCISTA FUERTE 🟢🟢" if score >= 50 else "ALCISTA 🟢" if score >= 20 else
                 "BAJISTA FUERTE 🔴🔴" if score <= -50 else "BAJISTA 🔴" if score <= -20 else "NEUTRAL ⚪")
     return {"score": score, "etiqueta": etiqueta, "dir": int(np.sign(score)) if abs(score) >= 20 else 0,
-            "acuerdo": acuerdo, "votos": len(con)}
+            "acuerdo": acuerdo, "votos": len(con), "detalle": votos}
 
 
 def estrategia_que_encaja(reg, vol, s):
@@ -380,17 +398,17 @@ def escenarios(niv, s):
     return principal, alterno
 
 
-def leer(nombre, h1, diario, ext, familia, noticias=None, eventos=None, analistas=None):
+def leer(nombre, h1, diario, ext, familia, noticias=None, eventos=None, analistas=None, extras=None):
     reg, vol = regimen(h1), volatilidad(h1)
     tend = tendencias(h1, diario)
     inter = intermercado(familia, diario, ext)
     mod = modelo(h1)
-    s = sesgo(tend, inter, mod, reg, noticias, analistas)
+    s = sesgo(tend, inter, mod, reg, noticias, analistas, extras)
     niv = niveles(h1)
     return {"nombre": nombre, "familia": familia, "vela": h1.index[-1], "reg": reg, "vol": vol, "tend": tend,
             "inter": inter, "hora": estacionalidad(h1), "mod": mod, "sesgo": s, "niv": niv,
             "escenarios": escenarios(niv, s), "estrategia": estrategia_que_encaja(reg, vol, s),
-            "noticias": noticias, "analistas": analistas, "proxima": noticia_cerca(nombre, eventos or [], h1.index[-1] + pd.Timedelta(hours=1))[1]}
+            "noticias": noticias, "analistas": analistas, "extras": extras or [], "proxima": noticia_cerca(nombre, eventos or [], h1.index[-1] + pd.Timedelta(hours=1))[1]}
 
 
 # ----------------------------------------------------------------- MENSAJE
@@ -425,8 +443,8 @@ def texto(L):
         partes = []
         for x in L["inter"]:
             niv_txt = f"{x['nivel']:.1f} ({texto_vix(x['nivel'])})" if x["clave"] == "VIX" else (
-                f"{x['nivel']:.2f}%" if x["clave"] == "BONO10" else f(x["nivel"]))
-            cam = f"{x['cambio']:+.2f}" if x["clave"] == "BONO10" else f"{x['cambio']:+.1f}%"
+                f"{x['nivel']:.2f}%" if x["clave"].startswith("BONO") else f(x["nivel"]))
+            cam = f"{x['cambio']:+.2f}" if x["clave"].startswith("BONO") else f"{x['cambio']:+.1f}%"
             partes.append(f"{x['nombre']} {niv_txt}, 5d {cam} → {'favorece ' + _fl(x['favorece']) if x['favorece'] else 'sin efecto'}"
                           f" (correl. 60d {x['corr']:+.2f})")
         li.append("5) Intermercado: " + " · ".join(partes))
@@ -457,6 +475,10 @@ def texto(L):
                   f"{an['bajistas']} bajistas → " + (f"favorecen {_fl(an['dir'])}" if an["dir"] else "sin dirección clara"))
         for p, tit in an["destacados"][:2]:
             li.append(f"   {'🟢' if p > 0 else '🔴'} {tit[:110]}")
+    if L.get("extras"):
+        li.append("10) Más lecturas:")
+        for x in L["extras"]:
+            li.append(f"   {_fl(x.get('dir', 0))} {x['texto']}")
     if L.get("proxima"):
         e = L["proxima"]
         li.append(f"📅 Próxima noticia fuerte: {e['titulo']} ({e['pais']}) {_cuando(e['hora'])} NY")
@@ -475,8 +497,25 @@ def _diario(ticker, dias=800):
     return bd.velas_yf(ticker, "1d", desde=datetime.now(bd.UTC) - timedelta(days=dias))
 
 
+def bono2():
+    """Rendimiento del bono del Tesoro a 2 anos (FRED, diario): el que mejor refleja lo que se espera de la Fed."""
+    import io
+    r = _get(FRED_BONO2, timeout=20)
+    d = pd.read_csv(io.StringIO(r.text))
+    d.columns = ["fecha", "close"]
+    d["close"] = pd.to_numeric(d["close"], errors="coerce")
+    d = d.dropna().tail(800)
+    d.index = pd.to_datetime(d["fecha"]).dt.tz_localize("UTC")
+    return d[["close"]]
+
+
 def cargar_externos():
-    return {k: _diario(t) for k, t in EXTERNOS.items()}
+    ext = {k: _diario(t) for k, t in EXTERNOS.items()}
+    try:
+        ext["BONO2"] = bono2()
+    except Exception as e:
+        print(f"  ! bono 2 años: {e}", flush=True)
+    return ext
 
 
 def registrar(nombre):
@@ -674,6 +713,181 @@ def es_importante(titulo):
     return bool(P_FUE.search(titulo))
 
 
+# ----------------------------------------------------------------- 12) MAS LECTURAS
+NAVEGADOR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/124.0 Safari/537.36", "Accept": "application/json,text/plain,*/*"}
+GIGANTES = {"NVDA": "NVIDIA", "AAPL": "Apple", "MSFT": "Microsoft", "AMZN": "Amazon", "META": "Meta", "GOOGL": "Google"}
+COT_CODIGOS = {"Oro (XAU)": "088691", "NASDAQ 100": "209742", "S&P 500": "13874A", "Dow Jones (US30)": "124603",
+               "Bitcoin": "133741"}
+COT_URL = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
+
+
+def _cache(clave, minutos, fn, _c={}):
+    x = _c.get(clave)
+    if x and time.time() - x[0] < minutos * 60:
+        return x[1]
+    try:
+        v = fn()
+    except Exception as e:
+        print(f"  ! {clave}: {type(e).__name__}: {e}", flush=True)
+        v = None
+    _c[clave] = (time.time(), v)
+    return v
+
+
+def vix_estructura():
+    desde = datetime.now(bd.UTC) - timedelta(days=60)
+    v1, v3 = bd.velas_yf("^VIX", "1d", desde=desde), bd.velas_yf("^VIX3M", "1d", desde=desde)
+    return {"vix": float(v1["close"].iloc[-1]), "vix3m": float(v3["close"].iloc[-1]),
+            "ratio": float(v1["close"].iloc[-1] / v3["close"].iloc[-1])}
+
+
+def miedo_codicia_cripto():
+    x = bd.requests.get("https://api.alternative.me/fng/?limit=1", timeout=15).json()["data"][0]
+    return {"valor": int(x["value"]), "texto": x["value_classification"]}
+
+
+def miedo_codicia_acciones():
+    r = bd.requests.get("https://production.dataviz.cnn.io/index/fearandgreed/graphdata", timeout=15,
+                        headers={**NAVEGADOR, "Referer": "https://edition.cnn.com/", "Origin": "https://edition.cnn.com"})
+    x = r.json()["fear_and_greed"]
+    return {"valor": int(round(float(x["score"]))), "texto": x["rating"]}
+
+
+def derivados_btc():
+    """Funding, largos/cortos e interes abierto de los perpetuos de BTC en OKX."""
+    base = "https://www.okx.com/api/v5"
+    g = lambda url: bd.requests.get(base + url, timeout=15, headers=NAVEGADOR).json()["data"]
+    funding = float(g("/public/funding-rate?instId=BTC-USDT-SWAP")[0]["fundingRate"])
+    ls = g("/rubik/stat/contracts/long-short-account-ratio?ccy=BTC&period=1H")
+    oi = g("/rubik/stat/contracts/open-interest-volume?ccy=BTC&period=1H")
+    oi_hoy, oi_ayer = float(oi[0][1]), float(oi[min(24, len(oi) - 1)][1])
+    return {"funding": funding, "largos_cortos": float(ls[0][1]),
+            "oi_cambio": 100 * (oi_hoy / oi_ayer - 1) if oi_ayer else 0.0}
+
+
+def gigantes():
+    """Cuantas de las 6 gigantes estan sobre su media de 20 dias y cuales presentan resultados en los proximos 2 dias."""
+    desde = datetime.now(bd.UTC) - timedelta(days=90)
+    arriba, cambios, resultados = 0, [], []
+    hoy = bd._ny().date()
+    for tk, nombre in GIGANTES.items():
+        d = bd.velas_yf(tk, "1d", desde=desde)
+        if d is None or len(d) < 25:
+            continue
+        c = d["close"]
+        arriba += int(c.iloc[-1] > bd.ema(c, 20).iloc[-1])
+        cambios.append(100 * (c.iloc[-1] / c.iloc[-6] - 1))
+        try:
+            cal = bd.yf.Ticker(tk).calendar or {}
+            fechas = cal.get("Earnings Date", []) if isinstance(cal, dict) else []
+            for f in fechas:
+                f = pd.Timestamp(f).date()
+                if 0 <= (f - hoy).days <= 2:
+                    resultados.append(f"{nombre} ({f:%d/%m})")
+        except Exception:
+            pass
+    return {"arriba": arriba, "total": len(cambios), "cambio5d": float(np.mean(cambios)) if cambios else 0.0,
+            "resultados": resultados}
+
+
+def cot(codigo):
+    """Informe COT (CFTC): posicion neta de los grandes especuladores y su percentil de los ultimos 3 anos."""
+    r = bd.requests.get(COT_URL, timeout=20, params={
+        "$where": f"cftc_contract_market_code='{codigo}'", "$order": "report_date_as_yyyy_mm_dd DESC", "$limit": "156",
+        "$select": "report_date_as_yyyy_mm_dd,noncomm_positions_long_all,noncomm_positions_short_all"})
+    filas = r.json()
+    neto = np.array([float(x["noncomm_positions_long_all"]) - float(x["noncomm_positions_short_all"]) for x in filas])
+    if len(neto) < 20:
+        return None
+    lo, hi = neto.min(), neto.max()
+    return {"neto": float(neto[0]), "cambio": float(neto[0] - neto[1]), "fecha": filas[0]["report_date_as_yyyy_mm_dd"][:10],
+            "indice": float(100 * (neto[0] - lo) / (hi - lo)) if hi > lo else 50.0}
+
+
+def lecturas_extra(nombre, familia):
+    """Las lecturas nuevas como votos: [{fuente, dir, peso, texto, riesgo_mitad}]."""
+    out = []
+    v = _cache("vix", 30, vix_estructura) if familia in ("indice", "cripto", "oro") else None
+    if v:
+        r = v["ratio"]
+        d = 0
+        if r >= 1.0:
+            d = 1 if familia == "oro" else -1
+        elif r <= 0.85 and familia != "oro":
+            d = 1
+        estado = "ESTRÉS (VIX de 1 mes sobre el de 3)" if r >= 1.0 else "calma" if r <= 0.85 else "normal"
+        out.append({"fuente": "estructura del VIX", "dir": d, "peso": 1.0,
+                    "texto": f"Estructura del VIX {v['vix']:.1f}/{v['vix3m']:.1f} = {r:.2f}: {estado}"})
+    fg = (_cache("fg_cripto", 60, miedo_codicia_cripto) if familia == "cripto" else
+          _cache("fg_acciones", 60, miedo_codicia_acciones) if familia == "indice" else None)
+    if fg:
+        d = 1 if fg["valor"] <= 20 else -1 if fg["valor"] >= 80 else 0
+        out.append({"fuente": "miedo y codicia", "dir": d, "peso": 1.0,
+                    "texto": f"Miedo y codicia {fg['valor']}/100 ({fg['texto']})"
+                             + (": miedo extremo, suele venir rebote" if d > 0 else
+                                ": codicia extrema, suele venir corrección" if d < 0 else "")})
+    if familia == "cripto":
+        x = _cache("derivados", 15, derivados_btc)
+        if x:
+            f, ls = x["funding"], x["largos_cortos"]
+            d = -1 if (f > 0.0003 or ls > 2.0) else 1 if (f < -0.0001 or ls < 0.9) else 0
+            out.append({"fuente": "derivados BTC", "dir": d, "peso": 1.0,
+                        "texto": f"Derivados: funding {100 * f:+.3f}% · largos/cortos {ls:.2f} · interés abierto 24h "
+                                 f"{x['oi_cambio']:+.1f}%" + (" → demasiados largos apalancados" if d < 0 else
+                                                               " → demasiados cortos: posible apretón al alza" if d > 0 else "")})
+    if nombre in ("NASDAQ 100", "S&P 500", "Dow Jones (US30)"):
+        g = _cache("gigantes", 60, gigantes)
+        if g and g["total"]:
+            d = 1 if g["arriba"] >= 5 else -1 if g["arriba"] <= 1 else 0
+            out.append({"fuente": "6 gigantes", "dir": d, "peso": 1.0,
+                        "texto": f"Gigantes (NVIDIA, Apple, Microsoft, Amazon, Meta, Google): {g['arriba']}/{g['total']} "
+                                 f"sobre su media de 20 días · 5d {g['cambio5d']:+.1f}%"})
+            if g["resultados"]:
+                out.append({"fuente": "resultados", "dir": 0, "riesgo_mitad": True,
+                            "texto": f"⚠ Presentan resultados: {', '.join(g['resultados'])} → riesgo a la mitad"})
+    if nombre in COT_CODIGOS:
+        c = _cache(f"cot_{nombre}", 12 * 60, lambda: cot(COT_CODIGOS[nombre]))
+        if c:
+            d = -1 if c["indice"] >= 90 else 1 if c["indice"] <= 10 else 0
+            out.append({"fuente": "COT", "dir": d, "peso": 0.75,
+                        "texto": f"COT ({c['fecha']}): grandes especuladores en el percentil {c['indice']:.0f} de 3 años, "
+                                 f"cambio semanal {c['cambio']:+,.0f} contratos"
+                                 + (" → extremo comprado, cuidado" if d < 0 else " → extremo vendido, posible giro" if d > 0 else "")})
+    return out
+
+
+# ----------------------------------------------------------------- 13) APRENDE DE SUS RESULTADOS
+def pesos_aprendidos(mem):
+    """Peso de cada fuente segun sus aciertos (suavizado: hacen falta varios resultados para moverse), de 0,5 a 1,5."""
+    out = {}
+    for f, x in mem.d.get("aprendizaje", {}).items():
+        out[f] = float(np.clip(((x["ok"] + 2) / (x["n"] + 4)) / 0.5, 0.5, 1.5))
+    return out
+
+
+def aprender(mem, fuentes, realizado):
+    """Anota que fuentes acertaron la direccion que tomo el precio."""
+    if not realizado:
+        return
+    ap = mem.d.setdefault("aprendizaje", {})
+    for f, d in (fuentes or {}).items():
+        if d:
+            x = ap.setdefault(f, {"ok": 0, "n": 0})
+            x["n"] += 1
+            x["ok"] += int(d == realizado)
+
+
+def texto_aprendizaje(mem):
+    ap = [(f, x) for f, x in mem.d.get("aprendizaje", {}).items() if x["n"] >= 3]
+    if not ap:
+        return ""
+    ap.sort(key=lambda z: -z[1]["ok"] / z[1]["n"])
+    return "🧠 LO QUE APRENDIÓ LA JEFA (aciertos de cada fuente)\n" + "\n".join(
+        f"{'🟢' if x['ok'] / x['n'] >= 0.55 else '🔴' if x['ok'] / x['n'] < 0.45 else '⚪'} {f}: "
+        f"{100 * x['ok'] / x['n']:.0f}% ({x['n']} operaciones)" for f, x in ap[:15])
+
+
 # ----------------------------------------------------------------- 11) CRECER EL CAPITAL
 CAPITAL = {"inicial": float(os.environ.get("CAPITAL_INICIAL", "50")), "riesgo_pct": 2.0, "max_stops_dia": 3}
 
@@ -796,7 +1010,7 @@ def razones(L, d):
     for x in L["inter"]:
         if x["favorece"]:
             (pro if x["favorece"] == d else contra).append(f"{x['nombre']} {'a favor' if x['favorece'] == d else 'en contra'}")
-    for clave, nombre in (("noticias", "noticias"), ("analistas", "páginas de trading")):
+    for clave, nombre in (("noticias", "noticias"), ("analistas", "páginas de trading")):  # (extras: en decidir)
         n = L.get(clave)
         if n and n.get("dir"):
             (pro if n["dir"] == d else contra).append(f"{nombre} {n['alcistas']}▲/{n['bajistas']}▼")
@@ -809,15 +1023,16 @@ def razones(L, d):
     return pro, contra
 
 
-def decidir(L, votos, df15):
+def decidir(L, votos, df15, pesos=None):
     """LA JEFA DECIDE CON TODO LO QUE LEE: grafico, intermercado, modelo, noticias y paginas de trading.
     Las ballenas son una opinion mas (cada una suma o resta 8 puntos), no mandan. Opera cuando su score llega a
     +-25 y el grafico de 15M da el momento (retroceso y vela que reanuda). ⭐ 25-44 (riesgo a la mitad),
     ⭐⭐ 45-59, ⭐⭐⭐ 60 o mas."""
     if not L:
         return None
-    base = L["sesgo"]["score"]
-    neto = sum(v["dir"] * v["peso"] for v in votos)
+    pesos = pesos or {}
+    base = puntuar_votos(L["sesgo"]["detalle"], pesos) if L["sesgo"].get("detalle") else L["sesgo"]["score"]
+    neto = sum(v["dir"] * v["peso"] * pesos.get(f"ballena {v['ballena']}", 1.0) for v in votos)
     score = float(np.clip(base + 8 * neto, -100, 100))
     if abs(score) < UMBRAL_SCORE:
         return {"tipo": "descartada", "motivo": f"lectura sin fuerza (score {score:+.0f})"}
@@ -832,11 +1047,20 @@ def decidir(L, votos, df15):
     a = abs(score)
     estrellas = 3 if a >= 60 else 2 if a >= 45 else 1
     pro, contra = razones(L, d)
-    return {"tipo": "decision", "dir": d, "estrellas": estrellas, "score": score, "base": base,
+    mitad = estrellas == 1
+    for x in L.get("extras", []):
+        if x.get("dir"):
+            (pro if x["dir"] == d else contra).append(x["fuente"])
+        if x.get("riesgo_mitad"):
+            mitad = True
+            contra.append(x["texto"].replace("⚠ ", ""))
+    fuentes = {f: dd for f, dd, _ in L["sesgo"].get("detalle", []) if dd}
+    fuentes.update({f"ballena {v['ballena']}": v["dir"] for v in votos})
+    return {"fuentes": fuentes, "tipo": "decision", "dir": d, "estrellas": estrellas, "score": score, "base": base,
             "titulo": {3: "DECISIÓN FUERTE", 2: "DECISIÓN", 1: "OPORTUNIDAD (riesgo a la mitad)"}[estrellas],
             "plan": {"entrada": e, "tp": tp, "sl": sl, "tf": "15m", "donde": donde},
             "a_favor": [v for v in votos if v["dir"] == d], "en_contra": [v for v in votos if v["dir"] == -d],
-            "pro": pro, "contra": contra, "riesgo_x": 0.5 if estrellas == 1 else 1.0}
+            "pro": pro, "contra": contra, "riesgo_x": 0.5 if mitad else 1.0}
 
 
 def valor_001(nombre):
@@ -945,7 +1169,12 @@ def lectura_cacheada(nombre, max_min=60):
         an = sentimiento(nombre, fam, paginas_trading(nombre))
     except Exception:
         an = None
-    L = leer(nombre, h1, diario, _EXT["d"], fam, nt, calendario(), an)
+    try:
+        ex = lecturas_extra(nombre, fam)
+    except Exception as e:
+        print(f"  ! más lecturas {nombre}: {e}", flush=True)
+        ex = []
+    L = leer(nombre, h1, diario, _EXT["d"], fam, nt, calendario(), an, ex)
     _LECTURAS[nombre] = (time.time(), L)
     return L
 
@@ -1019,6 +1248,8 @@ def ronda_jefa(mem, mandar=True, ahora=None):
             if res:
                 usd = resultado_usd(ab, res, velas)
                 mem.d["capital"] = round(mem.d["capital"] + usd, 2)
+                aprender(mem, ab.get("fuentes"), ab["dir"] if res == "tp" else -ab["dir"] if res == "sl"
+                         else int(np.sign(usd)))
                 if res == "sl":
                     dia = f"{bd._ny(ahora):%Y-%m-%d}"
                     stops = mem.d.setdefault("stops", {})
@@ -1055,7 +1286,7 @@ def ronda_jefa(mem, mandar=True, ahora=None):
         except Exception as e:
             print(f"  ! lectura {nombre}: {e}", flush=True)
             L = None
-        dec = decidir(L, votos, df15)
+        dec = decidir(L, votos, df15, pesos_aprendidos(mem))
         bloqueo, _ = noticia_cerca(nombre, eventos, ahora)
         if dec and dec["tipo"] == "decision" and bloqueo:
             dec = {"tipo": "descartada", "motivo": f"noticia fuerte {bloqueo['titulo']} a las "
@@ -1070,6 +1301,7 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                                      "valor": v, "lotes": lotes_para(mem.d["capital"] * dec.get("riesgo_x", 1.0),
                                                                      abs(p["entrada"] - p["sl"]) * v),
                                      "tf": bd.NOMBRE_TF.get(p["tf"], p["tf"]),
+                                     "fuentes": dec.get("fuentes", {}),
                                      "t": str(df15.index[-1] + pd.Timedelta(minutes=14))}   # desde el cierre de la vela
         enviados += 1
     mem.guardar()
@@ -1100,6 +1332,9 @@ def resumen_algoritmos(mem, mandar=True, ahora=None):
     if n.weekday() != 6 or n.hour < 18 or clave in mem.d["lecturas"]:
         return
     mem.d["lecturas"].append(clave)
+    ap = texto_aprendizaje(mem)
+    if ap:
+        enviar(ap + f"\n📈 Capital ${mem.d.get('capital', CAPITAL['inicial']):.2f}", mandar)
     lista = investigacion_algoritmos()
     if lista:
         enviar("📚 LO NUEVO EN ALGORITMOS DE TRADING (semana)\n" + "\n".join(
@@ -1187,7 +1422,7 @@ def main():
                 continue
             fam = MERCADOS[nombre][3]
             msg = texto(leer(nombre, h1, diario, ext, fam, sentimiento(nombre, fam), calendario(),
-                             sentimiento(nombre, fam, paginas_trading(nombre))))
+                             sentimiento(nombre, fam, paginas_trading(nombre)), lecturas_extra(nombre, fam)))
         except Exception as e:
             print(f"{nombre}: ERROR {type(e).__name__}: {e}", flush=True)
             continue
