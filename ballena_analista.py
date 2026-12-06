@@ -1310,6 +1310,75 @@ def examen_piezas(df, coste):
     return res
 
 
+# ----------------------------------------------------------------- 15) MOMENTUM INTRADIA (Gao, Han, Li y Zhou 2018;
+# Baltussen, Da y otros 2021: en mas de 60 futuros y 45 anos, la primera media hora de la sesion -mas el movimiento
+# de la noche- predice la ULTIMA media hora, por la cobertura de gamma de los bancos)
+HORARIO_EEUU = ("America/New_York", "09:30", "10:00", "15:30", "16:00")
+HORARIO_INTRADIA = {"DAX (GER40)": ("Europe/Berlin", "09:00", "09:30", "17:00", "17:30")}
+
+
+def horario_intradia(nombre):
+    return None if MERCADOS[nombre][3] == "cripto" else HORARIO_INTRADIA.get(nombre, HORARIO_EEUU)
+
+
+def _hm(t, menos=15):
+    h, m = map(int, t.split(":"))
+    m = h * 60 + m - menos
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def dias_intradia(df, horario):
+    """Cada sesion: (posicion de la vela que cierra al empezar la ultima media hora, direccion de la manana)."""
+    tz, _, med, fin_ini, fin = horario
+    loc = df.index.tz_convert(tz)
+    clave = {(t.date(), f"{t:%H:%M}"): i for i, t in enumerate(loc)}
+    c = df["close"].to_numpy(float)
+    fechas = sorted({t.date() for t in loc})
+    out, previo = [], None
+    for f in fechas:
+        i_med, i_ent, i_fin = (clave.get((f, _hm(x))) for x in (med, fin_ini, fin))
+        if previo is not None and i_med is not None and i_ent is not None:
+            r1 = c[i_med] / c[previo] - 1                       # noche + primera media hora
+            out.append((i_ent, int(np.sign(r1)), r1, i_fin))
+        if i_fin is not None:
+            previo = i_fin
+    return out
+
+
+def senal_intradia(df15, horario, a=None):
+    """En vivo: si la ultima vela cerrada es la que abre la ultima media hora de HOY, opera en la direccion de la
+    manana. SL 1 ATR, TP 3 ATR (casi nunca llega: sale por tiempo al cierre, a los 30 min). (dir, e, sl, tp) o None."""
+    if df15 is None or len(df15) < 60 or not horario:
+        return None
+    dias = dias_intradia(df15.iloc[-400:], horario)
+    if not dias or dias[-1][0] != len(df15.iloc[-400:]) - 1 or not dias[-1][1]:
+        return None
+    d = dias[-1][1]
+    e = float(df15["close"].iloc[-1])
+    a = a or float(bd.atr(df15).iloc[-1])
+    return d, e, e - d * a, e + d * 3 * a
+
+
+def examen_intradia(df, coste, horario):
+    """Prueba el momentum intradia con las sesiones reales del historial (con spread), validado fuera de muestra."""
+    if not horario or df is None or len(df) < 400:
+        return None
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    a = bd.atr(df).to_numpy()
+    rs = []
+    for i, d, _, _ in dias_intradia(df, horario):
+        if d and i + 2 < len(c):
+            r, _ = simular(o, h, l, c, i, d, c[i], c[i] - d * a[i], c[i] + d * 3 * a[i], coste, max_velas=2)
+            if r is not None:
+                rs.append(r)
+    if not rs:
+        return {"n": 0, "r": 0.0, "acierto": 0.0, "usa": False, "horario": list(horario)}
+    k = int(len(rs) * 0.6)
+    m1, m2 = (float(np.mean(x)) if x else 0.0 for x in (rs[:k], rs[k:]))
+    return {"n": len(rs), "r": float(np.mean(rs)), "acierto": float(np.mean([x > 0 for x in rs])),
+            "usa": len(rs) >= 25 and m1 > 0 and m2 > 0, "horario": list(horario)}
+
+
 def texto_examen(nombre, ex):
     """El examen en linea en 2 lineas: como gana en este mercado y que piezas usa."""
     if not ex:
@@ -1321,7 +1390,10 @@ def texto_examen(nombre, ex):
             f"acierto {100 * g.get('acierto', ex['acierto']):.0f}%\n"
             f"Usa: TP {g.get('tp_r', 1.5):g}R{' + SL a la entrada en 1R' if g.get('be') else ''}"
             + (f", {', '.join(usa)}" if usa else "")
-            + (" · no opera contra la tendencia de 15M" if ex.get("contra_ema", {}).get("bloquea") else ""))
+            + (" · no opera contra la tendencia de 15M" if ex.get("contra_ema", {}).get("bloquea") else "")
+            + (f"\n⏰ Momentum intradía: {ex['intradia']['n']} sesiones · {ex['intradia']['r']:+.2f}R · acierto "
+               f"{100 * ex['intradia']['acierto']:.0f}% → {'✅ lo uso' if ex['intradia']['usa'] else '❌ no'}"
+               if ex.get("intradia") and ex["intradia"]["n"] else ""))
 
 
 def piezas_vivas(df15, d):
@@ -1420,6 +1492,18 @@ def decidir(L, votos, df15, pesos=None, examen=None):
                     "riesgo_x": 0.5}
         return {"tipo": "descartada", "motivo": motivo, "dir": int(np.sign(score)), "score": score, "paso": paso}
 
+    hi = ex.get("intradia") or {}
+    si = senal_intradia(df15, tuple(hi["horario"])) if hi.get("usa") and hi.get("horario") else None
+    if si:
+        d, e, sl, tp = si
+        return {"fuentes": {"momentum intradía": d}, "tipo": "decision", "modo": "INTRADÍA", "dir": d,
+                "estrellas": 1, "score": score, "base": base, "titulo": "MOMENTUM DE CIERRE (riesgo a la mitad)",
+                "plan": {"entrada": e, "tp": tp, "sl": sl, "tf": "15m", "donde": "cierre de la sesión",
+                         "expira_min": 30},
+                "a_favor": [v for v in votos if v["dir"] == d], "en_contra": [v for v in votos if v["dir"] == -d],
+                "pro": [f"la mañana fue {'alcista' if d > 0 else 'bajista'}: la última media hora suele seguirla "
+                        f"({hi['n']} sesiones, acierto {100 * hi['acierto']:.0f}%)"],
+                "contra": [] if score * d >= 0 else [f"la lectura va en contra (score {score:+.0f})"], "riesgo_x": 0.5}
     if abs(score) < UMBRAL_SCORE:
         return por_reversion(f"lectura sin fuerza (score {score:+.0f})", 0)
     d = 1 if score > 0 else -1
@@ -1495,6 +1579,8 @@ def texto_decision(nombre, dec, L, capital=None):
         li.append(f"🛡 En {f(p['entrada'] + d * riesgo)}: SL a la entrada")
     if dec.get("modo") == "REVERSIÓN":
         li.append("↩️ Reversión a la media: máximo 75 min")
+    if dec.get("modo") == "INTRADÍA":
+        li.append("⏰ Ciérrala al final de la sesión (30 min) aunque no llegue al TP")
     if dec["pro"]:
         li.append("✅ " + ", ".join(dec["pro"][:3]))
     if dec["contra"]:
@@ -1833,10 +1919,14 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "contra_ema" in x["res"]):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "intradia" in x["res"]):
         return x.get("res")
     try:
-        res = examen_piezas(bd.historial(clave, "15m"), float(bd.MERCADOS[clave].get("spread", 0.0)))
+        hist = bd.historial(clave, "15m")
+        coste = float(bd.MERCADOS[clave].get("spread", 0.0))
+        res = examen_piezas(hist, coste)
+        if res is not None:
+            res["intradia"] = examen_intradia(hist, coste, horario_intradia(nombre))
     except Exception as e:
         print(f"  ! examen {nombre}: {e}", flush=True)
         res = None

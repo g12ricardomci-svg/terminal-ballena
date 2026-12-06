@@ -52,7 +52,9 @@ jobs:
           for n in a.MERCADOS:
               c = a.registrar(n)
               try:
-                  print("\n" + a.texto_examen(n, a.examen_piezas(bd.historial(c, "15m"), float(bd.MERCADOS[c].get("spread", 0)))))
+                  h = bd.historial(c, "15m"); k = float(bd.MERCADOS[c].get("spread", 0)); ex = a.examen_piezas(h, k)
+                  if ex is not None: ex["intradia"] = a.examen_intradia(h, k, a.horario_intradia(n))
+                  print("\n" + a.texto_examen(n, ex))
               except Exception as e:
                   print("examen", n, "ERROR", e)
           for nombre, fn in (("POLYMARKET", a.fed_polymarket), ("OPCIONES BTC", a.opciones_btc),

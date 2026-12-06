@@ -435,3 +435,33 @@ def test_franja_de_color():
     assert ba.franja(1).startswith("🟩") and "COMPRA" in ba.franja(1)
     assert ba.franja(-1).startswith("🟥") and "VENTA" in ba.franja(-1)
     assert ba.franja(1, operar=False).startswith("⬜")
+
+
+def _sesiones(dias=40, sube=True):
+    idx = pd.date_range("2026-10-01 00:00", periods=dias * 96, freq="15min", tz="America/New_York").tz_convert("UTC")
+    loc = idx.tz_convert("America/New_York")
+    rng = np.random.default_rng(1)
+    paso = rng.normal(0, 0.05, len(idx))
+    manana = np.array([(t.hour == 9 and t.minute >= 30) for t in loc])
+    cierre = np.array([(t.hour == 15 and t.minute >= 30) for t in loc])
+    signo = np.where(rng.random(dias) > 0.3, 1, -1).repeat(96)          # la manana manda... y la tarde la sigue
+    paso += np.where(manana, 0.4 * signo, 0) + np.where(cierre, 0.4 * signo, 0)
+    c = 100 + np.cumsum(paso)
+    return pd.DataFrame({"open": c - paso, "high": np.maximum(c, c - paso) + 0.02,
+                         "low": np.minimum(c, c - paso) - 0.02, "close": c, "volume": 1.0}, index=idx)
+
+
+def test_momentum_intradia():
+    df = _sesiones()
+    ex = ba.examen_intradia(df, 0.0, ba.HORARIO_EEUU)
+    assert ex["n"] >= 30 and ex["usa"] and ex["acierto"] > 0.6
+    assert ba.horario_intradia("Bitcoin") is None and ba.horario_intradia("DAX (GER40)")[0] == "Europe/Berlin"
+    loc = df.index.tz_convert("America/New_York")
+    k = max(i for i, t in enumerate(loc) if t.hour == 15 and t.minute == 15)      # cierra a las 15:30: entra
+    s = ba.senal_intradia(df.iloc[:k + 1], ba.HORARIO_EEUU)
+    assert s and s[0] in (1, -1)
+    assert ba.senal_intradia(df.iloc[:k], ba.HORARIO_EEUU) is None                 # otra hora: nada
+    todo = {x: {"usa": False} for x in ("barrido", "estructura", "parcial", "reversion")}
+    todo["intradia"] = {**ex}
+    dec = ba.decidir(lectura_falsa(10), [], df.iloc[:k + 1], examen=todo)
+    assert dec["modo"] == "INTRADÍA" and dec["plan"]["expira_min"] == 30 and dec["riesgo_x"] == 0.5
