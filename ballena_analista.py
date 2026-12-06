@@ -69,6 +69,8 @@ EXTRA_DORADA = {"S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valo
                 "DAX (GER40)": {"tipo": "indice", "yf": "^GDAXI", "spread": 1.2, "valor": 0.011}}
 EXTERNOS = {"VIX": "^VIX", "DXY": "DX-Y.NYB", "BONO10": "^TNX", "NAS": "NQ=F"}
 FRED_BONO2 = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2"
+TESORO_URL = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
+              "{anio}/all?type=daily_treasury_yield_curve&field_tdr_date_value={anio}&page&_format=csv")
 # cada impulsor: (clave, signo esperado: +1 el mercado sube cuando sube el impulsor, -1 al reves, nombre)
 IMPULSORES = {
     "oro": [("DXY", -1, "Dólar (DXY)"), ("BONO10", -1, "Bono 10 años"), ("BONO2", -1, "Bono 2 años (Fed)"),
@@ -498,15 +500,23 @@ def _diario(ticker, dias=800):
 
 
 def bono2():
-    """Rendimiento del bono del Tesoro a 2 anos (FRED, diario): el que mejor refleja lo que se espera de la Fed."""
+    """Rendimiento del bono del Tesoro a 2 anos (diario): el que mejor refleja lo que se espera de la Fed.
+    Primero FRED; si no responde, la tabla oficial del Tesoro de EE. UU."""
     import io
-    r = _get(FRED_BONO2, timeout=20)
-    d = pd.read_csv(io.StringIO(r.text))
-    d.columns = ["fecha", "close"]
+    try:
+        r = _get(FRED_BONO2, timeout=10)
+        d = pd.read_csv(io.StringIO(r.text))
+        d.columns = ["fecha", "close"]
+    except Exception:
+        partes = []
+        for anio in (datetime.now().year - 1, datetime.now().year):
+            r = _get(TESORO_URL.format(anio=anio), timeout=20)
+            x = pd.read_csv(io.StringIO(r.text))
+            partes.append(x[["Date", "2 Yr"]].rename(columns={"Date": "fecha", "2 Yr": "close"}))
+        d = pd.concat(partes)
     d["close"] = pd.to_numeric(d["close"], errors="coerce")
-    d = d.dropna().tail(800)
     d.index = pd.to_datetime(d["fecha"]).dt.tz_localize("UTC")
-    return d[["close"]]
+    return d.dropna(subset=["close"]).sort_index().tail(800)[["close"]]
 
 
 def cargar_externos():
