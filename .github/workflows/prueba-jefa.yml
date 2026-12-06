@@ -55,6 +55,12 @@ jobs:
                   print("\n" + a.texto_examen(n, a.examen_piezas(bd.historial(c, "15m"), float(bd.MERCADOS[c].get("spread", 0)))))
               except Exception as e:
                   print("examen", n, "ERROR", e)
+          for nombre, fn in (("POLYMARKET", a.fed_polymarket), ("OPCIONES BTC", a.opciones_btc),
+                             ("STABLECOINS", a.liquidez_stablecoins)):
+              try:
+                  print(nombre, fn())
+              except Exception as e:
+                  print(nombre, "ERROR", type(e).__name__, e)
           for n in a.MERCADOS:
               print("\n==", n)
               for x in a.lecturas_extra(n, a.MERCADOS[n][3]):

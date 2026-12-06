@@ -233,10 +233,16 @@ def test_lecturas_extra(monkeypatch):
         "fg_acciones": {"valor": 85, "texto": "extreme greed"},
         "derivados": {"funding": 0.0005, "largos_cortos": 2.5, "oi_cambio": 8.0},
         "gigantes": {"arriba": 6, "total": 6, "cambio5d": 2.0, "resultados": ["NVIDIA (09/12)"]},
+        "polymarket_fed": {"evento": "Fed decision in December?", "recorte": 72.0, "cambio": 9.0},
+        "opciones_btc": {"dvol": 80.0, "pct": 95.0, "put_call": 1.2},
+        "stablecoins": {"total": 250e9, "cambio7d": -0.8},
     }.get(clave, {"neto": 1000.0, "cambio": 50.0, "fecha": "2026-12-01", "indice": 95.0}))
     btc = {x["fuente"]: x for x in ba.lecturas_extra("Bitcoin", "cripto")}
     assert btc["estructura del VIX"]["dir"] == -1 and btc["miedo y codicia"]["dir"] == 1
     assert btc["derivados BTC"]["dir"] == -1 and btc["COT"]["dir"] == -1
+    assert btc["Polymarket (Fed)"]["dir"] == 1 and "72%" in btc["Polymarket (Fed)"]["texto"]
+    assert btc["opciones BTC"]["dir"] == 1 and btc["opciones BTC"]["riesgo_mitad"]
+    assert btc["liquidez stablecoins"]["dir"] == -1
     nas = {x["fuente"]: x for x in ba.lecturas_extra("NASDAQ 100", "indice")}
     assert nas["6 gigantes"]["dir"] == 1 and nas["miedo y codicia"]["dir"] == -1 and nas["resultados"]["riesgo_mitad"]
     oro = {x["fuente"]: x for x in ba.lecturas_extra("Oro (XAU)", "oro")}
