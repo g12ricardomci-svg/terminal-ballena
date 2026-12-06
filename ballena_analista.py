@@ -63,10 +63,13 @@ MERCADOS = {
     "S&P 500": (None, "ES=F", None, "indice"),
     "DAX (GER40)": (None, "^GDAXI", None, "indice"),
     "Bitcoin": ("BTC/USD", "BTC-USD", "BTC/USDT", "cripto"),
+    "EUR/USD": (None, "EURUSD=X", None, "forex"),
 }
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
 EXTRA_DORADA = {"S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
-                "DAX (GER40)": {"tipo": "indice", "yf": "^GDAXI", "spread": 1.2, "valor": 0.011}}
+                "DAX (GER40)": {"tipo": "indice", "yf": "^GDAXI", "spread": 1.2, "valor": 0.011},
+                # 0,01 lotes = 1.000 EUR: 1 pip (0,0001) = $0,10 · spread Vantage Standard ~1,3 pips
+                "EUR/USD": {"tipo": "forex", "yf": "EURUSD=X", "spread": 0.00013, "valor": 1000.0}}
 EXTERNOS = {"VIX": "^VIX", "DXY": "DX-Y.NYB", "BONO10": "^TNX", "NAS": "NQ=F"}
 FRED_BONO2 = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2"
 TESORO_URL = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
@@ -77,6 +80,9 @@ IMPULSORES = {
             ("VIX", +1, "VIX (miedo)")],
     "indice": [("VIX", -1, "VIX (miedo)"), ("BONO10", -1, "Bono 10 años"), ("BONO2", -1, "Bono 2 años (Fed)"),
                ("DXY", -1, "Dólar (DXY)")],
+    # el euro sube cuando bajan las tasas de EE. UU. y cuando hay calma (el dolar es refugio)
+    "forex": [("BONO2", -1, "Bono 2 años (Fed)"), ("BONO10", -1, "Bono 10 años"), ("VIX", -1, "VIX (miedo)"),
+              ("NAS", +1, "NASDAQ (apetito por riesgo)")],
     "cripto": [("NAS", +1, "NASDAQ"), ("DXY", -1, "Dólar (DXY)"), ("VIX", -1, "VIX (miedo)"),
                ("BONO2", -1, "Bono 2 años (Fed)")],
 }
@@ -548,10 +554,11 @@ def cargar(nombre):
 # ----------------------------------------------------------------- 10) NOTICIAS EN TIEMPO REAL
 CALENDARIO_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 BUSQUEDAS = {"Oro (XAU)": "gold price", "NASDAQ 100": "Nasdaq stocks", "Dow Jones (US30)": "Dow Jones",
-             "S&P 500": "S&P 500 stocks", "DAX (GER40)": "DAX German stocks", "Bitcoin": "bitcoin price"}
+             "S&P 500": "S&P 500 stocks", "DAX (GER40)": "DAX German stocks", "Bitcoin": "bitcoin price",
+             "EUR/USD": "EUR/USD euro dollar"}
 YAHOO = {"Oro (XAU)": "GC=F", "NASDAQ 100": "^NDX", "Dow Jones (US30)": "^DJI", "S&P 500": "^GSPC",
-         "DAX (GER40)": "^GDAXI", "Bitcoin": "BTC-USD"}
-PAISES = {"DAX (GER40)": ("USD", "EUR")}
+         "DAX (GER40)": "^GDAXI", "Bitcoin": "BTC-USD", "EUR/USD": "EURUSD=X"}
+PAISES = {"DAX (GER40)": ("USD", "EUR"), "EUR/USD": ("USD", "EUR")}
 ALCISTAS = ["surge", "soar", "rally", "rallies", "jump", "gain", "record high", "all-time high", "beat", "rate cut",
             "cuts rates", "dovish", "easing", "stimulus", "approve", "approval", "inflow", "upgrade", "rebound",
             "bullish", "climb", "rise", "rose", "higher", "optimism", "deal reached", "ceasefire", "boom",
@@ -638,6 +645,9 @@ def puntuar(titulo, familia):
     a, b = len(P_ALC.findall(titulo)), len(P_BAJ.findall(titulo))
     if familia == "oro" and P_REF.search(titulo):
         return 1                                     # el miedo y los recortes de tasas empujan al oro
+    t = titulo.lower()
+    if familia == "forex" and re.search(r"\b(dollar|greenback|usd)\b", t) and not re.search(r"\b(euro|eur)\b", t):
+        return -int(np.sign(a - b))                  # "el dolar sube" = EUR/USD baja
     return int(np.sign(a - b))
 
 
@@ -665,7 +675,8 @@ FEEDS_TRADING = ["https://www.fxstreet.com/rss/news", "https://www.investing.com
                  "https://www.coindesk.com/arc/outboundfeeds/rss/", "https://cointelegraph.com/rss"]
 CLAVES = {"Oro (XAU)": ["gold", "xau", "bullion"], "NASDAQ 100": ["nasdaq", "tech stocks", "ndx", "us100"],
           "Dow Jones (US30)": ["dow", "us30", "djia", "blue chip"], "S&P 500": ["s&p", "sp500", "spx", "wall street"],
-          "DAX (GER40)": ["dax", "german stocks", "ger40", "european stocks"], "Bitcoin": ["bitcoin", "btc", "crypto"]}
+          "DAX (GER40)": ["dax", "german stocks", "ger40", "european stocks"], "Bitcoin": ["bitcoin", "btc", "crypto"],
+          "EUR/USD": ["eur/usd", "eurusd", "euro", "ecb", "lagarde"]}
 FEEDS_ALGORITMOS = ["https://quantocracy.com/feed/", "https://quantpedia.com/feed/", "https://blog.quantinsti.com/rss/",
                     "https://alphaarchitect.com/feed/", "https://robotwealth.com/feed/", "https://hudsonthames.org/feed/"]
 
@@ -728,7 +739,7 @@ NAVEGADOR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKi
                            "Chrome/124.0 Safari/537.36", "Accept": "application/json,text/plain,*/*"}
 GIGANTES = {"NVDA": "NVIDIA", "AAPL": "Apple", "MSFT": "Microsoft", "AMZN": "Amazon", "META": "Meta", "GOOGL": "Google"}
 COT_CODIGOS = {"Oro (XAU)": "088691", "NASDAQ 100": "209742", "S&P 500": "13874A", "Dow Jones (US30)": "124603",
-               "Bitcoin": "133741"}
+               "Bitcoin": "133741", "EUR/USD": "099741"}
 COT_URL = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
 
 
@@ -818,7 +829,7 @@ def cot(codigo):
 def lecturas_extra(nombre, familia):
     """Las lecturas nuevas como votos: [{fuente, dir, peso, texto, riesgo_mitad}]."""
     out = []
-    v = _cache("vix", 30, vix_estructura) if familia in ("indice", "cripto", "oro") else None
+    v = _cache("vix", 30, vix_estructura) if familia in ("indice", "cripto", "oro", "forex") else None
     if v:
         r = v["ratio"]
         d = 0
