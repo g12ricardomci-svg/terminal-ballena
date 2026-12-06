@@ -381,3 +381,28 @@ def test_gestion_del_examen_y_break_even(monkeypatch):
     o, h, l, c = (np.array(x, float) for x in ([10, 10, 10], [10, 11.2, 10.1], [10, 10.5, 8.9], [10, 11, 9]))
     assert ba.simular(o, h, l, c, 0, 1, 10.0, 9.0, 13.0, 0.0, be=True)[0] == 0.0
     assert ba.simular(o, h, l, c, 0, 1, 10.0, 9.0, 13.0, 0.0)[0] == -1.0
+
+
+def test_protege_el_capital_y_no_amontona_riesgo(tmp_path):
+    mem = ba.Memoria(str(tmp_path / "c.json"))
+    assert "solo" not in ba.motivo_sin_capital(mem, "NASDAQ 100", 1.0)            # $1 de $50 = 2 %: bien
+    assert "8.8%" in ba.motivo_sin_capital(mem, "Bitcoin", 4.41)                  # la venta de BTC: demasiado
+    mem.d["abiertas"] = {"NASDAQ 100": {}, "S&P 500": {}}
+    assert "se mueven juntos" in ba.motivo_sin_capital(mem, "Dow Jones (US30)", 1.0)
+    assert ba.motivo_sin_capital(mem, "Oro (XAU)", 1.0) == ""
+    mem.d["abiertas"]["Bitcoin"] = {}
+    assert "máximo 3" in ba.motivo_sin_capital(mem, "Oro (XAU)", 1.0)
+
+
+def test_examen_valida_fuera_de_muestra_y_contra_tendencia():
+    ex = ba.examen_piezas(velas(1500), coste=0.0)
+    assert {"contra_ema", "gestion"} <= set(ex) and "r_reciente" in ex["gestion"]
+    assert "Contra la tendencia de 15M" in ba.texto_examen("Oro", ex)
+    # si el examen dice que contra la EMA pierde, la jefa no entra contra ella
+    bloquea = {k: {"usa": False} for k in ("barrido", "estructura", "parcial", "reversion")}
+    bloquea["contra_ema"] = {"bloquea": True}
+    idx = pd.date_range("2026-12-01", periods=300, freq="15min", tz="UTC")
+    c = np.linspace(200, 100, 300)                                   # tendencia bajista clara en 15M
+    baja = pd.DataFrame({"open": c + 0.2, "high": c + 0.5, "low": c - 0.5, "close": c, "volume": 1.0}, index=idx)
+    dec = ba.decidir(lectura_falsa(40), [], baja, examen=bloquea)  # la lectura dice COMPRA
+    assert dec["tipo"] == "descartada" and "contra la tendencia de 15M" in dec["motivo"]
