@@ -1045,13 +1045,16 @@ def decidir(L, votos, df15, pesos=None):
     neto = sum(v["dir"] * v["peso"] * pesos.get(f"ballena {v['ballena']}", 1.0) for v in votos)
     score = float(np.clip(base + 8 * neto, -100, 100))
     if abs(score) < UMBRAL_SCORE:
-        return {"tipo": "descartada", "motivo": f"lectura sin fuerza (score {score:+.0f})"}
+        return {"tipo": "descartada", "motivo": f"lectura sin fuerza (score {score:+.0f})", "score": score,
+                "dir": int(np.sign(score)), "paso": 0}
     d = 1 if score > 0 else -1
     if L["tend"]["z4h"] * d >= 2.5:
-        return {"tipo": "descartada", "motivo": "precio muy estirado: espero un retroceso", "dir": d}
+        return {"tipo": "descartada", "motivo": "precio muy estirado: espero un retroceso", "dir": d,
+                "score": score, "paso": 1}
     g = gatillo(df15, d)
     if not g:
-        return {"tipo": "descartada", "motivo": "esperando el momento en 15M (retroceso y vela que reanuda)", "dir": d}
+        return {"tipo": "descartada", "motivo": "esperando el momento en 15M (retroceso y vela que reanuda)", "dir": d,
+                "score": score, "paso": 2}
     e, sl = g
     tp, donde = objetivo_tp(e, sl, d, L["niv"])
     a = abs(score)
@@ -1298,6 +1301,10 @@ def ronda_jefa(mem, mandar=True, ahora=None):
             L = None
         dec = decidir(L, votos, df15, pesos_aprendidos(mem))
         bloqueo, _ = noticia_cerca(nombre, eventos, ahora)
+        try:
+            mem.d.setdefault("panel", {})[nombre] = ficha_mercado(nombre, dec, L, df15, votos, bloqueo)
+        except Exception as e:
+            print(f"  ! panel {nombre}: {e}", flush=True)
         if dec and dec["tipo"] == "decision" and bloqueo:
             dec = {"tipo": "descartada", "motivo": f"noticia fuerte {bloqueo['titulo']} a las "
                                                    f"{bloqueo['hora'].tz_convert(NY):%H:%M} NY"}
@@ -1316,6 +1323,90 @@ def ronda_jefa(mem, mandar=True, ahora=None):
         enviados += 1
     mem.guardar()
     return enviados
+
+
+def preparacion(df, d):
+    """Cuanto le falta al gatillo de 15M para la PROXIMA vela: velas en contra de las 4 ultimas (necesita 2),
+    el nivel que la proxima vela tiene que romper al cierre y el ultimo precio."""
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    contra = sum(1 for k in range(len(c) - 4, len(c)) if (c[k] - o[k]) * d < 0)
+    return contra, float(h[-1] if d > 0 else l[-1]), float(c[-1])
+
+
+def ficha_mercado(nombre, dec, L, df15, votos=(), bloqueo=None):
+    """Lo que la jefa sabe de un mercado ahora mismo, para el panel de cada 5 minutos."""
+    dec = dec or {}
+    d, score, paso = dec.get("dir", 0), float(dec.get("score", 0)), dec.get("paso", 0)
+    f = {"nombre": nombre, "dir": d, "score": score, "paso": paso, "precio": float(df15["close"].iloc[-1]),
+         "vela": str(df15.index[-1]), "motivo": dec.get("motivo", "sin lectura"), "claves": [], "falta": ""}
+    if L and L.get("sesgo", {}).get("detalle"):
+        lista = sorted((x for x in L["sesgo"]["detalle"] if x[1]), key=lambda x: -abs(x[2]))
+        f["claves"] = [("🟢" if x[1] > 0 else "🔴") + " " + x[0] for x in lista[:4]]
+    for v in votos:
+        f["claves"].append(("🟢" if v["dir"] > 0 else "🔴") + f" ballena {v['ballena']}")
+    if not d or paso == 0:
+        f["falta"] = f"que la lectura llegue a ±{UMBRAL_SCORE} (ahora {score:+.0f})"
+    elif paso == 1:
+        f["falta"] = "que el precio retroceda: está muy estirado"
+    else:
+        contra, nivel, _ = preparacion(df15, d)
+        lado = "por encima de" if d > 0 else "por debajo de"
+        accion = "COMPRA" if d > 0 else "VENTA"
+        if contra >= 2:
+            f["paso"] = 3
+            f["falta"] = (f"LISTA ⚡ {accion} si la próxima vela de 15M cierra {lado} {bd.fmt(nivel)} "
+                          f"con cuerpo fuerte")
+        else:
+            f["falta"] = (f"retroceso {contra}/2 velas en contra; luego {accion.lower()} si una vela de 15M "
+                          f"cierra {lado} la anterior")
+    if bloqueo:
+        f["falta"] += f" · ⛔ noticia {bloqueo['titulo']} a las {bloqueo['hora'].tz_convert(NY):%H:%M} NY"
+    return f
+
+
+def texto_panel(mem, ahora=None):
+    """El estado de la jefa: cada mercado, que tan cerca esta de una entrada y que le falta."""
+    n = bd._ny(ahora)
+    panel = mem.d.get("panel", {})
+    abiertos = [m for m in MERCADOS if bd.mercado_abierto(MERCADOS[m][3], ahora)]
+    cerrados = [m for m in MERCADOS if m not in abiertos]
+    fichas = [panel[m] for m in abiertos if m in panel and m not in mem.d["abiertas"]]
+    fichas.sort(key=lambda f: (-f["paso"], -abs(f["score"])))
+    lineas = [f"📡 LA JEFA · {n:%H:%M} NY · estado del mercado"]
+    if fichas and fichas[0]["paso"] >= 2:
+        lineas.append(f"🥇 Más cerca de entrar: {fichas[0]['nombre']}")
+    for m, ab in mem.d["abiertas"].items():
+        lineas.append(f"\n💼 {m}: {'COMPRA' if ab['dir'] > 0 else 'VENTA'} abierta · entrada {bd.fmt(ab['entrada'])}"
+                      f" · TP {bd.fmt(ab['tp'])} · SL {bd.fmt(ab['sl'])} · {ab.get('lotes', 0.01):.2f} lotes")
+    barra = {0: "○○○", 1: "●○○", 2: "●●○", 3: "●●●"}
+    for i, f in enumerate(fichas, 1):
+        lado = "🟢 COMPRA" if f["dir"] > 0 else "🔴 VENTA" if f["dir"] < 0 else "⚪ NEUTRAL"
+        lineas.append(f"\n{i}. {f['nombre']} · {bd.fmt(f['precio'])} · {lado} · score {f['score']:+.0f} · "
+                      f"{barra[f['paso']]} {f['paso']}/3")
+        if f["claves"]:
+            lineas.append("   " + " · ".join(f["claves"][:5]))
+        lineas.append(f"   👉 Falta: {f['falta']}")
+    if not fichas and not mem.d["abiertas"]:
+        lineas.append("Ningún mercado abierto ahora mismo.")
+    if cerrados:
+        lineas.append(f"\n⏸ Cerrados: {', '.join(cerrados)}")
+    lineas.append(f"📈 Capital ${mem.d.get('capital', CAPITAL['inicial']):.2f} · stops hoy "
+                  f"{stops_hoy(mem, ahora)}/{CAPITAL['max_stops_dia']}")
+    lineas.append("Pasos: 1 lectura con fuerza · 2 precio no estirado · 3 retroceso en 15M → ⚡ vela que rompe = señal")
+    return "\n".join(lineas)
+
+
+def panel_periodico(mem, mandar=True, ahora=None, cada=5):
+    """Manda el estado de la jefa cada `cada` minutos (0 = nunca)."""
+    if not cada:
+        return
+    n = bd._ny(ahora)
+    clave = f"{n:%Y-%m-%d %H}:{n.minute // cada * cada:02d}"
+    if mem.d.get("ult_panel") == clave:
+        return
+    mem.d["ult_panel"] = clave
+    enviar(texto_panel(mem, ahora), mandar)
+    mem.guardar()
 
 
 def lecturas_programadas(mem, mandar=True, ahora=None):
@@ -1380,6 +1471,7 @@ def correr_jefa(a):
             noticias_importantes(mem, a.enviar)
             resumen_algoritmos(mem, a.enviar)
             print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)
+            panel_periodico(mem, a.enviar, cada=a.panel)
         except Exception as e:
             print(f"  ! Error en la ronda: {e}", flush=True)
         if a.una_vez:
@@ -1412,6 +1504,7 @@ def main():
     ap.add_argument("--minutos", type=float, default=0, help="bucle durante N minutos (GitHub Actions)")
     ap.add_argument("--una-vez", action="store_true")
     ap.add_argument("--ping", action="store_true")
+    ap.add_argument("--panel", type=int, default=5, help="estado de la jefa cada N minutos (0 = no)")
     ap.add_argument("--estado", default="estado_analista.json")
     ap.add_argument("--estado-riki", default="estado_analista_riki.json")
     a = ap.parse_args()
