@@ -1311,23 +1311,17 @@ def examen_piezas(df, coste):
 
 
 def texto_examen(nombre, ex):
+    """El examen en linea en 2 lineas: como gana en este mercado y que piezas usa."""
     if not ex:
         return f"🧪 {nombre}: sin historial suficiente para el examen"
-    marca = lambda x: "✅ la uso" if x["usa"] else "❌ no la uso"
-    # las piezas y la gestion se eligen con el 60 % antiguo y se confirman en el 40 % reciente (fuera de muestra)
-    return (f"🧪 EXAMEN EN LÍNEA · {nombre} · {ex['dias']} días de 15M reales, con spread\n"
-            f"Base (retroceso + vela que reanuda): {ex['n']} ops · {ex['base']:+.2f} R/op\n"
-            f"• Barrido de liquidez: {ex['barrido']['n']} ops · {ex['barrido']['r']:+.2f} R/op → {marca(ex['barrido'])}\n"
-            f"• Estructura BOS/ChoCH a favor: {ex['estructura']['n']} ops · {ex['estructura']['r']:+.2f} R/op → "
-            f"{marca(ex['estructura'])}\n"
-            f"• TP1 (50 % en 1R) + break-even: {ex['parcial']['r']:+.2f} R/op vs {ex['base']:+.2f} → {marca(ex['parcial'])}\n"
-            + (f"• Gestión que mejor funciona aquí: TP {ex['gestion']['tp_r']:g}R"
-               f"{' + SL a la entrada al llegar a 1R' if ex['gestion']['be'] else ''} → {ex['gestion']['r']:+.2f} R/op · "
-               f"acierto {100 * ex['gestion']['acierto']:.0f}%\n" if ex.get("gestion") else "")
-            + (f"• Contra la tendencia de 15M (EMA 50/200): {ex['contra_ema']['n']} ops · {ex['contra_ema']['r']:+.2f} R/op → "
-               f"{'⛔ no opero contra ella' if ex['contra_ema'].get('bloquea') else '✅ permitido'}\n" if ex.get("contra_ema") else "")
-            + f"• Modo reversión (Z/RSI(2), rango, barrido, divergencia): {ex['reversion']['n']} ops · "
-            f"{ex['reversion']['r']:+.2f} R/op · acierto {100 * ex['reversion']['acierto']:.0f}% → {marca(ex['reversion'])}")
+    nombres = {"barrido": "barrido", "estructura": "BOS/ChoCH", "parcial": "TP1", "reversion": "reversión"}
+    usa = [v for k, v in nombres.items() if ex[k]["usa"]]
+    g = ex.get("gestion") or {}
+    return (f"🧪 {nombre} · {ex['dias']} días reales: {ex['n']} ops · {g.get('r', ex['base']):+.2f}R/op · "
+            f"acierto {100 * g.get('acierto', ex['acierto']):.0f}%\n"
+            f"Usa: TP {g.get('tp_r', 1.5):g}R{' + SL a la entrada en 1R' if g.get('be') else ''}"
+            + (f", {', '.join(usa)}" if usa else "")
+            + (" · no opera contra la tendencia de 15M" if ex.get("contra_ema", {}).get("bloquea") else ""))
 
 
 def piezas_vivas(df15, d):
@@ -1484,56 +1478,30 @@ def valor_001(nombre):
 
 
 def texto_decision(nombre, dec, L, capital=None):
+    """La senal en pocas lineas: que hacer, a que precio, con cuantos lotes y por que."""
     f = bd.fmt
     p, d = dec["plan"], dec["dir"]
     riesgo, premio = abs(p["entrada"] - p["sl"]), abs(p["tp"] - p["entrada"])
-    v = valor_001(nombre)
-    r_usd, g_usd = riesgo * v, premio * v
-    tf = bd.NOMBRE_TF.get(p["tf"], p["tf"])
-    s = L["sesgo"] if L else {"etiqueta": "sin lectura", "score": 0}
-    li = [f"{'⭐' * dec['estrellas']} {dec['titulo']} · {'🟢 COMPRA' if d > 0 else '🔴 VENTA'} {nombre} ({tf})",
-          f"🧠 Score de la jefa {dec['score']:+.0f} (su lectura {dec['base']:+.0f}"
-          + (f", ballenas {dec['score'] - dec['base']:+.0f})" if round(dec['score'] - dec['base']) else ")"),
-          f"🎯 Entrada {f(p['entrada'])} · ✅ TP {f(p['tp'])} ({p.get('donde', '')}) · 🛑 SL {f(p['sl'])} · "
-          f"R:R 1:{premio / riesgo:.1f}",
-          f"💵 Con 0,01 lotes: arriesgas ${r_usd:.2f} para ganar ${g_usd:.2f}"]
+    r_usd = riesgo * valor_001(nombre)
+    cap = capital or CAPITAL["inicial"]
+    lot = lotes_para(cap * dec.get("riesgo_x", 1.0), r_usd)
+    li = [f"{'⭐' * dec['estrellas']} {dec['titulo']} · {nombre} · 15M · score {dec['score']:+.0f}",
+          f"🎯 Entrada {f(p['entrada'])} · TP {f(p['tp'])} · SL {f(p['sl'])} (1:{premio / riesgo:.1f})",
+          f"💵 {lot:.2f} lotes · arriesgas ${r_usd * lot / 0.01:.2f} → ganas ${premio * valor_001(nombre) * lot / 0.01:.2f}",
+          f"⏱ Válida entre {f(p['entrada'] - d * 0.5 * riesgo)} y {f(p['entrada'] + d * 0.3 * riesgo)}"]
     if p.get("tp1"):
-        li.append(f"🎯 TP1 {f(p['tp1'])} (1R): cierra el 50% y mueve el SL a la entrada (break-even)")
-    li.append(f"⏱ Entra solo si el precio sigue entre {f(p['entrada'] - d * 0.5 * riesgo)} y "
-              f"{f(p['entrada'] + d * 0.3 * riesgo)}; si ya se fue, no la persigas")
+        li.append(f"🎯 TP1 {f(p['tp1'])}: cierra 50% y SL a la entrada")
     if p.get("be"):
-        li.append(f"🛡 Al llegar a {f(p['entrada'] + d * riesgo)} (+1R) te aviso para mover el SL a la entrada")
+        li.append(f"🛡 En {f(p['entrada'] + d * riesgo)}: SL a la entrada")
     if dec.get("modo") == "REVERSIÓN":
-        li.append("↩️ Modo REVERSIÓN: busca la vuelta a la media; si en 75 min no llega, te aviso para cerrar")
-    if capital:
-        tope = capital * CAPITAL["riesgo_pct"] / 100
-        tope *= dec.get("riesgo_x", 1.0)
-        lot = lotes_para(capital * dec.get("riesgo_x", 1.0), r_usd)
-        li.append(f"📈 Capital ${capital:.2f} · riesgo {CAPITAL['riesgo_pct']:g}% = ${tope:.2f} → usa {lot:.2f} lotes"
-                  + (f" (arriesgas ${r_usd * lot / 0.01:.2f})" if r_usd * lot / 0.01 <= tope * 1.05 else
-                     f" ⚠ incluso 0,01 arriesga ${r_usd:.2f}: más de tu {CAPITAL['riesgo_pct']:g}%"))
-    li.append("✅ Lo que leyó a favor: " + (", ".join(dec["pro"]) or "-"))
-    li.append("⚠ En contra: " + (", ".join(dec["contra"]) or "nada"))
-    ball = lambda xs: ", ".join(sorted({x["ballena"] for x in xs}))
-    if dec["a_favor"] or dec["en_contra"]:
-        li.append(f"🐋 Ballenas (solo opinan): a favor {ball(dec['a_favor']) or 'ninguna'} · en contra "
-                  f"{ball(dec['en_contra']) or 'ninguna'}")
-    an = (L or {}).get("analistas")
-    if an and an["n"]:
-        li.append(f"🧑‍💼 Páginas de trading: {an['alcistas']} alcistas · {an['bajistas']} bajistas"
-                  + (f" → {_fl(an['dir'])}" if an["dir"] else ""))
-    if L and L.get("noticias") and L["noticias"]["n"]:
-        nt = L["noticias"]
-        li.append(f"📰 Noticias: {nt['alcistas']} alcistas · {nt['bajistas']} bajistas"
-                  + (f" → favorecen {_fl(nt['dir'])}" if nt["dir"] else ""))
+        li.append("↩️ Reversión a la media: máximo 75 min")
+    if dec["pro"]:
+        li.append("✅ " + ", ".join(dec["pro"][:3]))
+    if dec["contra"]:
+        li.append("⚠ " + ", ".join(dec["contra"][:2]))
     if L and L.get("proxima"):
-        e = L["proxima"]
-        li.append(f"📅 Próxima noticia fuerte: {e['titulo']} {_cuando(e['hora'])} NY")
-    if L:
-        li.append(f"🧭 Contexto: {s['etiqueta']} (score {s['score']:+.0f}) · régimen {L['reg']['tipo']} · "
-                  f"volatilidad {L['vol']['nivel']}")
-        li.append(f"🐋 Qué encaja hoy: {L['estrategia']}")
-    li.append("Una operación a la vez: te aviso cuando llegue al TP o al SL. Herramienta educativa, no es asesoría.")
+        li.append(f"📅 {L['proxima']['titulo']} {_cuando(L['proxima']['hora'])} NY")
+    li.append(f"📈 Capital ${cap:.2f}")
     return "\n".join(li)
 
 
@@ -1659,11 +1627,10 @@ def aviso_operacion(ab, p):
         return ""
     lado = "COMPRA" if ab["dir"] > 0 else "VENTA"
     if p and p != ab["dir"]:
-        return (f"\n⚠️ VA EN CONTRA DE TU {lado} ABIERTA (entrada {bd.fmt(ab['entrada'])}, SL {bd.fmt(ab['sl'])}). "
-                "Si ya va en ganancia, mueve el SL a la entrada; si va en pérdida, respeta el SL y no lo alejes.")
+        return f"\n⚠️ En contra de tu {lado}: si va ganando, SL a la entrada; si no, respeta el SL."
     if p == ab["dir"]:
-        return f"\n✅ Va a favor de tu {lado} abierta: déjala correr hacia el TP {bd.fmt(ab['tp'])}."
-    return f"\n👀 Tienes una {lado} abierta: vigila, puede haber latigazos en ambos sentidos."
+        return f"\n✅ A favor de tu {lado}: déjala correr."
+    return f"\n👀 Tienes una {lado} abierta: vigila."
 
 
 def noticias_importantes(mem, mandar=True):
@@ -1684,9 +1651,7 @@ def noticias_importantes(mem, mandar=True):
             vistos.append(k)
             p = puntuar(n["titulo"], MERCADOS[nombre][3])
             efecto = "posible impulso ▲" if p > 0 else "posible caída ▼" if p < 0 else "volatilidad: espera a que se calme"
-            enviar(f"📰 NOTICIA IMPORTANTE · {nombre}\n{n['titulo']}\n"
-                   f"{n['hora'].tz_convert(NY):%H:%M} NY · efecto probable: {efecto}\n"
-                   "Las primeras velas tras una noticia fuerte son traicioneras: no entres a lo loco."
+            enviar(f"📰 {nombre} · {n['hora'].tz_convert(NY):%H:%M} NY · {efecto}\n{n['titulo'][:140]}"
                    + aviso_operacion(mem.d.get("abiertas", {}).get(nombre), p), mandar)
             ult[nombre] = time.time()
             break
@@ -1925,20 +1890,19 @@ def ficha_mercado(nombre, dec, L, df15, votos=(), bloqueo=None):
 
 
 def texto_como_va(ab):
-    """Como va la operacion abierta: precio, resultado flotante en $ y en R, y cuanto falta al TP y al SL."""
+    """Como va la operacion abierta, en una linea: resultado, % del camino y probabilidad de TP."""
     e, d, x = ab["entrada"], ab["dir"], ab["precio"]
     r = abs(e - ab["sl"]) if not ab.get("tp1_ok") else abs(e - ab.get("tp1", e)) or 1e-9
     usd = resultado_usd(ab, "expira", pd.DataFrame({"close": [x]}))
     a_tp, a_sl = abs(ab["tp"] - e), abs(e - ab["sl"])
     mov = (x - e) * d
     if mov >= 0:
-        avance = f"📊 Va {min(100.0, 100 * mov / max(a_tp, 1e-9)):.0f}% del camino al TP"
+        avance = f"{min(100.0, 100 * mov / max(a_tp, 1e-9)):.0f}% al TP"
     else:
-        avance = f"📊 Va {min(100.0, 100 * -mov / max(a_sl, 1e-9)):.0f}% del camino al SL" if a_sl > 0 else "📊 en la entrada"
+        avance = f"{min(100.0, 100 * -mov / max(a_sl, 1e-9)):.0f}% al SL" if a_sl > 0 else "en la entrada"
     hasta_tp, hasta_sl = max(abs(ab["tp"] - x), 1e-9), abs(x - ab["sl"])
     prob = 100 * hasta_sl / (hasta_tp + hasta_sl) if not ab.get("tp1_ok") or hasta_sl > 0 else 100.0
-    return (f"{'🟢' if usd >= 0 else '🔴'} Ahora {bd.fmt(x)} · {usd:+.2f} $ ({mov / r:+.2f} R)\n"
-            f"   {avance} · 🎯 probabilidad de llegar al TP antes que al SL: {prob:.0f}%")
+    return f"{'🟢' if usd >= 0 else '🔴'} {usd:+.2f} $ ({mov / r:+.2f}R) · {avance} · prob. TP {prob:.0f}%"
 
 
 def preparacion_pct(f):
@@ -1950,51 +1914,49 @@ def preparacion_pct(f):
     return round(p)
 
 
+def falta_corto(f):
+    """Lo que le falta a un mercado, en pocas palabras."""
+    t = f.get("falta", "")
+    if "LISTA" in t:
+        return "⚡ falta la vela que rompe"
+    if "retroceso" in t and "/2" in t:
+        return f"retroceso {f.get('contra', 0)}/2"
+    if "±" in t:
+        return "lectura floja"
+    if "estirado" in t:
+        return "muy estirado"
+    if "atrasados" in t:
+        return "⏳ datos atrasados"
+    if "noticia" in t:
+        return "⛔ noticia cerca"
+    if "tendencia de 15M" in t:
+        return "tendencia 15M en contra" if "contra" in t else "tendencia 15M sin definir"
+    return t[:40]
+
+
 def texto_panel(mem, ahora=None):
-    """El estado de la jefa: cada mercado, que tan cerca esta de una entrada y que le falta."""
+    """El estado de la jefa en pocas lineas: capital, operaciones abiertas y los mercados mas cerca de entrar."""
     n = bd._ny(ahora)
     panel = mem.d.get("panel", {})
     abiertos = [m for m in MERCADOS if bd.mercado_abierto(MERCADOS[m][3], ahora)]
     cerrados = [m for m in MERCADOS if m not in abiertos]
     fichas = [panel[m] for m in abiertos if m in panel and m not in mem.d["abiertas"]]
     fichas.sort(key=lambda f: (-preparacion_pct(f), -abs(f["score"])))
-    lineas = [f"📡 LA JEFA · {n:%H:%M} NY · estado del mercado"]
-    if fichas:
-        medallas = ["🥇", "🥈", "🥉"]
-        lineas.append("🎯 MÁS CERCA DE ACTIVAR UNA OPERACIÓN:")
-        for k, f in enumerate(fichas[:3]):
-            lado = "COMPRA" if f["dir"] > 0 else "VENTA" if f["dir"] < 0 else "sin dirección"
-            lineas.append(f"{medallas[k]} {f['nombre']} · {lado} · {preparacion_pct(f)}%"
-                          + (" ⚡ lista: solo falta la vela que rompe" if preparacion_pct(f) >= 100 else ""))
+    lineas = [f"📡 {n:%H:%M} NY · 💰 ${mem.d.get('capital', CAPITAL['inicial']):.2f} · stops "
+              f"{stops_hoy(mem, ahora)}/{CAPITAL['max_stops_dia']}"]
     for m, ab in mem.d["abiertas"].items():
-        lineas.append(f"\n💼 {m}: {'COMPRA' if ab['dir'] > 0 else 'VENTA'} abierta · entrada {bd.fmt(ab['entrada'])}"
-                      f" · TP {bd.fmt(ab['tp'])} · SL {bd.fmt(ab['sl'])} · {ab.get('lotes', 0.01):.2f} lotes"
-                      + (" · TP1 ✓ sin riesgo" if ab.get("tp1_ok") else f" · TP1 {bd.fmt(ab['tp1'])}" if ab.get("tp1") else "")
-                      + (" · ↩️ reversión" if ab.get("modo") == "REVERSIÓN" else ""))
-        if ab.get("precio"):
-            lineas.append("   " + texto_como_va(ab))
-    barra = {0: "○○○", 1: "●○○", 2: "●●○", 3: "●●●"}
-    for i, f in enumerate(fichas, 1):
-        lado = "🟢 COMPRA" if f["dir"] > 0 else "🔴 VENTA" if f["dir"] < 0 else "⚪ NEUTRAL"
-        lineas.append(f"\n{i}. {f['nombre']} · {bd.fmt(f['precio'])} · {lado} · score {f['score']:+.0f} · "
-                      f"{barra[f['paso']]} {f['paso']}/3")
-        if f["claves"]:
-            lineas.append("   " + " · ".join(f["claves"][:5]))
-        lineas.append(f"   👉 Falta: {f['falta']}")
-        ex = (mem.d.get("examen", {}).get(f["nombre"]) or {}).get("res")
-        lineas.append(f"   📶 Señal cumplida al {preparacion_pct(f)}%"
-                      + (f" · acierto histórico de esta entrada aquí: {100 * ex.get('acierto_piezas', ex.get('acierto', 0)):.0f}%"
-                         f" ({ex['n']} ops, {ex['dias']} días)" if ex and ex.get("n") else ""))
-        if ex:
-            nombres = {"barrido": "barrido", "estructura": "BOS/ChoCH", "parcial": "TP1+BE", "reversion": "reversión"}
-            lineas.append("   🧪 Piezas: " + " · ".join(f"{v} {'✅' if ex[k]['usa'] else '❌'}" for k, v in nombres.items()))
+        lineas.append(f"💼 {m} {'COMPRA' if ab['dir'] > 0 else 'VENTA'}"
+                      + (" " + texto_como_va(ab) if ab.get("precio") else f" · entrada {bd.fmt(ab['entrada'])}"))
+    medallas = ["🥇", "🥈", "🥉"]
+    for k, f in enumerate(fichas[:3]):
+        lado = "🟢" if f["dir"] > 0 else "🔴" if f["dir"] < 0 else "⚪"
+        lineas.append(f"{medallas[k]} {f['nombre']} {lado} {preparacion_pct(f)}% · {falta_corto(f)}")
+    if len(fichas) > 3:
+        lineas.append("· " + " · ".join(f"{f['nombre']} {preparacion_pct(f)}%" for f in fichas[3:]))
     if not fichas and not mem.d["abiertas"]:
-        lineas.append("Ningún mercado abierto ahora mismo.")
+        lineas.append("Todo cerrado ahora mismo.")
     if cerrados:
-        lineas.append(f"\n⏸ Cerrados: {', '.join(cerrados)}")
-    lineas.append(f"📈 Capital ${mem.d.get('capital', CAPITAL['inicial']):.2f} · stops hoy "
-                  f"{stops_hoy(mem, ahora)}/{CAPITAL['max_stops_dia']}")
-    lineas.append("Pasos: 1 lectura con fuerza · 2 precio no estirado · 3 retroceso en 15M → ⚡ vela que rompe = señal")
+        lineas.append(f"⏸ {', '.join(cerrados)}")
     return "\n".join(lineas)
 
 

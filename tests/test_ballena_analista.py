@@ -192,7 +192,6 @@ def test_ronda_jefa_completa(tmp_path, monkeypatch):
     mem = ba.Memoria(str(tmp_path / "e.json"))
     assert ba.ronda_jefa(mem) == 1 and "DECISIÓN FUERTE" in enviados[-1] and "Capital $50.00" in enviados[-1]
     assert enviados[-1].startswith("🟩🟩🟩 ¡OPERA AHORA!")
-    assert "Lo que leyó a favor" in enviados[-1] and "solo opinan" in enviados[-1]
     assert ba.ronda_jefa(mem) == 0                  # una operacion a la vez y sin repetir
     idx = pd.date_range(v15.index[-1] + pd.Timedelta(minutes=15), periods=2, freq="5min")
     v5 = pd.DataFrame({"open": [101, 101], "high": [101.5, 105], "low": [100.5, 100.5], "close": [101, 104.5],
@@ -270,14 +269,14 @@ def test_panel_dice_que_tan_cerca_esta(tmp_path, monkeypatch):
     mem = ba.Memoria(str(tmp_path / "p.json"))
     mem.d["panel"] = {"Bitcoin": lista, "NASDAQ 100": floja}
     txt = ba.texto_panel(mem)
-    assert "🥇 Bitcoin · COMPRA · 100%" in txt and "🥈 NASDAQ 100" not in txt and "Cerrados:" in txt and "NASDAQ 100" in txt.split("Cerrados:")[1]
+    assert "🥇 Bitcoin 🟢 100% · ⚡ falta la vela que rompe" in txt and "🥈 NASDAQ 100" not in txt and "⏸" in txt and "NASDAQ 100" in txt.split("⏸")[1]
     enviados = []
     monkeypatch.setattr(ba, "enviar", lambda m, mandar=True, encabezado=None: enviados.append((encabezado or "") + m))
     ahora = pd.Timestamp("2026-12-06 17:31", tz="UTC")
     ba.panel_periodico(mem, ahora=ahora)
     ba.panel_periodico(mem, ahora=ahora + pd.Timedelta(minutes=2))      # mismo bloque de 5 min: no repite
     ba.panel_periodico(mem, ahora=ahora + pd.Timedelta(minutes=5))
-    assert len(enviados) == 2 and "LA JEFA" in enviados[0]
+    assert len(enviados) == 2 and enviados[0].startswith("📡") and len(enviados[0].splitlines()) <= 6
 
 
 # ----------------------------------------------------------------- piezas del Veredicto Consenso
@@ -301,7 +300,7 @@ def test_examen_en_linea_y_simular():
     assert r == 0.5                                                  # 50% en 1R y el resto sale en break-even
     ex = ba.examen_piezas(velas(900), coste=0.0)
     assert ex and {"barrido", "estructura", "parcial", "reversion"} <= set(ex)
-    assert "EXAMEN EN LÍNEA" in ba.texto_examen("Oro", ex)
+    assert "🧪 Oro" in ba.texto_examen("Oro", ex) and len(ba.texto_examen("Oro", ex).splitlines()) == 2
 
 
 def test_decide_con_piezas_aprobadas(monkeypatch):
@@ -356,9 +355,8 @@ def test_la_jefa_manda_a_sus_dos_chats(monkeypatch):
 def test_panel_dice_como_va_la_operacion():
     ab = {"dir": -1, "entrada": 46481.9, "tp": 44817.12, "sl": 46923.25, "precio": 46000.0, "valor": 0.01, "lotes": 0.01}
     t = ba.texto_como_va(ab)
-    assert "🟢" in t and "+4.82 $" in t and "+1.09 R" in t and "Va 29% del camino al TP" in t
-    assert "probabilidad de llegar al TP antes que al SL: 44%" in t
-    assert "camino al SL" in ba.texto_como_va({**ab, "precio": 46700.0})
+    assert t == "🟢 +4.82 $ (+1.09R) · 29% al TP · prob. TP 44%"
+    assert "% al SL" in ba.texto_como_va({**ab, "precio": 46700.0})
     assert ba.preparacion_pct({"score": 40, "paso": 3, "contra": 2}) == 100
     assert ba.preparacion_pct({"score": 40, "paso": 2, "contra": 1}) == 80
     assert ba.preparacion_pct({"score": 10, "paso": 0}) == 16
@@ -366,8 +364,8 @@ def test_panel_dice_como_va_la_operacion():
 
 def test_noticia_avisa_a_la_operacion_abierta():
     ab = {"dir": -1, "entrada": 46481.9, "tp": 44817.12, "sl": 46923.25}
-    assert "VA EN CONTRA DE TU VENTA" in ba.aviso_operacion(ab, 1)
-    assert "a favor" in ba.aviso_operacion(ab, -1) and ba.aviso_operacion(None, 1) == ""
+    assert "En contra de tu VENTA" in ba.aviso_operacion(ab, 1)
+    assert "A favor" in ba.aviso_operacion(ab, -1) and ba.aviso_operacion(None, 1) == ""
 
 
 def test_gestion_del_examen_y_break_even(monkeypatch):
@@ -404,7 +402,7 @@ def test_protege_el_capital_y_no_amontona_riesgo(tmp_path):
 def test_examen_valida_fuera_de_muestra_y_contra_tendencia():
     ex = ba.examen_piezas(velas(1500), coste=0.0)
     assert {"contra_ema", "gestion"} <= set(ex) and "r_reciente" in ex["gestion"]
-    assert "Contra la tendencia de 15M" in ba.texto_examen("Oro", ex)
+    assert "Usa: TP" in ba.texto_examen("Oro", ex)
     # si el examen dice que contra la EMA pierde, la jefa no entra contra ella
     bloquea = {k: {"usa": False} for k in ("barrido", "estructura", "parcial", "reversion")}
     bloquea["contra_ema"] = {"bloquea": True}
