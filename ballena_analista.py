@@ -1520,6 +1520,8 @@ def ronda_jefa(mem, mandar=True, ahora=None):
         if ab:
             try:
                 velas = bd.solo_cerradas(bd.obtener(clave, "5m"), "5m", ahora)
+                if velas is not None and len(velas):
+                    ab["precio"] = float(velas["close"].iloc[-1])          # para el panel: como va
                 res = seguir(ab, velas)
             except Exception:
                 velas, res = None, None
@@ -1662,6 +1664,16 @@ def ficha_mercado(nombre, dec, L, df15, votos=(), bloqueo=None):
     return f
 
 
+def texto_como_va(ab):
+    """Como va la operacion abierta: precio, resultado flotante en $ y en R, y cuanto falta al TP y al SL."""
+    e, d, x = ab["entrada"], ab["dir"], ab["precio"]
+    r = abs(e - ab["sl"]) if not ab.get("tp1_ok") else abs(e - ab.get("tp1", e)) or 1e-9
+    usd = resultado_usd(ab, "expira", pd.DataFrame({"close": [x]}))
+    falta_tp = abs(ab["tp"] - x) / max(abs(ab["tp"] - e), 1e-9) * 100
+    return (f"{'🟢' if usd >= 0 else '🔴'} Ahora {bd.fmt(x)} · {usd:+.2f} $ ({(x - e) * d / r:+.2f} R) · "
+            f"le falta {max(0.0, falta_tp):.0f}% del camino al TP · SL a {bd.fmt(abs(ab['sl'] - x))}")
+
+
 def texto_panel(mem, ahora=None):
     """El estado de la jefa: cada mercado, que tan cerca esta de una entrada y que le falta."""
     n = bd._ny(ahora)
@@ -1678,6 +1690,8 @@ def texto_panel(mem, ahora=None):
                       f" · TP {bd.fmt(ab['tp'])} · SL {bd.fmt(ab['sl'])} · {ab.get('lotes', 0.01):.2f} lotes"
                       + (" · TP1 ✓ sin riesgo" if ab.get("tp1_ok") else f" · TP1 {bd.fmt(ab['tp1'])}" if ab.get("tp1") else "")
                       + (" · ↩️ reversión" if ab.get("modo") == "REVERSIÓN" else ""))
+        if ab.get("precio"):
+            lineas.append("   " + texto_como_va(ab))
     barra = {0: "○○○", 1: "●○○", 2: "●●○", 3: "●●●"}
     for i, f in enumerate(fichas, 1):
         lado = "🟢 COMPRA" if f["dir"] > 0 else "🔴 VENTA" if f["dir"] < 0 else "⚪ NEUTRAL"

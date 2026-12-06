@@ -344,3 +344,9 @@ def test_la_jefa_manda_a_sus_dos_chats(monkeypatch):
     assert ba.chats_jefa() == ["1496321437", "777"]
     monkeypatch.delenv("JEFA_CHAT_IDS")
     assert ba.chats_jefa() == ["1496321437"]
+
+
+def test_panel_dice_como_va_la_operacion():
+    ab = {"dir": -1, "entrada": 46481.9, "tp": 44817.12, "sl": 46923.25, "precio": 46000.0, "valor": 0.01, "lotes": 0.01}
+    t = ba.texto_como_va(ab)
+    assert "🟢" in t and "+4.82 $" in t and "+1.09 R" in t and "71%" in t
