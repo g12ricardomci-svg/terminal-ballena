@@ -245,3 +245,29 @@ def test_lecturas_extra(monkeypatch):
     L["extras"] = list(nas.values())
     dec = ba.decidir(L, [], velas15())
     assert dec["riesgo_x"] == 0.5 and any("NVIDIA" in c for c in dec["contra"])
+
+
+# ----------------------------------------------------------------- panel de cada 5 minutos
+def test_panel_dice_que_tan_cerca_esta(tmp_path, monkeypatch):
+    monkeypatch.setattr(ba.bd, "mercado_abierto", lambda tipo, ahora=None: tipo == "cripto")
+    v = velas15(resume=False)                                   # 3 velas en contra: retroceso listo
+    lista = ba.ficha_mercado("Bitcoin", ba.decidir(lectura_falsa(40), [], v), lectura_falsa(40), v)
+    assert lista["paso"] == 3 and "LISTA" in lista["falta"] and "por encima de" in lista["falta"]
+    floja = ba.ficha_mercado("NASDAQ 100", ba.decidir(lectura_falsa(15), [], v), lectura_falsa(15), v)
+    assert floja["paso"] == 0 and "±25" in floja["falta"]
+    estirada = ba.ficha_mercado("Oro (XAU)", ba.decidir(lectura_falsa(40, z4h=3), [], v), lectura_falsa(40), v)
+    assert estirada["paso"] == 1 and "estirado" in estirada["falta"]
+    sin_retroceso = velas15().iloc[:-4]                          # todas verdes: falta retroceso
+    f = ba.ficha_mercado("Bitcoin", {"tipo": "descartada", "dir": 1, "score": 40, "paso": 2}, None, sin_retroceso)
+    assert f["paso"] == 2 and "0/2" in f["falta"]
+    mem = ba.Memoria(str(tmp_path / "p.json"))
+    mem.d["panel"] = {"Bitcoin": lista, "NASDAQ 100": floja}
+    txt = ba.texto_panel(mem)
+    assert "Más cerca de entrar: Bitcoin" in txt and "Cerrados:" in txt and "NASDAQ 100" in txt.split("Cerrados:")[1]
+    enviados = []
+    monkeypatch.setattr(ba, "enviar", lambda m, mandar=True: enviados.append(m))
+    ahora = pd.Timestamp("2026-12-06 17:31", tz="UTC")
+    ba.panel_periodico(mem, ahora=ahora)
+    ba.panel_periodico(mem, ahora=ahora + pd.Timedelta(minutes=2))      # mismo bloque de 5 min: no repite
+    ba.panel_periodico(mem, ahora=ahora + pd.Timedelta(minutes=5))
+    assert len(enviados) == 2 and "LA JEFA" in enviados[0]
