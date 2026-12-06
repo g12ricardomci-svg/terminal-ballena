@@ -240,7 +240,7 @@ def test_lecturas_extra(monkeypatch):
     btc = {x["fuente"]: x for x in ba.lecturas_extra("Bitcoin", "cripto")}
     assert btc["estructura del VIX"]["dir"] == -1 and btc["miedo y codicia"]["dir"] == 1
     assert btc["derivados BTC"]["dir"] == -1 and btc["COT"]["dir"] == -1
-    assert btc["Polymarket (Fed)"]["dir"] == 1 and "72%" in btc["Polymarket (Fed)"]["texto"]
+    assert btc["Polymarket (Fed)"]["dir"] == 1 and "recorte 72%" in btc["Polymarket (Fed)"]["texto"]
     assert btc["opciones BTC"]["dir"] == 1 and btc["opciones BTC"]["riesgo_mitad"]
     assert btc["liquidez stablecoins"]["dir"] == -1
     nas = {x["fuente"]: x for x in ba.lecturas_extra("NASDAQ 100", "indice")}

@@ -840,19 +840,24 @@ def fed_polymarket():
                and re.search(r"decision|rate", e.get("title", ""), re.I)]
     eventos.sort(key=lambda e: e.get("endDate") or "9999")
     for e in eventos:
-        recorte = cambio = 0.0
+        recorte = subida = cambio = 0.0
         n = 0
         for m in e.get("markets", []):
             q = m.get("question", "") + " " + m.get("groupItemTitle", "")
-            if not re.search(r"decrease|cut", q, re.I) or m.get("closed"):
+            signo = 1 if re.search(r"decrease|cut", q, re.I) else -1 if re.search(r"increase|hike", q, re.I) else 0
+            if not signo or m.get("closed"):
                 continue
             precios = m.get("outcomePrices")
             precios = json.loads(precios) if isinstance(precios, str) else precios
-            recorte += float(precios[0])
-            cambio += float(m.get("oneDayPriceChange") or 0)
+            if signo > 0:
+                recorte += float(precios[0])
+            else:
+                subida += float(precios[0])
+            cambio += signo * float(m.get("oneDayPriceChange") or 0)        # + = mas recortes / menos subidas
             n += 1
         if n:
-            return {"evento": e.get("title", ""), "recorte": 100 * recorte, "cambio": 100 * cambio}
+            return {"evento": e.get("title", ""), "recorte": 100 * recorte, "subida": 100 * subida,
+                    "cambio": 100 * cambio}
     return None
 
 
@@ -930,8 +935,9 @@ def lecturas_extra(nombre, familia):
     if pm:
         d = 1 if pm["cambio"] >= 5 else -1 if pm["cambio"] <= -5 else 0      # mas recortes = dolar abajo, activos arriba
         out.append({"fuente": "Polymarket (Fed)", "dir": d, "peso": 1.0,
-                    "texto": f"Polymarket · {pm['evento']}: {pm['recorte']:.0f}% de probabilidad de recorte "
-                             f"({pm['cambio']:+.0f} puntos en 24 h)" + (" → más recortes esperados" if d > 0 else
+                    "texto": f"Polymarket · {pm['evento']}: recorte {pm['recorte']:.0f}% · subida "
+                             f"{pm.get('subida', 0):.0f}% · mantener {max(0, 100 - pm['recorte'] - pm.get('subida', 0)):.0f}% "
+                             f"(giro hacia recortes {pm['cambio']:+.0f} puntos en 24 h)" + (" → más recortes esperados" if d > 0 else
                                                                         " → menos recortes esperados" if d < 0 else "")})
     if familia == "cripto":
         op = _cache("opciones_btc", 30, opciones_btc)
