@@ -406,3 +406,21 @@ def test_examen_valida_fuera_de_muestra_y_contra_tendencia():
     baja = pd.DataFrame({"open": c + 0.2, "high": c + 0.5, "low": c - 0.5, "close": c, "volume": 1.0}, index=idx)
     dec = ba.decidir(lectura_falsa(40), [], baja, examen=bloquea)  # la lectura dice COMPRA
     assert dec["tipo"] == "descartada" and "contra la tendencia de 15M" in dec["motivo"]
+
+
+def test_no_decide_con_datos_viejos_ni_persigue():
+    v = velas15()
+    assert ba.datos_atrasados(v, v.index[-1] + pd.Timedelta(minutes=20)) == 0
+    assert ba.datos_atrasados(v, v.index[-1] + pd.Timedelta(hours=3)) > 35
+    plan = {"entrada": 100.0, "sl": 99.0}
+    assert ba.llega_tarde(plan, 1, 100.2) == "" and ba.llega_tarde(plan, 1, None) == ""
+    assert "a favor" in ba.llega_tarde(plan, 1, 100.5) and "en contra" in ba.llega_tarde(plan, 1, 99.4)
+    assert "a favor" in ba.llega_tarde({"entrada": 100.0, "sl": 101.0}, -1, 99.5)
+
+
+def test_noticias_importantes_sin_ruido():
+    assert not ba.es_importante("Week Ahead for FX, Bonds : Fed to Lead Busy Week of Central Bank Decisions")
+    assert not ba.es_importante("Stock Futures, 23-Hour Trading, the Fed, Nvidia's Huang, and Much More - Barron's")
+    assert not ba.es_importante("BITO: Spot Bitcoin ETFs Have Made This Futures Fund Hard To Justify (NYSEARCA:BITO)")
+    assert ba.es_importante("Fed cuts rates by 50 basis points") and ba.es_importante("Hackers drain exchange, Bitcoin plunges")
+    assert ba.es_importante("SEC approves spot Ether ETF")

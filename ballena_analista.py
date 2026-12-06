@@ -731,8 +731,27 @@ def sentimiento(nombre, familia, lista=None):
             "dir": int(np.sign(score)) if abs(score) >= 0.3 and len(con) >= 4 else 0, "destacados": destacados}
 
 
+# resumenes, previas y opinion: hablan de la Fed o del IPC pero no son una noticia que mueva el precio AHORA
+P_RUIDO = re.compile(r"week ahead|weekly|the week|outlook|preview|what to watch|things to (know|watch)|"
+                     r"and (much )?more|morning (brief|report)|recap|wrap|explained|guide|how to|should you|"
+                     r"\?|opinion|podcast|\(nyse|\(nasdaq|seeking alpha", re.I)
+P_HECHO = _patron(["cut", "cuts", "raise", "raises", "hike", "hikes", "hold", "holds", "approve", "approves",
+                   "approved", "ban", "bans", "launch", "launches", "attack", "attacks", "strike", "invade", "invades",
+                   "impose", "imposes", "announce", "announces", "surge", "surges", "plunge", "plunges", "crash",
+                   "crashes", "soar", "soars", "tumble", "tumbles", "jump", "jumps", "slump", "slumps", "collapse",
+                   "collapses", "beat", "beats", "miss", "misses", "hotter", "cooler", "file", "files", "halt", "halts"])
+
+# hechos que ya son noticia por si solos (no necesitan verbo)
+P_EVENTO = _patron(["hack", "hacked", "hacker", "hackers", "exploit", "bankrupt", "bankruptcy", "defaults",
+                    "emergency", "invasion", "sanctions", "war"])
+
+
 def es_importante(titulo):
-    return bool(P_FUE.search(titulo))
+    """Noticia fuerte de verdad: tema de alto impacto + un HECHO (sube, recorta, aprueba, ataca...) y no un
+    resumen semanal, una previa o un articulo de opinion."""
+    if P_RUIDO.search(titulo):
+        return False
+    return bool(P_EVENTO.search(titulo)) or (bool(P_FUE.search(titulo)) and bool(P_HECHO.search(titulo)))
 
 
 # ----------------------------------------------------------------- 12) MAS LECTURAS
@@ -1341,6 +1360,8 @@ def decidir(L, votos, df15, pesos=None, examen=None):
         fondo = 1 if e50 > e200 and cc.iloc[-1] > e200 else -1 if e50 < e200 and cc.iloc[-1] < e200 else 0
         if fondo == -d:
             return por_reversion("la lectura va contra la tendencia de 15M (EMA 50/200) y aquí eso pierde", 1)
+        if fondo == 0:
+            return por_reversion("tendencia de 15M sin definir (EMA 50/200 mezcladas): el examen no la probó", 1)
     g = gatillo(df15, d)
     if not g:
         return por_reversion("esperando el momento en 15M (retroceso y vela que reanuda)", 2)
@@ -1401,6 +1422,8 @@ def texto_decision(nombre, dec, L, capital=None):
           f"💵 Con 0,01 lotes: arriesgas ${r_usd:.2f} para ganar ${g_usd:.2f}"]
     if p.get("tp1"):
         li.append(f"🎯 TP1 {f(p['tp1'])} (1R): cierra el 50% y mueve el SL a la entrada (break-even)")
+    li.append(f"⏱ Entra solo si el precio sigue entre {f(p['entrada'] - d * 0.5 * riesgo)} y "
+              f"{f(p['entrada'] + d * 0.3 * riesgo)}; si ya se fue, no la persigas")
     if p.get("be"):
         li.append(f"🛡 Al llegar a {f(p['entrada'] + d * riesgo)} (+1R) te aviso para mover el SL a la entrada")
     if dec.get("modo") == "REVERSIÓN":
@@ -1586,6 +1609,38 @@ def noticias_importantes(mem, mandar=True):
     mem.d["titulares"] = vistos[-500:]
 
 
+def datos_atrasados(df15, ahora=None, max_min=35):
+    """Minutos de atraso de la ultima vela cerrada de 15M (0 si esta al dia). Yahoo a veces llega tarde o se
+    queda en un feriado: decidir con velas viejas es decidir a ciegas."""
+    ahora = pd.Timestamp(ahora or datetime.now(bd.UTC))
+    ahora = ahora.tz_localize("UTC") if ahora.tzinfo is None else ahora.tz_convert("UTC")
+    edad = (ahora - (df15.index[-1] + pd.Timedelta(minutes=15))).total_seconds() / 60
+    return int(edad) if edad > max_min else 0
+
+
+def precio_actual(clave):
+    """El ultimo precio conocido (vela de 5M en curso incluida)."""
+    try:
+        v = bd.obtener(clave, "5m")
+        return float(v["close"].iloc[-1]) if v is not None and len(v) else None
+    except Exception:
+        return None
+
+
+def llega_tarde(plan, d, precio, max_favor=0.3, max_contra=0.5):
+    """No perseguir: si el precio ya se fue mas de 0,3R a favor (o 0,5R en contra) desde la entrada, la senal
+    llego tarde y la entrada real seria peor que la probada."""
+    if precio is None:
+        return ""
+    r = abs(plan["entrada"] - plan["sl"]) or 1e-9
+    mov = (precio - plan["entrada"]) * d / r
+    if mov > max_favor:
+        return f"llegó tarde: el precio ya se fue {mov:.2f}R a favor, no la persigo"
+    if mov < -max_contra:
+        return f"llegó tarde: el precio ya va {-mov:.2f}R en contra, la descarto"
+    return ""
+
+
 def motivo_sin_capital(mem, nombre, riesgo_001):
     """Protege el capital: no opera si el lote minimo arriesga demasiado o si ya hay mucho riesgo junto."""
     cap = mem.d.get("capital", CAPITAL["inicial"])
@@ -1667,6 +1722,11 @@ def ronda_jefa(mem, mandar=True, ahora=None):
             df15 = None
         if df15 is None or len(df15) < 30:
             continue
+        atraso = datos_atrasados(df15, ahora)
+        if atraso:
+            mem.d.setdefault("panel", {}).get(nombre, {})["falta"] = f"⏳ datos atrasados {atraso} min: espero velas nuevas"
+            print(f"  {nombre}: datos atrasados {atraso} min, no decido", flush=True)
+            continue
         vela = f"{nombre}|{df15.index[-1]}"
         if vela in mem.d["usados"]:
             continue                                         # cada vela de 15M se decide una sola vez
@@ -1694,6 +1754,10 @@ def ronda_jefa(mem, mandar=True, ahora=None):
             continue
         p = dec["plan"]
         v = valor_001(nombre)
+        tarde = llega_tarde(p, dec["dir"], precio_actual(clave))
+        if tarde:
+            print(f"  {nombre}: {tarde}", flush=True)
+            continue
         bloqueo_capital = motivo_sin_capital(mem, nombre, abs(p["entrada"] - p["sl"]) * v)
         if bloqueo_capital:
             enviar("📋 SEÑAL SOLO PARA MIRAR (no la cuento como operación)\n" + texto_decision(nombre, dec, L, mem.d["capital"])
@@ -1757,7 +1821,8 @@ def ficha_mercado(nombre, dec, L, df15, votos=(), bloqueo=None):
     if not d or paso == 0:
         f["falta"] = f"que la lectura llegue a ±{UMBRAL_SCORE} (ahora {score:+.0f})"
     elif paso == 1:
-        f["falta"] = "que el precio retroceda: está muy estirado"
+        f["falta"] = ("que el precio retroceda: está muy estirado" if "estirado" in f["motivo"]
+                      else f["motivo"])
     else:
         contra, nivel, _ = preparacion(df15, d)
         f["contra"] = contra
