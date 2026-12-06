@@ -1161,7 +1161,9 @@ def examen_piezas(df, coste):
         i += 1
     med = lambda x: float(np.mean(x)) if x else 0.0
     b = med(base)
-    res = {"n": len(base), "base": b, "dias": round((df.index[-1] - df.index[0]).days),
+    acierto = lambda x: float(np.mean([v > 0 for v in x])) if x else 0.0
+    res = {"n": len(base), "base": b, "dias": round((df.index[-1] - df.index[0]).days), "acierto": acierto(base),
+           "acierto_piezas": acierto(con_estr) if len(con_estr) >= 8 else acierto(base),
            "barrido": {"n": len(con_barrido), "r": med(con_barrido)},
            "estructura": {"n": len(con_estr), "r": med(con_estr)},
            "parcial": {"n": len(parc), "r": med(parc)},
@@ -1664,6 +1666,7 @@ def ficha_mercado(nombre, dec, L, df15, votos=(), bloqueo=None):
         f["falta"] = "que el precio retroceda: está muy estirado"
     else:
         contra, nivel, _ = preparacion(df15, d)
+        f["contra"] = contra
         lado = "por encima de" if d > 0 else "por debajo de"
         accion = "COMPRA" if d > 0 else "VENTA"
         if contra >= 2:
@@ -1683,9 +1686,25 @@ def texto_como_va(ab):
     e, d, x = ab["entrada"], ab["dir"], ab["precio"]
     r = abs(e - ab["sl"]) if not ab.get("tp1_ok") else abs(e - ab.get("tp1", e)) or 1e-9
     usd = resultado_usd(ab, "expira", pd.DataFrame({"close": [x]}))
-    falta_tp = abs(ab["tp"] - x) / max(abs(ab["tp"] - e), 1e-9) * 100
-    return (f"{'🟢' if usd >= 0 else '🔴'} Ahora {bd.fmt(x)} · {usd:+.2f} $ ({(x - e) * d / r:+.2f} R) · "
-            f"le falta {max(0.0, falta_tp):.0f}% del camino al TP · SL a {bd.fmt(abs(ab['sl'] - x))}")
+    a_tp, a_sl = abs(ab["tp"] - e), abs(e - ab["sl"])
+    mov = (x - e) * d
+    if mov >= 0:
+        avance = f"📊 Va {min(100.0, 100 * mov / max(a_tp, 1e-9)):.0f}% del camino al TP"
+    else:
+        avance = f"📊 Va {min(100.0, 100 * -mov / max(a_sl, 1e-9)):.0f}% del camino al SL" if a_sl > 0 else "📊 en la entrada"
+    hasta_tp, hasta_sl = max(abs(ab["tp"] - x), 1e-9), abs(x - ab["sl"])
+    prob = 100 * hasta_sl / (hasta_tp + hasta_sl) if not ab.get("tp1_ok") or hasta_sl > 0 else 100.0
+    return (f"{'🟢' if usd >= 0 else '🔴'} Ahora {bd.fmt(x)} · {usd:+.2f} $ ({mov / r:+.2f} R)\n"
+            f"   {avance} · 🎯 probabilidad de llegar al TP antes que al SL: {prob:.0f}%")
+
+
+def preparacion_pct(f):
+    """Cuanto de la senal ya se cumplio (0-100 %): lectura con fuerza 40 %, precio no estirado 20 %, retroceso en
+    15M 40 % (cada vela en contra 20 %). Al 100 % solo falta la vela que rompe."""
+    p = 40 * min(1.0, abs(f.get("score", 0)) / UMBRAL_SCORE)
+    if f.get("paso", 0) >= 2:
+        p += 20 + 20 * min(2, f.get("contra", 2 if f["paso"] >= 3 else 0))
+    return round(p)
 
 
 def texto_panel(mem, ahora=None):
@@ -1695,10 +1714,15 @@ def texto_panel(mem, ahora=None):
     abiertos = [m for m in MERCADOS if bd.mercado_abierto(MERCADOS[m][3], ahora)]
     cerrados = [m for m in MERCADOS if m not in abiertos]
     fichas = [panel[m] for m in abiertos if m in panel and m not in mem.d["abiertas"]]
-    fichas.sort(key=lambda f: (-f["paso"], -abs(f["score"])))
+    fichas.sort(key=lambda f: (-preparacion_pct(f), -abs(f["score"])))
     lineas = [f"📡 LA JEFA · {n:%H:%M} NY · estado del mercado"]
-    if fichas and fichas[0]["paso"] >= 2:
-        lineas.append(f"🥇 Más cerca de entrar: {fichas[0]['nombre']}")
+    if fichas:
+        medallas = ["🥇", "🥈", "🥉"]
+        lineas.append("🎯 MÁS CERCA DE ACTIVAR UNA OPERACIÓN:")
+        for k, f in enumerate(fichas[:3]):
+            lado = "COMPRA" if f["dir"] > 0 else "VENTA" if f["dir"] < 0 else "sin dirección"
+            lineas.append(f"{medallas[k]} {f['nombre']} · {lado} · {preparacion_pct(f)}%"
+                          + (" ⚡ lista: solo falta la vela que rompe" if preparacion_pct(f) >= 100 else ""))
     for m, ab in mem.d["abiertas"].items():
         lineas.append(f"\n💼 {m}: {'COMPRA' if ab['dir'] > 0 else 'VENTA'} abierta · entrada {bd.fmt(ab['entrada'])}"
                       f" · TP {bd.fmt(ab['tp'])} · SL {bd.fmt(ab['sl'])} · {ab.get('lotes', 0.01):.2f} lotes"
@@ -1715,6 +1739,9 @@ def texto_panel(mem, ahora=None):
             lineas.append("   " + " · ".join(f["claves"][:5]))
         lineas.append(f"   👉 Falta: {f['falta']}")
         ex = (mem.d.get("examen", {}).get(f["nombre"]) or {}).get("res")
+        lineas.append(f"   📶 Señal cumplida al {preparacion_pct(f)}%"
+                      + (f" · acierto histórico de esta entrada aquí: {100 * ex.get('acierto_piezas', ex.get('acierto', 0)):.0f}%"
+                         f" ({ex['n']} ops, {ex['dias']} días)" if ex and ex.get("n") else ""))
         if ex:
             nombres = {"barrido": "barrido", "estructura": "BOS/ChoCH", "parcial": "TP1+BE", "reversion": "reversión"}
             lineas.append("   🧪 Piezas: " + " · ".join(f"{v} {'✅' if ex[k]['usa'] else '❌'}" for k, v in nombres.items()))
