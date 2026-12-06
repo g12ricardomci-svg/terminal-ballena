@@ -1481,6 +1481,19 @@ def stops_hoy(mem, ahora=None):
     return mem.d.get("stops", {}).get(f"{bd._ny(ahora):%Y-%m-%d}", 0)
 
 
+def aviso_operacion(ab, p):
+    """Que hacer con la operacion abierta de ese mercado cuando llega una noticia fuerte."""
+    if not ab:
+        return ""
+    lado = "COMPRA" if ab["dir"] > 0 else "VENTA"
+    if p and p != ab["dir"]:
+        return (f"\n⚠️ VA EN CONTRA DE TU {lado} ABIERTA (entrada {bd.fmt(ab['entrada'])}, SL {bd.fmt(ab['sl'])}). "
+                "Si ya va en ganancia, mueve el SL a la entrada; si va en pérdida, respeta el SL y no lo alejes.")
+    if p == ab["dir"]:
+        return f"\n✅ Va a favor de tu {lado} abierta: déjala correr hacia el TP {bd.fmt(ab['tp'])}."
+    return f"\n👀 Tienes una {lado} abierta: vigila, puede haber latigazos en ambos sentidos."
+
+
 def noticias_importantes(mem, mandar=True):
     """Aviso unico de titulares de alto impacto (Fed, guerra, aranceles, ETF...), maximo 1 por mercado cada hora."""
     vistos = mem.d.setdefault("titulares", [])
@@ -1501,7 +1514,8 @@ def noticias_importantes(mem, mandar=True):
             efecto = "posible impulso ▲" if p > 0 else "posible caída ▼" if p < 0 else "volatilidad: espera a que se calme"
             enviar(f"📰 NOTICIA IMPORTANTE · {nombre}\n{n['titulo']}\n"
                    f"{n['hora'].tz_convert(NY):%H:%M} NY · efecto probable: {efecto}\n"
-                   "Las primeras velas tras una noticia fuerte son traicioneras: no entres a lo loco.", mandar)
+                   "Las primeras velas tras una noticia fuerte son traicioneras: no entres a lo loco."
+                   + aviso_operacion(mem.d.get("abiertas", {}).get(nombre), p), mandar)
             ult[nombre] = time.time()
             break
     mem.d["titulares"] = vistos[-500:]
