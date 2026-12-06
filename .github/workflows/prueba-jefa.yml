@@ -22,7 +22,10 @@ jobs:
           python - <<'PY'
           import ballena_analista as a
           print(len(a.calendario()), "noticias fuertes esta semana")
-          print("Bono 2 años:", a.bono2().tail(2).to_dict())
+          try:
+              print("Bono 2 años:", a.bono2().tail(2)["close"].tolist())
+          except Exception as e:
+              print("Bono 2 años ERROR", e)
           for n in a.MERCADOS:
               print("\n==", n)
               for x in a.lecturas_extra(n, a.MERCADOS[n][3]):
