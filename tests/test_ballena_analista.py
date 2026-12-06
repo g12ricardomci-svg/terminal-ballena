@@ -336,3 +336,11 @@ def test_eurusd_integrado(monkeypatch):
     assert ba.noticia_cerca("EUR/USD", [{"pais": "EUR", "titulo": "ECB", "hora": pd.Timestamp("2026-12-07 13:10", tz="UTC")}],
                             pd.Timestamp("2026-12-07 13:00", tz="UTC"))[0]
     assert {"BONO2", "VIX"} <= {c for c, _, _ in ba.IMPULSORES["forex"]}
+
+
+def test_la_jefa_manda_a_sus_dos_chats(monkeypatch):
+    monkeypatch.delenv("RIKI_CHAT_IDS", raising=False)
+    monkeypatch.setenv("JEFA_CHAT_IDS", "777, 1496321437")
+    assert ba.chats_jefa() == ["1496321437", "777"]
+    monkeypatch.delenv("JEFA_CHAT_IDS")
+    assert ba.chats_jefa() == ["1496321437"]
