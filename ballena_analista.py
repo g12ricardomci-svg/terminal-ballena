@@ -807,6 +807,60 @@ def derivados_btc():
             "oi_cambio": 100 * (oi_hoy / oi_ayer - 1) if oi_ayer else 0.0}
 
 
+# ----------------------------------------------------------------- 14) LO QUE CASI NADIE MIRA (fuentes publicas)
+def opciones_btc():
+    """Opciones de BTC en Deribit: DVOL (el 'VIX' de Bitcoin) y su percentil de 1 ano, y el put/call del interes
+    abierto (cuanta proteccion compran los grandes)."""
+    base = "https://www.deribit.com/api/v2/public"
+    fin = int(time.time() * 1000)
+    dv = bd.requests.get(f"{base}/get_volatility_index_data", timeout=20, params={
+        "currency": "BTC", "start_timestamp": fin - 365 * 86400000, "end_timestamp": fin, "resolution": "1D"}).json()
+    cierres = [float(x[4]) for x in dv["result"]["data"]]
+    bs = bd.requests.get(f"{base}/get_book_summary_by_currency", timeout=20,
+                         params={"currency": "BTC", "kind": "option"}).json()["result"]
+    puts = sum(float(x.get("open_interest") or 0) for x in bs if x["instrument_name"].endswith("-P"))
+    calls = sum(float(x.get("open_interest") or 0) for x in bs if x["instrument_name"].endswith("-C"))
+    return {"dvol": cierres[-1], "pct": percentil(pd.Series(cierres[:-1]), cierres[-1]) if len(cierres) > 30 else 50.0,
+            "put_call": puts / calls if calls else 1.0}
+
+
+def liquidez_stablecoins():
+    """Dolares digitales en circulacion (DefiLlama): si crecen, entra dinero nuevo a cripto."""
+    d = bd.requests.get("https://stablecoins.llama.fi/stablecoincharts/all", timeout=20).json()
+    v = [float(x["totalCirculatingUSD"]["peggedUSD"]) for x in d[-8:]]
+    return {"total": v[-1], "cambio7d": 100 * (v[-1] / v[0] - 1)}
+
+
+def fed_polymarket():
+    """Lo que apuesta la gente con dinero real en Polymarket sobre la proxima decision de la Fed: probabilidad de
+    recorte y cuanto cambio en 24 h."""
+    r = bd.requests.get("https://gamma-api.polymarket.com/public-search", timeout=20,
+                        params={"q": "Fed decision", "events_status": "active", "limit_per_type": 10}).json()
+    eventos = [e for e in r.get("events", []) if not e.get("closed") and re.search(r"fed", e.get("title", ""), re.I)
+               and re.search(r"decision|rate", e.get("title", ""), re.I)]
+    eventos.sort(key=lambda e: e.get("endDate") or "9999")
+    for e in eventos:
+        recorte = subida = cambio = 0.0
+        n = 0
+        for m in e.get("markets", []):
+            q = m.get("question", "") + " " + m.get("groupItemTitle", "")
+            signo = 1 if re.search(r"decrease|cut", q, re.I) else -1 if re.search(r"increase|hike", q, re.I) else 0
+            if not signo or m.get("closed"):
+                continue
+            precios = m.get("outcomePrices")
+            precios = json.loads(precios) if isinstance(precios, str) else precios
+            if signo > 0:
+                recorte += float(precios[0])
+            else:
+                subida += float(precios[0])
+            cambio += signo * float(m.get("oneDayPriceChange") or 0)        # + = mas recortes / menos subidas
+            n += 1
+        if n:
+            return {"evento": e.get("title", ""), "recorte": 100 * recorte, "subida": 100 * subida,
+                    "cambio": 100 * cambio}
+    return None
+
+
 def gigantes():
     """Cuantas de las 6 gigantes estan sobre su media de 20 dias y cuales presentan resultados en los proximos 2 dias."""
     desde = datetime.now(bd.UTC) - timedelta(days=90)
@@ -877,6 +931,29 @@ def lecturas_extra(nombre, familia):
                         "texto": f"Derivados: funding {100 * f:+.3f}% · largos/cortos {ls:.2f} · interés abierto 24h "
                                  f"{x['oi_cambio']:+.1f}%" + (" → demasiados largos apalancados" if d < 0 else
                                                                " → demasiados cortos: posible apretón al alza" if d > 0 else "")})
+    pm = _cache("polymarket_fed", 30, fed_polymarket)
+    if pm:
+        d = 1 if pm["cambio"] >= 5 else -1 if pm["cambio"] <= -5 else 0      # mas recortes = dolar abajo, activos arriba
+        out.append({"fuente": "Polymarket (Fed)", "dir": d, "peso": 1.0,
+                    "texto": f"Polymarket · {pm['evento']}: recorte {pm['recorte']:.0f}% · subida "
+                             f"{pm.get('subida', 0):.0f}% · mantener {max(0, 100 - pm['recorte'] - pm.get('subida', 0)):.0f}% "
+                             f"(giro hacia recortes {pm['cambio']:+.0f} puntos en 24 h)" + (" → más recortes esperados" if d > 0 else
+                                                                        " → menos recortes esperados" if d < 0 else "")})
+    if familia == "cripto":
+        op = _cache("opciones_btc", 30, opciones_btc)
+        if op:
+            d = 1 if op["put_call"] >= 1.0 else -1 if op["put_call"] <= 0.45 else 0
+            out.append({"fuente": "opciones BTC", "dir": d, "peso": 0.5, "riesgo_mitad": op["pct"] >= 90,
+                        "texto": f"Opciones BTC (Deribit): DVOL {op['dvol']:.0f} (percentil {op['pct']:.0f} del año) · "
+                                 f"put/call {op['put_call']:.2f}" + (" → mucha protección comprada: suele marcar suelos"
+                                 if d > 0 else " → demasiada confianza" if d < 0 else "")
+                                 + (" · ⚠ volatilidad extrema: riesgo a la mitad" if op["pct"] >= 90 else "")})
+        st = _cache("stablecoins", 60, liquidez_stablecoins)
+        if st:
+            d = 1 if st["cambio7d"] >= 0.5 else -1 if st["cambio7d"] <= -0.5 else 0
+            out.append({"fuente": "liquidez stablecoins", "dir": d, "peso": 0.75,
+                        "texto": f"Stablecoins: ${st['total'] / 1e9:.0f} mil millones · 7d {st['cambio7d']:+.2f}%"
+                                 + (" → entra dinero a cripto" if d > 0 else " → sale dinero de cripto" if d < 0 else "")})
     if nombre in ("NASDAQ 100", "S&P 500", "Dow Jones (US30)"):
         g = _cache("gigantes", 60, gigantes)
         if g and g["total"]:
