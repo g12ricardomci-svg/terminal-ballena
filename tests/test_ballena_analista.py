@@ -263,7 +263,7 @@ def test_panel_dice_que_tan_cerca_esta(tmp_path, monkeypatch):
     mem = ba.Memoria(str(tmp_path / "p.json"))
     mem.d["panel"] = {"Bitcoin": lista, "NASDAQ 100": floja}
     txt = ba.texto_panel(mem)
-    assert "Más cerca de entrar: Bitcoin" in txt and "Cerrados:" in txt and "NASDAQ 100" in txt.split("Cerrados:")[1]
+    assert "🥇 Bitcoin · COMPRA · 100%" in txt and "🥈 NASDAQ 100" not in txt and "Cerrados:" in txt and "NASDAQ 100" in txt.split("Cerrados:")[1]
     enviados = []
     monkeypatch.setattr(ba, "enviar", lambda m, mandar=True: enviados.append(m))
     ahora = pd.Timestamp("2026-12-06 17:31", tz="UTC")
@@ -349,7 +349,12 @@ def test_la_jefa_manda_a_sus_dos_chats(monkeypatch):
 def test_panel_dice_como_va_la_operacion():
     ab = {"dir": -1, "entrada": 46481.9, "tp": 44817.12, "sl": 46923.25, "precio": 46000.0, "valor": 0.01, "lotes": 0.01}
     t = ba.texto_como_va(ab)
-    assert "🟢" in t and "+4.82 $" in t and "+1.09 R" in t and "71%" in t
+    assert "🟢" in t and "+4.82 $" in t and "+1.09 R" in t and "Va 29% del camino al TP" in t
+    assert "probabilidad de llegar al TP antes que al SL: 44%" in t
+    assert "camino al SL" in ba.texto_como_va({**ab, "precio": 46700.0})
+    assert ba.preparacion_pct({"score": 40, "paso": 3, "contra": 2}) == 100
+    assert ba.preparacion_pct({"score": 40, "paso": 2, "contra": 1}) == 80
+    assert ba.preparacion_pct({"score": 10, "paso": 0}) == 16
 
 
 def test_noticia_avisa_a_la_operacion_abierta():
