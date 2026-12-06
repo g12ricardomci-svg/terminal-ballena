@@ -37,6 +37,7 @@ import argparse
 import importlib
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -494,17 +495,28 @@ BUSQUEDAS = {"Oro (XAU)": "gold price", "NASDAQ 100": "Nasdaq stocks", "Dow Jone
 YAHOO = {"Oro (XAU)": "GC=F", "NASDAQ 100": "^NDX", "Dow Jones (US30)": "^DJI", "S&P 500": "^GSPC",
          "DAX (GER40)": "^GDAXI", "Bitcoin": "BTC-USD"}
 PAISES = {"DAX (GER40)": ("USD", "EUR")}
-ALCISTAS = ["surge", "soar", "rall", "jump", "gain", "record high", "all-time high", "beat", "rate cut", "cuts rate",
-            "dovish", "easing", "stimulus", "approv", "inflow", "upgrade", "rebound", "bullish", "climb", "rise", "rises",
-            "higher", "optimism", "deal reached", "ceasefire", "sube", "dispara", "récord", "repunta", "alza"]
-BAJISTAS = ["plunge", "tumble", "slump", "drop", "fall", "sell-off", "selloff", "crash", "miss", "rate hike",
-            "hikes rate", "hawkish", "tightening", "recession", "tariff", "ban", "hack", "outflow", "downgrade",
-            "bearish", "slide", "sink", "lower", "fear", "lawsuit", "bankrupt", "war", "attack", "crisis",
-            "cae", "desploma", "baja", "hunde", "pánico"]
-REFUGIO = ["war", "attack", "fear", "crisis", "recession", "tension", "conflict", "rate cut", "cuts rate", "dovish",
-           "weak dollar", "dollar falls", "guerra", "crisis"]                 # suben el oro aunque asusten a la bolsa
-FUERTES = ["federal reserve", "fed ", "powell", "rate decision", "cpi", "inflation", "nonfarm", "payrolls", "war",
-           "invasion", "tariff", "etf", "hack", "bankrupt", "default", "emergency", "sanction", "opec", "attack"]
+ALCISTAS = ["surge", "soar", "rally", "rallies", "jump", "gain", "record high", "all-time high", "beat", "rate cut",
+            "cuts rates", "dovish", "easing", "stimulus", "approve", "approval", "inflow", "upgrade", "rebound",
+            "bullish", "climb", "rise", "rose", "higher", "optimism", "deal reached", "ceasefire", "boom",
+            "sube", "suben", "dispara", "récord", "repunta", "alza"]
+BAJISTAS = ["plunge", "tumble", "slump", "drop", "fall", "fell", "sell-off", "selloff", "crash", "miss", "rate hike",
+            "hikes rates", "hawkish", "tightening", "recession", "tariff", "ban", "hack", "hacker", "outflow",
+            "downgrade", "bearish", "slide", "sink", "sank", "lower", "fear", "lawsuit", "bankrupt", "bankruptcy",
+            "war", "attack", "crisis", "cae", "caen", "desploma", "hunde", "pánico"]
+REFUGIO = ["war", "attack", "fear", "crisis", "recession", "tension", "conflict", "rate cut", "cuts rates", "dovish",
+           "weak dollar", "dollar falls", "guerra"]                           # suben el oro aunque asusten a la bolsa
+FUERTES = ["federal reserve", "fed", "fomc", "powell", "rate decision", "cpi", "inflation", "nonfarm", "payrolls",
+           "war", "invasion", "tariff", "etf", "hack", "hacker", "bankrupt", "bankruptcy", "default", "emergency",
+           "sanction", "opec", "attack"]
+
+
+def _patron(palabras):
+    """Palabras COMPLETAS (con plural y tiempos: falls, fell, rallied...), nunca dentro de otra (war != Warren)."""
+    alt = "|".join(re.escape(w) for w in sorted(palabras, key=len, reverse=True))
+    return re.compile(r"(?<![\w])(?:" + alt + r")(?:s|es|ed|d|ing|ies|ied)?(?![\w])", re.IGNORECASE)
+
+
+P_ALC, P_BAJ, P_REF, P_FUE = (_patron(x) for x in (ALCISTAS, BAJISTAS, REFUGIO, FUERTES))
 
 
 def _get(url, timeout=12):
@@ -566,10 +578,8 @@ def _rss(url):
 
 def puntuar(titulo, familia):
     """Sentimiento de un titular para ESE mercado: +1 alcista, -1 bajista, 0 neutro (lexico financiero)."""
-    t = " " + titulo.lower() + " "
-    a = sum(1 for w in ALCISTAS if w in t)
-    b = sum(1 for w in BAJISTAS if w in t)
-    if familia == "oro" and any(w in t for w in REFUGIO):
+    a, b = len(P_ALC.findall(titulo)), len(P_BAJ.findall(titulo))
+    if familia == "oro" and P_REF.search(titulo):
         return 1                                     # el miedo y los recortes de tasas empujan al oro
     return int(np.sign(a - b))
 
@@ -605,8 +615,7 @@ def sentimiento(nombre, familia, lista=None):
 
 
 def es_importante(titulo):
-    t = " " + titulo.lower() + " "
-    return any(w in t for w in FUERTES)
+    return bool(P_FUE.search(titulo))
 
 
 # ----------------------------------------------------------------- 11) CRECER EL CAPITAL

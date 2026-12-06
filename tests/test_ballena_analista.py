@@ -171,3 +171,12 @@ def test_ronda_jefa_completa(tmp_path, monkeypatch):
     monkeypatch.setattr(ba.bd, "solo_cerradas", lambda df, tf, ahora=None: df)
     ba.ronda_jefa(mem)
     assert "LLEGÓ AL TP" in enviados[-1] and mem.d["capital"] > 50
+
+
+def test_palabras_completas_no_dentro_de_otras():
+    assert ba.puntuar("Warren Buffett paid only one dividend", "indice") == 0
+    assert ba.puntuar("Gold Rate Today in Kanpur Urban", "oro") == 0
+    assert not ba.es_importante("In 1967, Warren Buffett paid Berkshire shareholders 10 cents")
+    assert ba.puntuar("Stocks fell as Nasdaq tumbles", "indice") == -1
+    assert ba.puntuar("Bitcoin rallied after ETF approval", "cripto") == 1
+    assert ba.es_importante("Fed holds rates steady") and ba.es_importante("Hackers drain exchange")
