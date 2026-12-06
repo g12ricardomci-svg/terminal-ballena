@@ -18,11 +18,26 @@ No busca una sola senal: LEE el mercado como un analista de un fondo y lo resume
   8) NIVELES (pivotes, maximo/minimo de ayer y de la semana, VWAP del dia y POC del perfil de volumen),
      ESCENARIO PRINCIPAL y ALTERNO, y que estrategia de la Ballena Dorada encaja hoy.
 
-Uso:  python ballena_analista.py            -> imprime la lectura (no envia nada)
-      python ballena_analista.py --enviar   -> la manda al Telegram de la Ballena Dorada
+  9) LA JEFA (24/7 segun el mercado abierto): cada 5 minutos pregunta a TODAS las ballenas (Dorada, Riki CRT,
+     EMAs, Pips CRT, Rango CRT y Liquidez), cruza sus senales con la lectura del mercado y manda SOLO la mejor
+     decision: ⭐⭐⭐ fuerte (2 o mas ballenas + contexto a favor) o ⭐⭐ (1 ballena + contexto a favor, o 2 ballenas
+     con contexto neutral). Una operacion a la vez por mercado y aviso cuando llega al TP o al SL.
+ 10) NOTICIAS EN TIEMPO REAL: calendario economico (noticias de alto impacto: no opera 15 min antes y despues),
+     titulares del mundo (Google News y Yahoo Finance) con su sentimiento por mercado como un voto mas, y aviso
+     de NOTICIA IMPORTANTE (Fed, guerra, aranceles, ETF, hackeos...).
+ 11) CRECER EL CAPITAL: lleva tu capital con cada resultado, calcula los lotes con el 2 % de riesgo (interes
+     compuesto: al crecer la cuenta crecen los lotes) y para el dia tras 3 stops.
+
+Uso:  python ballena_analista.py                       -> imprime la lectura (no envia nada)
+      python ballena_analista.py --enviar              -> la manda al Telegram de la Ballena Dorada
+      python ballena_analista.py --jefa --minutos 330  -> la jefa en bucle (GitHub Actions)
 Herramienta educativa, no es asesoria financiera.
 """
 import argparse
+import importlib
+import json
+import os
+import time
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -43,6 +58,9 @@ MERCADOS = {
     "DAX (GER40)": (None, "^GDAXI", None, "indice"),
     "Bitcoin": ("BTC/USD", "BTC-USD", "BTC/USDT", "cripto"),
 }
+# mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
+EXTRA_DORADA = {"S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
+                "DAX (GER40)": {"tipo": "indice", "yf": "^GDAXI", "spread": 1.2, "valor": 0.011}}
 EXTERNOS = {"VIX": "^VIX", "DXY": "DX-Y.NYB", "BONO10": "^TNX", "NAS": "NQ=F"}
 # cada impulsor: (clave, signo esperado: +1 el mercado sube cuando sube el impulsor, -1 al reves, nombre)
 IMPULSORES = {
@@ -302,8 +320,10 @@ def niveles(h1):
 
 
 # ----------------------------------------------------------------- SINTESIS
-def sesgo(tend, inter, mod, reg):
+def sesgo(tend, inter, mod, reg, noticias=None):
     votos = []                                          # (direccion, peso)
+    if noticias and noticias.get("dir"):
+        votos.append((noticias["dir"], 1.0))
     for tf, peso in (("1D", 2.0), ("4H", 1.5), ("1H", 1.0)):
         votos.append((tend["tf"].get(tf, 0), peso))
     for m in (tend["mom20"], tend["mom60"]):
@@ -357,19 +377,25 @@ def escenarios(niv, s):
     return principal, alterno
 
 
-def leer(nombre, h1, diario, ext, familia):
+def leer(nombre, h1, diario, ext, familia, noticias=None, eventos=None):
     reg, vol = regimen(h1), volatilidad(h1)
     tend = tendencias(h1, diario)
     inter = intermercado(familia, diario, ext)
     mod = modelo(h1)
-    s = sesgo(tend, inter, mod, reg)
+    s = sesgo(tend, inter, mod, reg, noticias)
     niv = niveles(h1)
     return {"nombre": nombre, "familia": familia, "vela": h1.index[-1], "reg": reg, "vol": vol, "tend": tend,
             "inter": inter, "hora": estacionalidad(h1), "mod": mod, "sesgo": s, "niv": niv,
-            "escenarios": escenarios(niv, s), "estrategia": estrategia_que_encaja(reg, vol, s)}
+            "escenarios": escenarios(niv, s), "estrategia": estrategia_que_encaja(reg, vol, s),
+            "noticias": noticias, "proxima": noticia_cerca(nombre, eventos or [], h1.index[-1] + pd.Timedelta(hours=1))[1]}
 
 
 # ----------------------------------------------------------------- MENSAJE
+def _cuando(ts):
+    n = pd.Timestamp(ts).tz_convert(NY)
+    return f"{['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'][n.weekday()]} {n:%H:%M}"
+
+
 def _fl(d):
     return "▲" if d > 0 else "▼" if d < 0 else "·"
 
@@ -416,6 +442,15 @@ def texto(L):
                   f"vs {100 * mod['base']:.1f}% base → " + (
                       f"ventaja ✅ · ahora: {100 * mod['prob']:.0f}% de que suba en {HORIZONTE}h" if mod["ventaja"]
                       else "sin ventaja demostrada (no opina)"))
+    nt = L.get("noticias")
+    if nt and nt["n"]:
+        li.append(f"8) Noticias (últimas 12 h, {nt['n']} titulares): {nt['alcistas']} alcistas · {nt['bajistas']} bajistas → "
+                  + (f"favorecen {_fl(nt['dir'])}" if nt["dir"] else "sin dirección clara"))
+        for p, tit in nt["destacados"]:
+            li.append(f"   {'🟢' if p > 0 else '🔴'} {tit[:110]}")
+    if L.get("proxima"):
+        e = L["proxima"]
+        li.append(f"📅 Próxima noticia fuerte: {e['titulo']} ({e['pais']}) {_cuando(e['hora'])} NY")
     li.append("")
     li.append("🧱 Resistencias: " + (" · ".join(f"{n} {f(x)}" for n, x in niv["resistencias"]) or "-"))
     li.append("🧱 Soportes: " + (" · ".join(f"{n} {f(x)}" for n, x in niv["soportes"]) or "-"))
@@ -435,13 +470,524 @@ def cargar_externos():
     return {k: _diario(t) for k, t in EXTERNOS.items()}
 
 
-def cargar(nombre):
+def registrar(nombre):
+    """El nombre del mercado en la Ballena Dorada (lo agrega si no lo tenia)."""
     ref, yf_t, ex, familia = MERCADOS[nombre]
     clave = ref or nombre
     if clave not in bd.MERCADOS:
-        bd.MERCADOS[clave] = {"tipo": familia, "yf": yf_t, **({"ccxt": ex} if ex else {})}
+        x = EXTRA_DORADA.get(clave, {"tipo": familia, "yf": yf_t, "spread": 0.0, "valor": 0.01})
+        bd.MERCADOS[clave] = {"tipo": x["tipo"], "yf": x["yf"], "spread": x["spread"], **({"ccxt": ex} if ex else {})}
+        bd.CONFIG["valor_001"].setdefault(clave, x["valor"])
+    return clave
+
+
+def cargar(nombre):
+    clave = registrar(nombre)
     h1 = bd.solo_cerradas(bd.historial(clave, "1h"), "1h")
-    return h1, _diario(yf_t)
+    return h1, _diario(MERCADOS[nombre][1])
+
+
+# ----------------------------------------------------------------- 10) NOTICIAS EN TIEMPO REAL
+CALENDARIO_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+BUSQUEDAS = {"Oro (XAU)": "gold price", "NASDAQ 100": "Nasdaq stocks", "Dow Jones (US30)": "Dow Jones",
+             "S&P 500": "S&P 500 stocks", "DAX (GER40)": "DAX German stocks", "Bitcoin": "bitcoin price"}
+YAHOO = {"Oro (XAU)": "GC=F", "NASDAQ 100": "^NDX", "Dow Jones (US30)": "^DJI", "S&P 500": "^GSPC",
+         "DAX (GER40)": "^GDAXI", "Bitcoin": "BTC-USD"}
+PAISES = {"DAX (GER40)": ("USD", "EUR")}
+ALCISTAS = ["surge", "soar", "rall", "jump", "gain", "record high", "all-time high", "beat", "rate cut", "cuts rate",
+            "dovish", "easing", "stimulus", "approv", "inflow", "upgrade", "rebound", "bullish", "climb", "rise", "rises",
+            "higher", "optimism", "deal reached", "ceasefire", "sube", "dispara", "récord", "repunta", "alza"]
+BAJISTAS = ["plunge", "tumble", "slump", "drop", "fall", "sell-off", "selloff", "crash", "miss", "rate hike",
+            "hikes rate", "hawkish", "tightening", "recession", "tariff", "ban", "hack", "outflow", "downgrade",
+            "bearish", "slide", "sink", "lower", "fear", "lawsuit", "bankrupt", "war", "attack", "crisis",
+            "cae", "desploma", "baja", "hunde", "pánico"]
+REFUGIO = ["war", "attack", "fear", "crisis", "recession", "tension", "conflict", "rate cut", "cuts rate", "dovish",
+           "weak dollar", "dollar falls", "guerra", "crisis"]                 # suben el oro aunque asusten a la bolsa
+FUERTES = ["federal reserve", "fed ", "powell", "rate decision", "cpi", "inflation", "nonfarm", "payrolls", "war",
+           "invasion", "tariff", "etf", "hack", "bankrupt", "default", "emergency", "sanction", "opec", "attack"]
+
+
+def _get(url, timeout=12):
+    return bd.requests.get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0 (ballena-analista)"})
+
+
+def calendario(_c={"t": 0.0, "d": []}):
+    """Noticias de ALTO impacto de la semana (cache de 1 hora): [{titulo, pais, hora UTC, previsto, anterior}]."""
+    if time.time() - _c["t"] < 3600:
+        return _c["d"]
+    try:
+        r = _get(CALENDARIO_URL)
+        ev = []
+        for x in r.json() if r.ok else []:
+            if str(x.get("impact", "")).lower() != "high":
+                continue
+            try:
+                h = pd.Timestamp(x["date"]).tz_convert("UTC")
+            except Exception:
+                continue
+            ev.append({"titulo": x.get("title", ""), "pais": x.get("country", ""), "hora": h,
+                       "previsto": x.get("forecast", ""), "anterior": x.get("previous", "")})
+        _c["d"], _c["t"] = ev, time.time()
+    except Exception as e:
+        print(f"  ! calendario: {e}", flush=True)
+        _c["t"] = time.time() - 3000
+    return _c["d"]
+
+
+def noticia_cerca(nombre, eventos, ahora=None, antes=15, despues=15):
+    """El evento de alto impacto dentro de la ventana de bloqueo (o None) y el proximo evento."""
+    ahora = pd.Timestamp(ahora or datetime.now(bd.UTC))
+    ahora = ahora.tz_localize("UTC") if ahora.tzinfo is None else ahora.tz_convert("UTC")
+    paises = PAISES.get(nombre, ("USD",))
+    mios = sorted([e for e in eventos if e["pais"] in paises], key=lambda e: e["hora"])
+    bloqueo = next((e for e in mios if -pd.Timedelta(minutes=despues) <= e["hora"] - ahora <= pd.Timedelta(minutes=antes)), None)
+    proximo = next((e for e in mios if e["hora"] > ahora), None)
+    return bloqueo, proximo
+
+
+def _rss(url):
+    import xml.etree.ElementTree as ET
+    try:
+        r = _get(url)
+        if not r.ok:
+            return []
+        out = []
+        for it in ET.fromstring(r.content).iter("item"):
+            titulo = (it.findtext("title") or "").strip()
+            try:
+                h = pd.Timestamp(it.findtext("pubDate")).tz_convert("UTC")
+            except Exception:
+                h = pd.Timestamp.now("UTC")
+            out.append({"titulo": titulo, "hora": h, "link": it.findtext("link") or ""})
+        return out
+    except Exception:
+        return []
+
+
+def puntuar(titulo, familia):
+    """Sentimiento de un titular para ESE mercado: +1 alcista, -1 bajista, 0 neutro (lexico financiero)."""
+    t = " " + titulo.lower() + " "
+    a = sum(1 for w in ALCISTAS if w in t)
+    b = sum(1 for w in BAJISTAS if w in t)
+    if familia == "oro" and any(w in t for w in REFUGIO):
+        return 1                                     # el miedo y los recortes de tasas empujan al oro
+    return int(np.sign(a - b))
+
+
+def titulares(nombre, horas=12, _c={}):
+    """Titulares recientes del mercado (cache 15 min)."""
+    x = _c.get(nombre)
+    if x and time.time() - x[0] < 900:
+        return x[1]
+    q = bd.requests.utils.quote(BUSQUEDAS[nombre] + " when:1d")
+    lista = _rss(f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en")
+    lista += _rss(f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={bd.requests.utils.quote(YAHOO[nombre])}"
+                  "&region=US&lang=en-US")
+    corte = pd.Timestamp.now("UTC") - pd.Timedelta(hours=horas)
+    vistos, out = set(), []
+    for n in sorted(lista, key=lambda n: n["hora"], reverse=True):
+        clave = n["titulo"].lower()[:70]
+        if n["hora"] >= corte and clave not in vistos:
+            vistos.add(clave)
+            out.append(n)
+    _c[nombre] = (time.time(), out[:40])
+    return out[:40]
+
+
+def sentimiento(nombre, familia, lista=None):
+    lista = titulares(nombre) if lista is None else lista
+    pts = [puntuar(n["titulo"], familia) for n in lista]
+    con = [p for p in pts if p]
+    score = float(np.mean(con)) if con else 0.0
+    destacados = [(p, n["titulo"]) for p, n in zip(pts, lista) if p][:3]
+    return {"n": len(lista), "score": score, "alcistas": pts.count(1), "bajistas": pts.count(-1),
+            "dir": int(np.sign(score)) if abs(score) >= 0.3 and len(con) >= 4 else 0, "destacados": destacados}
+
+
+def es_importante(titulo):
+    t = " " + titulo.lower() + " "
+    return any(w in t for w in FUERTES)
+
+
+# ----------------------------------------------------------------- 11) CRECER EL CAPITAL
+CAPITAL = {"inicial": float(os.environ.get("CAPITAL_INICIAL", "50")), "riesgo_pct": 2.0, "max_stops_dia": 3}
+
+
+def lotes_para(capital, riesgo_usd_001):
+    """Lotes para arriesgar el 2 % del capital (minimo 0,01). Interes compuesto: crece la cuenta, crecen los lotes."""
+    if riesgo_usd_001 <= 0:
+        return 0.01
+    return max(0.01, round(float(np.floor(capital * CAPITAL["riesgo_pct"] / 100 / riesgo_usd_001 + 1e-9)) * 0.01, 2))
+
+
+# ----------------------------------------------------------------- 9) LA JEFA: todas las ballenas -> una decision
+BALLENAS = {   # nombre: (modulo, peso del voto)
+    "Dorada": ("ballena_dorada", 1.5), "Riki CRT": ("ballena_riki", 1.2), "EMAs": ("ballena_emas", 1.0),
+    "Pips CRT": ("ballena_pips", 1.0), "Rango CRT": ("ballena_rango", 1.0), "Liquidez": ("ballena_liquidez", 1.0),
+}
+TF_ORDEN = {"1m": 0, "5m": 1, "15m": 2, "1h": 3, "4h": 4}
+_MOD = {}
+
+
+def modulo(ballena):
+    if ballena not in _MOD:
+        try:
+            _MOD[ballena] = importlib.import_module(BALLENAS[ballena][0])
+        except Exception as e:                                   # pragma: no cover
+            print(f"No pude cargar {ballena}: {e}", flush=True)
+            _MOD[ballena] = None
+    return _MOD[ballena]
+
+
+def _dir(x):
+    return 1 if x in (1, "LONG", "COMPRA") else -1 if x in (-1, "SHORT", "VENTA") else 0
+
+
+def normalizar(ballena, s):
+    """Cualquier senal de cualquier ballena -> {ballena, estrategia, tf, dir, entrada, tp, sl, ev, peso, id}."""
+    d = _dir(s.get("dir"))
+    plan = s.get("plan") or {}
+    tp = plan.get("tp", s.get("tp", s.get("tp1")))
+    sl = plan.get("sl", s.get("sl"))
+    ev = (s.get("hist") or {}).get("ev", s.get("ev"))
+    peso = BALLENAS[ballena][1] * (0.5 if s.get("practica") else 1.0)
+    f = lambda v: float(v) if isinstance(v, (int, float, np.floating)) and np.isfinite(v) else None
+    return {"ballena": ballena, "estrategia": str(s.get("estrategia", "")), "tf": s.get("tf", ""), "dir": d,
+            "entrada": f(s.get("entrada")), "tp": f(tp), "sl": f(sl), "ev": f(ev), "peso": peso,
+            "practica": bool(s.get("practica")), "id": f"{ballena}|{s.get('id', s.get('estrategia'))}|{s.get('vela', '')}"}
+
+
+def recolectar(nombre, ahora=None):
+    """Pregunta a todas las ballenas que tienen ese mercado. Devuelve (votos, {ballena: error})."""
+    clave = registrar(nombre)
+    votos, errores = [], {}
+    for ballena in BALLENAS:
+        m = modulo(ballena)
+        if m is None or clave not in getattr(m, "MERCADOS", {}):
+            continue
+        try:
+            if ballena == "EMAs":
+                senales = [s for tf in m.CONFIG["tfs"] for s in m.analizar_todas(clave, tf, ahora=ahora)[0]]
+            else:
+                senales = m.analizar_todas(clave, ahora=ahora)[0]
+            votos += [v for v in (normalizar(ballena, s) for s in senales) if v["dir"]]
+        except Exception as e:
+            errores[ballena] = f"{type(e).__name__}: {e}"
+    return votos, errores
+
+
+def _plan_valido(v):
+    e, tp, sl, d = v["entrada"], v["tp"], v["sl"], v["dir"]
+    return None not in (e, tp, sl) and (tp - e) * d > 0 and (e - sl) * d > 0
+
+
+def decidir(votos, contexto):
+    """La mejor decision con los votos de esta vela y el sesgo de la lectura (None si no hay nada bueno)."""
+    if not votos:
+        return None
+    peso = {d: sum(v["peso"] for v in votos if v["dir"] == d) for d in (1, -1)}
+    if peso[1] == peso[-1]:
+        return {"tipo": "descartada", "motivo": "las ballenas se contradicen"}
+    d = 1 if peso[1] > peso[-1] else -1
+    a_favor, en_contra = peso[d], peso[-d]
+    if en_contra >= 0.5 * a_favor:
+        return {"tipo": "descartada", "motivo": "hay ballenas en contra", "dir": d}
+    ctx = contexto.get("dir", 0)
+    if ctx == -d:
+        return {"tipo": "descartada", "motivo": "va contra la lectura del mercado", "dir": d}
+    favor = [v for v in votos if v["dir"] == d]
+    ballenas = sorted({v["ballena"] for v in favor})
+    if len(ballenas) >= 2 and ctx == d:
+        estrellas, titulo = 3, "DECISIÓN FUERTE"
+    elif ctx == d or len(ballenas) >= 2:
+        estrellas, titulo = 2, "DECISIÓN"
+    else:
+        return {"tipo": "descartada", "motivo": "una sola ballena y el contexto no la apoya", "dir": d}
+    planes = [v for v in favor if _plan_valido(v)]
+    if not planes:
+        return {"tipo": "descartada", "motivo": "ninguna trae entrada, TP y SL válidos", "dir": d}
+    mejor = max(planes, key=lambda v: (not v["practica"], v["ev"] if v["ev"] is not None else 0.0,
+                                       TF_ORDEN.get(v["tf"], 0)))
+    return {"tipo": "decision", "dir": d, "estrellas": estrellas, "titulo": titulo, "plan": mejor,
+            "a_favor": favor, "en_contra": [v for v in votos if v["dir"] == -d], "ballenas": ballenas,
+            "fuerza": a_favor - en_contra + (1.5 if ctx == d else 0.0)}
+
+
+def valor_001(nombre):
+    return float(bd.CONFIG["valor_001"].get(registrar(nombre), 0.01))
+
+
+def texto_decision(nombre, dec, L, capital=None):
+    f = bd.fmt
+    p, d = dec["plan"], dec["dir"]
+    riesgo, premio = abs(p["entrada"] - p["sl"]), abs(p["tp"] - p["entrada"])
+    v = valor_001(nombre)
+    r_usd, g_usd = riesgo * v, premio * v
+    tf = bd.NOMBRE_TF.get(p["tf"], p["tf"])
+    s = L["sesgo"] if L else {"etiqueta": "sin lectura", "score": 0}
+    quien = []
+    for x in dec["a_favor"]:
+        t = f"{x['ballena']} ({x['estrategia'].replace('_', ' ')}"
+        t += f", historial {x['ev']:+.2f}R" if x["ev"] is not None else ""
+        quien.append(t + (", práctica" if x["practica"] else "") + ")")
+    li = [f"{'⭐' * dec['estrellas']} {dec['titulo']} · {'🟢 COMPRA' if d > 0 else '🔴 VENTA'} {nombre} ({tf})",
+          f"🎯 Entrada {f(p['entrada'])} · ✅ TP {f(p['tp'])} · 🛑 SL {f(p['sl'])} · R:R 1:{premio / riesgo:.1f}",
+          f"💵 Con 0,01 lotes: arriesgas ${r_usd:.2f} para ganar ${g_usd:.2f}"]
+    if capital:
+        tope = capital * CAPITAL["riesgo_pct"] / 100
+        lot = lotes_para(capital, r_usd)
+        li.append(f"📈 Capital ${capital:.2f} · riesgo {CAPITAL['riesgo_pct']:g}% = ${tope:.2f} → usa {lot:.2f} lotes"
+                  + (f" (arriesgas ${r_usd * lot / 0.01:.2f})" if r_usd * lot / 0.01 <= tope * 1.05 else
+                     f" ⚠ incluso 0,01 arriesga ${r_usd:.2f}: más de tu {CAPITAL['riesgo_pct']:g}%"))
+    li += [
+          f"🐋 Lo confirman: {' · '.join(quien)}",
+          f"🙅 En contra: {', '.join(sorted({x['ballena'] for x in dec['en_contra']})) or 'nadie'}"]
+    if L and L.get("noticias") and L["noticias"]["n"]:
+        nt = L["noticias"]
+        li.append(f"📰 Noticias: {nt['alcistas']} alcistas · {nt['bajistas']} bajistas"
+                  + (f" → favorecen {_fl(nt['dir'])}" if nt["dir"] else ""))
+    if L and L.get("proxima"):
+        e = L["proxima"]
+        li.append(f"📅 Próxima noticia fuerte: {e['titulo']} {_cuando(e['hora'])} NY")
+    if L:
+        li.append(f"🧭 Contexto: {s['etiqueta']} (score {s['score']:+.0f}) · régimen {L['reg']['tipo']} · "
+                  f"volatilidad {L['vol']['nivel']}")
+        li.append(f"🐋 Qué encaja hoy: {L['estrategia']}")
+    li.append("Una operación a la vez: te aviso cuando llegue al TP o al SL. Herramienta educativa, no es asesoría.")
+    return "\n".join(li)
+
+
+def seguir(abierta, velas):
+    """Resultado de la operacion abierta con las velas cerradas despues de la entrada: 'tp', 'sl', 'expira' o None."""
+    if velas is None or velas.empty:
+        return None
+    t0 = pd.Timestamp(abierta["t"])
+    v = velas[velas.index > t0]
+    d, tp, sl = abierta["dir"], abierta["tp"], abierta["sl"]
+    for _, x in v.iterrows():
+        if (x["low"] <= sl) if d > 0 else (x["high"] >= sl):
+            return "sl"
+        if (x["high"] >= tp) if d > 0 else (x["low"] <= tp):
+            return "tp"
+    if len(v) and v.index[-1] - t0 >= pd.Timedelta(hours=24):
+        return "expira"
+    return None
+
+
+class Memoria:
+    def __init__(self, ruta):
+        self.ruta, self.d = ruta, {"usados": [], "abiertas": {}, "lecturas": []}
+        try:
+            with open(ruta, encoding="utf-8") as fh:
+                self.d.update(json.load(fh))
+        except Exception:
+            pass
+
+    def guardar(self):
+        self.d["usados"], self.d["lecturas"] = self.d["usados"][-2000:], self.d["lecturas"][-50:]
+        tmp = self.ruta + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(self.d, fh, ensure_ascii=False, default=str)
+        os.replace(tmp, self.ruta)
+
+
+_LECTURAS, _EXT = {}, {"t": 0.0, "d": None}
+
+
+def lectura_cacheada(nombre, max_min=60):
+    """La lectura del mercado se recalcula como mucho cada hora (el modelo tarda)."""
+    x = _LECTURAS.get(nombre)
+    if x and time.time() - x[0] < max_min * 60:
+        return x[1]
+    if time.time() - _EXT["t"] > 3 * 3600 or _EXT["d"] is None:
+        _EXT["d"], _EXT["t"] = cargar_externos(), time.time()
+    h1, diario = cargar(nombre)
+    if h1 is None or len(h1) < 800:
+        return None
+    try:
+        nt = sentimiento(nombre, MERCADOS[nombre][3])
+    except Exception:
+        nt = None
+    L = leer(nombre, h1, diario, _EXT["d"], MERCADOS[nombre][3], nt, calendario())
+    _LECTURAS[nombre] = (time.time(), L)
+    return L
+
+
+def enviar(msg, mandar=True):
+    print("\n" + msg, flush=True)
+    if mandar:
+        bd.ENCABEZADO = ENCABEZADO
+        ok, r = bd.enviar_telegram(msg)
+        print(f"  -> Telegram: {'OK' if ok else r}", flush=True)
+
+
+def resultado_usd(ab, res, velas):
+    """Ganancia o perdida en $ con los lotes sugeridos."""
+    v, lot = ab.get("valor", 0.01), ab.get("lotes", 0.01)
+    if res == "tp":
+        mov = abs(ab["tp"] - ab["entrada"])
+    elif res == "sl":
+        mov = -abs(ab["entrada"] - ab["sl"])
+    else:
+        mov = (float(velas["close"].iloc[-1]) - ab["entrada"]) * ab["dir"] if velas is not None and len(velas) else 0.0
+    return mov * v * lot / 0.01
+
+
+def stops_hoy(mem, ahora=None):
+    return mem.d.get("stops", {}).get(f"{bd._ny(ahora):%Y-%m-%d}", 0)
+
+
+def noticias_importantes(mem, mandar=True):
+    """Aviso unico de titulares de alto impacto (Fed, guerra, aranceles, ETF...), maximo 1 por mercado cada hora."""
+    vistos = mem.d.setdefault("titulares", [])
+    ult = mem.d.setdefault("ult_alerta", {})
+    for nombre in MERCADOS:
+        if time.time() - ult.get(nombre, 0) < 3600:
+            continue
+        try:
+            lista = titulares(nombre, horas=2)
+        except Exception:
+            continue
+        for n in lista:
+            k = n["titulo"].lower()[:80]
+            if k in vistos or not es_importante(n["titulo"]):
+                continue
+            vistos.append(k)
+            p = puntuar(n["titulo"], MERCADOS[nombre][3])
+            efecto = "posible impulso ▲" if p > 0 else "posible caída ▼" if p < 0 else "volatilidad: espera a que se calme"
+            enviar(f"📰 NOTICIA IMPORTANTE · {nombre}\n{n['titulo']}\n"
+                   f"{n['hora'].tz_convert(NY):%H:%M} NY · efecto probable: {efecto}\n"
+                   "Las primeras velas tras una noticia fuerte son traicioneras: no entres a lo loco.", mandar)
+            ult[nombre] = time.time()
+            break
+    mem.d["titulares"] = vistos[-500:]
+
+
+def ronda_jefa(mem, mandar=True, ahora=None):
+    """Una pasada: sigue las operaciones abiertas y busca la mejor decision en cada mercado abierto."""
+    enviados = 0
+    mem.d.setdefault("capital", CAPITAL["inicial"])
+    eventos = calendario()
+    for nombre in MERCADOS:
+        if not bd.mercado_abierto(MERCADOS[nombre][3], ahora):
+            continue
+        clave = registrar(nombre)
+        ab = mem.d["abiertas"].get(nombre)
+        if ab:
+            try:
+                velas = bd.solo_cerradas(bd.obtener(clave, "5m"), "5m", ahora)
+                res = seguir(ab, velas)
+            except Exception:
+                velas, res = None, None
+            if res:
+                usd = resultado_usd(ab, res, velas)
+                mem.d["capital"] = round(mem.d["capital"] + usd, 2)
+                if res == "sl":
+                    dia = f"{bd._ny(ahora):%Y-%m-%d}"
+                    mem.d.setdefault("stops", {})[dia] = mem.d["stops"].get(dia, 0) + 1
+                txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛑 TOCÓ EL SL", "expira": "⌛ 24 h sin llegar: ciérrala a mano"}[res]
+                cap = mem.d["capital"]
+                enviar(f"{txt} · {'COMPRA' if ab['dir'] > 0 else 'VENTA'} {nombre} ({ab['tf']}) · entrada "
+                       f"{bd.fmt(ab['entrada'])} · TP {bd.fmt(ab['tp'])} · SL {bd.fmt(ab['sl'])}\n"
+                       f"💵 {usd:+.2f} $ con {ab.get('lotes', 0.01):.2f} lotes · 📈 Capital ${cap:.2f} "
+                       f"({100 * (cap / CAPITAL['inicial'] - 1):+.1f}% desde ${CAPITAL['inicial']:g})"
+                       + (f"\n⛔ {CAPITAL['max_stops_dia']} stops hoy: paro hasta mañana para proteger tu capital."
+                          if res == "sl" and stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"] else ""), mandar)
+                mem.d["abiertas"].pop(nombre, None)
+                enviados += 1
+            else:
+                continue                                         # una operacion a la vez por mercado
+        if stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"]:
+            continue                                         # protege el capital: no mas entradas hoy
+        votos, errores = recolectar(nombre, ahora)
+        for b, e in errores.items():
+            print(f"  ! {nombre} · {b}: {e}", flush=True)
+        nuevos = [v for v in votos if v["id"] not in mem.d["usados"]]
+        if not nuevos:
+            continue
+        mem.d["usados"] += [v["id"] for v in nuevos]
+        try:
+            L = lectura_cacheada(nombre)
+        except Exception as e:
+            print(f"  ! lectura {nombre}: {e}", flush=True)
+            L = None
+        dec = decidir(nuevos, L["sesgo"] if L else {"dir": 0})
+        bloqueo, _ = noticia_cerca(nombre, eventos, ahora)
+        if dec and dec["tipo"] == "decision" and bloqueo:
+            dec = {"tipo": "descartada", "motivo": f"noticia fuerte {bloqueo['titulo']} a las "
+                                                   f"{bloqueo['hora'].tz_convert(NY):%H:%M} NY"}
+        if not dec or dec["tipo"] != "decision":
+            print(f"  {nombre}: {len(nuevos)} señal(es) sin enviar · {dec['motivo'] if dec else '-'}", flush=True)
+            continue
+        enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar)
+        p = dec["plan"]
+        v = valor_001(nombre)
+        mem.d["abiertas"][nombre] = {"dir": dec["dir"], "entrada": p["entrada"], "tp": p["tp"], "sl": p["sl"],
+                                     "valor": v, "lotes": lotes_para(mem.d["capital"], abs(p["entrada"] - p["sl"]) * v),
+                                     "tf": bd.NOMBRE_TF.get(p["tf"], p["tf"]),
+                                     "t": str(pd.Timestamp(ahora or datetime.now(bd.UTC)).floor("5min"))}
+        enviados += 1
+    mem.guardar()
+    return enviados
+
+
+def lecturas_programadas(mem, mandar=True, ahora=None):
+    """Las lecturas completas de las 02:45 y 08:45 NY (una vez por horario)."""
+    n = bd._ny(ahora)
+    clave = f"{n:%Y-%m-%d}-{n.hour}"
+    if not toca_enviar(ahora) or n.minute < 45 or clave in mem.d["lecturas"]:
+        return
+    mem.d["lecturas"].append(clave)
+    for nombre in MERCADOS:
+        try:
+            L = lectura_cacheada(nombre, max_min=0)
+            if L:
+                enviar(texto(L), mandar)
+        except Exception as e:
+            print(f"  ! lectura {nombre}: {e}", flush=True)
+    mem.guardar()
+
+
+def preparar_riki(ruta):
+    m = modulo("Riki CRT")
+    if m is not None:
+        try:
+            m.preparar_modelos(m.Estado(ruta))
+        except Exception as e:
+            print(f"Riki sin modelos: {e}", flush=True)
+
+
+def correr_jefa(a):
+    mem = Memoria(a.estado)
+    preparar_riki(a.estado_riki)
+    t0 = time.time()
+    if a.ping:
+        enviar(f"✅ ACTIVA 24/7 · la jefa escucha a todas las ballenas ({', '.join(BALLENAS)})\n"
+               f"Mercados: {', '.join(MERCADOS)} (cada uno cuando está abierto)\n"
+               "Solo te mando la MEJOR decisión: ⭐⭐⭐ fuerte o ⭐⭐, una operación a la vez por mercado.\n"
+               f"📰 Noticias del mundo en tiempo real · 📈 capital ${Memoria(a.estado).d.get('capital', CAPITAL['inicial']):.2f}, "
+               f"riesgo {CAPITAL['riesgo_pct']:g}% por operación, máximo {CAPITAL['max_stops_dia']} stops al día.", a.enviar)
+    while True:
+        print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa {len(MERCADOS)} mercados", flush=True)
+        try:
+            lecturas_programadas(mem, a.enviar)
+            noticias_importantes(mem, a.enviar)
+            print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)
+        except Exception as e:
+            print(f"  ! Error en la ronda: {e}", flush=True)
+        if a.una_vez:
+            break
+        seg = 300
+        if a.minutos and time.time() - t0 + seg > a.minutos * 60:
+            print("Fin del bucle: me relanzo.", flush=True)
+            break
+        if a.minutos and bd.hay_version_nueva():
+            print("Versión nueva en GitHub: me relanzo con ella.", flush=True)
+            break
+        if time.time() - mem.d.get("riki_t", 0) > 24 * 3600:
+            preparar_riki(a.estado_riki)
+            mem.d["riki_t"] = time.time()
+        time.sleep(seg - (time.time() % seg) + 25)
 
 
 def toca_enviar(ahora=None, horas=(2, 8)):
@@ -455,7 +1001,16 @@ def main():
     ap.add_argument("--enviar", action="store_true", help="manda la lectura al Telegram de la Ballena Dorada")
     ap.add_argument("--programado", action="store_true", help="solo envia en los horarios de lectura (02 y 08 NY)")
     ap.add_argument("--mercados", default="", help="lista separada por comas (por defecto todos)")
+    ap.add_argument("--jefa", action="store_true", help="modo jefa: todas las ballenas -> la mejor decision, en bucle")
+    ap.add_argument("--minutos", type=float, default=0, help="bucle durante N minutos (GitHub Actions)")
+    ap.add_argument("--una-vez", action="store_true")
+    ap.add_argument("--ping", action="store_true")
+    ap.add_argument("--estado", default="estado_analista.json")
+    ap.add_argument("--estado-riki", default="estado_analista_riki.json")
     a = ap.parse_args()
+    if a.jefa:
+        correr_jefa(a)
+        return
     if a.programado and not toca_enviar():
         print(f"No es hora de lectura ({bd._ny():%H:%M} NY).", flush=True)
         return
@@ -468,7 +1023,8 @@ def main():
             if h1 is None or len(h1) < 800:
                 print(f"{nombre}: sin datos suficientes", flush=True)
                 continue
-            msg = texto(leer(nombre, h1, diario, ext, MERCADOS[nombre][3]))
+            msg = texto(leer(nombre, h1, diario, ext, MERCADOS[nombre][3],
+                             sentimiento(nombre, MERCADOS[nombre][3]), calendario()))
         except Exception as e:
             print(f"{nombre}: ERROR {type(e).__name__}: {e}", flush=True)
             continue
