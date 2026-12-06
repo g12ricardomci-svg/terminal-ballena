@@ -731,8 +731,27 @@ def sentimiento(nombre, familia, lista=None):
             "dir": int(np.sign(score)) if abs(score) >= 0.3 and len(con) >= 4 else 0, "destacados": destacados}
 
 
+# resumenes, previas y opinion: hablan de la Fed o del IPC pero no son una noticia que mueva el precio AHORA
+P_RUIDO = re.compile(r"week ahead|weekly|the week|outlook|preview|what to watch|things to (know|watch)|"
+                     r"and (much )?more|morning (brief|report)|recap|wrap|explained|guide|how to|should you|"
+                     r"\?|opinion|podcast|\(nyse|\(nasdaq|seeking alpha", re.I)
+P_HECHO = _patron(["cut", "cuts", "raise", "raises", "hike", "hikes", "hold", "holds", "approve", "approves",
+                   "approved", "ban", "bans", "launch", "launches", "attack", "attacks", "strike", "invade", "invades",
+                   "impose", "imposes", "announce", "announces", "surge", "surges", "plunge", "plunges", "crash",
+                   "crashes", "soar", "soars", "tumble", "tumbles", "jump", "jumps", "slump", "slumps", "collapse",
+                   "collapses", "beat", "beats", "miss", "misses", "hotter", "cooler", "file", "files", "halt", "halts"])
+
+# hechos que ya son noticia por si solos (no necesitan verbo)
+P_EVENTO = _patron(["hack", "hacked", "hacker", "hackers", "exploit", "bankrupt", "bankruptcy", "defaults",
+                    "emergency", "invasion", "sanctions", "war"])
+
+
 def es_importante(titulo):
-    return bool(P_FUE.search(titulo))
+    """Noticia fuerte de verdad: tema de alto impacto + un HECHO (sube, recorta, aprueba, ataca...) y no un
+    resumen semanal, una previa o un articulo de opinion."""
+    if P_RUIDO.search(titulo):
+        return False
+    return bool(P_EVENTO.search(titulo)) or (bool(P_FUE.search(titulo)) and bool(P_HECHO.search(titulo)))
 
 
 # ----------------------------------------------------------------- 12) MAS LECTURAS
@@ -1802,7 +1821,8 @@ def ficha_mercado(nombre, dec, L, df15, votos=(), bloqueo=None):
     if not d or paso == 0:
         f["falta"] = f"que la lectura llegue a ±{UMBRAL_SCORE} (ahora {score:+.0f})"
     elif paso == 1:
-        f["falta"] = "que el precio retroceda: está muy estirado"
+        f["falta"] = ("que el precio retroceda: está muy estirado" if "estirado" in f["motivo"]
+                      else f["motivo"])
     else:
         contra, nivel, _ = preparacion(df15, d)
         f["contra"] = contra

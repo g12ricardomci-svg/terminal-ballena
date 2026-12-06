@@ -416,3 +416,11 @@ def test_no_decide_con_datos_viejos_ni_persigue():
     assert ba.llega_tarde(plan, 1, 100.2) == "" and ba.llega_tarde(plan, 1, None) == ""
     assert "a favor" in ba.llega_tarde(plan, 1, 100.5) and "en contra" in ba.llega_tarde(plan, 1, 99.4)
     assert "a favor" in ba.llega_tarde({"entrada": 100.0, "sl": 101.0}, -1, 99.5)
+
+
+def test_noticias_importantes_sin_ruido():
+    assert not ba.es_importante("Week Ahead for FX, Bonds : Fed to Lead Busy Week of Central Bank Decisions")
+    assert not ba.es_importante("Stock Futures, 23-Hour Trading, the Fed, Nvidia's Huang, and Much More - Barron's")
+    assert not ba.es_importante("BITO: Spot Bitcoin ETFs Have Made This Futures Fund Hard To Justify (NYSEARCA:BITO)")
+    assert ba.es_importante("Fed cuts rates by 50 basis points") and ba.es_importante("Hackers drain exchange, Bitcoin plunges")
+    assert ba.es_importante("SEC approves spot Ether ETF")
