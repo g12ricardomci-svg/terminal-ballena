@@ -1,0 +1,32 @@
+name: Ballena Analista
+
+# Lectura de mercado al estilo cuantitativo, al Telegram de la Ballena Dorada:
+# antes de Londres (02:45 NY) y antes de Nueva York (08:45 NY), de lunes a viernes.
+# Los dos horarios UTC cubren el horario de invierno y de verano; el script solo envia a la hora correcta.
+on:
+  schedule:
+    - cron: "45 6,7,12,13 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      enviar:
+        description: "Enviar la lectura a Telegram ahora"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  lectura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance
+      - name: Lectura
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: python ballena_analista.py ${{ github.event_name == 'schedule' && '--enviar --programado' || (inputs.enviar && '--enviar' || '') }}
