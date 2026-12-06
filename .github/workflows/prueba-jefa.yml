@@ -17,6 +17,28 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
+      - name: Estado real de la jefa (solo lectura)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            estado_analista.json
+          key: estado-analista-diagnostico-${{ github.run_id }}
+          restore-keys: estado-analista-
+      - name: Diagnóstico de operaciones
+        run: |
+          python - <<'PY'
+          import json, pandas as pd, ballena_dorada as bd
+          try:
+              d = json.load(open("estado_analista.json"))
+          except Exception as e:
+              print("sin estado", e); d = {}
+          print("CAPITAL", d.get("capital"), "STOPS", d.get("stops"))
+          print("ABIERTAS", json.dumps(d.get("abiertas"), indent=1, default=str))
+          print("APRENDIZAJE", json.dumps(d.get("aprendizaje"), default=str)[:3000])
+          print("PANEL", json.dumps(d.get("panel"), indent=1, default=str)[:4000])
+          v = bd.velas_ccxt("BTC/USDT", "15m", limite=120)
+          print(v.tail(40).to_string())
+          PY
       - run: python ballena_analista.py --jefa --una-vez --estado prueba.json --estado-riki prueba_riki.json
       - run: |
           python - <<'PY'
