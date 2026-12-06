@@ -1096,7 +1096,7 @@ def senal_reversion(o, c, alc, baj, m, a, i, minimo=55.0):
     return None
 
 
-def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False):
+def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False, be=False):
     """R neto (con spread) de una operacion abierta al cierre de la vela i. Con `parcial`: 50 % en 1R y SL a la
     entrada. Si una vela toca SL y TP a la vez, cuenta el SL (lo peor)."""
     r = abs(e - sl)
@@ -1108,6 +1108,8 @@ def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False):
             return banco + resto * (stop - e) * d / r - coste / r, k
         if parcial and resto == 1.0 and ((h[k] >= tp1) if d > 0 else (l[k] <= tp1)):
             banco, resto, stop = 0.5, 0.5, e
+        elif be and stop != e and ((h[k] >= tp1) if d > 0 else (l[k] <= tp1)):
+            stop = e                                            # +1R: SL a la entrada, sin cerrar nada
         if (h[k] >= tp) if d > 0 else (l[k] <= tp):
             return banco + resto * (tp - e) * d / r - coste / r, k
     k = min(len(c) - 1, i + max_velas)
@@ -1128,6 +1130,8 @@ def examen_piezas(df, coste):
     est = estructura(df)
     neto, alc, baj, m, _ = reversion_votos(df, est)
     base, parc, con_barrido, con_estr, rev = [], [], [], [], []
+    GESTIONES = [(t, b) for t in (1.0, 1.5, 2.0, 3.0) for b in (False, True)]
+    gest = {g: [] for g in GESTIONES}
     i, libre = 250, 250
     while i < len(c) - 1:
         if i < libre:
@@ -1143,6 +1147,9 @@ def examen_piezas(df, coste):
             if r1 is not None:
                 base.append(r1)
                 parc.append(r2)
+                for t_r, b_e in GESTIONES:
+                    gest[(t_r, b_e)].append(simular(o, h, l, c, i, d, e, sl, e + d * t_r * abs(e - sl), coste,
+                                                    be=b_e)[0])
                 barr = (est["barrido_alc"] if d > 0 else est["barrido_baj"])[k0:i + 1].any()
                 if barr:
                     con_barrido.append(r1)
@@ -1168,6 +1175,9 @@ def examen_piezas(df, coste):
            "estructura": {"n": len(con_estr), "r": med(con_estr)},
            "parcial": {"n": len(parc), "r": med(parc)},
            "reversion": {"n": len(rev), "r": med(rev), "acierto": float(np.mean([x > 0 for x in rev])) if rev else 0}}
+    mejor = max(GESTIONES, key=lambda g: med(gest[g]))
+    res["gestion"] = {"tp_r": mejor[0], "be": mejor[1], "r": med(gest[mejor]), "acierto": acierto(gest[mejor]),
+                      "tabla": {f"{t:g}R{' +BE' if b else ''}": round(med(gest[(t, b)]), 3) for t, b in GESTIONES}}
     res["barrido"]["usa"] = res["barrido"]["n"] >= 8 and res["barrido"]["r"] > max(b, 0)
     res["estructura"]["usa"] = res["estructura"]["n"] >= 8 and res["estructura"]["r"] > max(b, 0)
     res["parcial"]["usa"] = len(parc) >= 8 and res["parcial"]["r"] > b
@@ -1185,7 +1195,10 @@ def texto_examen(nombre, ex):
             f"• Estructura BOS/ChoCH a favor: {ex['estructura']['n']} ops · {ex['estructura']['r']:+.2f} R/op → "
             f"{marca(ex['estructura'])}\n"
             f"• TP1 (50 % en 1R) + break-even: {ex['parcial']['r']:+.2f} R/op vs {ex['base']:+.2f} → {marca(ex['parcial'])}\n"
-            f"• Modo reversión (Z/RSI(2), rango, barrido, divergencia): {ex['reversion']['n']} ops · "
+            + (f"• Gestión que mejor funciona aquí: TP {ex['gestion']['tp_r']:g}R"
+               f"{' + SL a la entrada al llegar a 1R' if ex['gestion']['be'] else ''} → {ex['gestion']['r']:+.2f} R/op · "
+               f"acierto {100 * ex['gestion']['acierto']:.0f}%\n" if ex.get("gestion") else "")
+            + f"• Modo reversión (Z/RSI(2), rango, barrido, divergencia): {ex['reversion']['n']} ops · "
             f"{ex['reversion']['r']:+.2f} R/op · acierto {100 * ex['reversion']['acierto']:.0f}% → {marca(ex['reversion'])}")
 
 
@@ -1300,6 +1313,11 @@ def decidir(L, votos, df15, pesos=None, examen=None):
             extra_fuentes["barrido 15M"] = d
         pro_extra.append("barrido de liquidez en el retroceso")
     tp, donde = objetivo_tp(e, sl, d, L["niv"])
+    g_ex = ex.get("gestion") or {}
+    if g_ex.get("tp_r"):                                        # el TP que el examen probo en ESTE mercado
+        tope = e + d * g_ex["tp_r"] * abs(e - sl)
+        if (tp - tope) * d > 0 or abs(tp - e) < abs(tope - e) * 0.8:
+            tp, donde = float(tope), f"{g_ex['tp_r']:g}R (examen)"
     a = abs(score)
     estrellas = 3 if a >= 60 else 2 if a >= 45 else 1
     pro, contra = razones(L, d)
@@ -1319,7 +1337,8 @@ def decidir(L, votos, df15, pesos=None, examen=None):
             "score": score, "base": base,
             "titulo": {3: "DECISIÓN FUERTE", 2: "DECISIÓN", 1: "OPORTUNIDAD (riesgo a la mitad)"}[estrellas],
             "plan": {"entrada": e, "tp": tp, "sl": sl, "tf": "15m", "donde": donde,
-                     "tp1": e + d * abs(e - sl) if usa("parcial") and abs(tp - e) > abs(e - sl) * 1.05 else None},
+                     "tp1": e + d * abs(e - sl) if usa("parcial") and abs(tp - e) > abs(e - sl) * 1.05 else None,
+                     "be": bool(g_ex.get("be")) and abs(tp - e) > abs(e - sl) * 1.05},
             "a_favor": [v for v in votos if v["dir"] == d], "en_contra": [v for v in votos if v["dir"] == -d],
             "pro": pro, "contra": contra, "riesgo_x": 0.5 if mitad else 1.0}
 
@@ -1344,6 +1363,8 @@ def texto_decision(nombre, dec, L, capital=None):
           f"💵 Con 0,01 lotes: arriesgas ${r_usd:.2f} para ganar ${g_usd:.2f}"]
     if p.get("tp1"):
         li.append(f"🎯 TP1 {f(p['tp1'])} (1R): cierra el 50% y mueve el SL a la entrada (break-even)")
+    if p.get("be"):
+        li.append(f"🛡 Al llegar a {f(p['entrada'] + d * riesgo)} (+1R) te aviso para mover el SL a la entrada")
     if dec.get("modo") == "REVERSIÓN":
         li.append("↩️ Modo REVERSIÓN: busca la vuelta a la media; si en 75 min no llega, te aviso para cerrar")
     if capital:
@@ -1395,6 +1416,10 @@ def seguir(abierta, velas):
         if tp1 is not None and ((x["high"] >= tp1) if d > 0 else (x["low"] <= tp1)):
             abierta["t_evento"] = str(t)
             return "tp1"
+        uno = abierta["entrada"] + d * abs(abierta["entrada"] - sl) if abierta.get("be") else None
+        if uno is not None and not abierta.get("be_ok") and ((x["high"] >= uno) if d > 0 else (x["low"] <= uno)):
+            abierta["t_evento"] = str(t)
+            return "be"
     if len(v) and v.index[-1] - pd.Timestamp(abierta.get("t0", abierta["t"])) >= pd.Timedelta(
             minutes=abierta.get("expira_min", 24 * 60)):
         return "expira"
@@ -1541,6 +1566,14 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                 res = seguir(ab, velas)
             except Exception:
                 velas, res = None, None
+            if res == "be":
+                ab["be_ok"], ab["sl"], ab["t"] = True, ab["entrada"], ab.pop("t_evento", ab["t"])
+                enviar(f"🛡 SIN RIESGO · {'COMPRA' if ab['dir'] > 0 else 'VENTA'} {nombre}: llegó a +1R, mueve el SL a la "
+                       f"entrada {bd.fmt(ab['entrada'])}.\nLo peor ya es salir en cero; sigue hacia el TP {bd.fmt(ab['tp'])}.",
+                       mandar)
+                enviados += 1
+                mem.guardar()
+                continue
             if res == "tp1":
                 ab["tp1_ok"], ab["sl"], ab["t"] = True, ab["entrada"], ab.pop("t_evento", ab["t"])
                 banco = 0.5 * abs(ab["tp1"] - ab["entrada"]) * ab.get("valor", 0.01) * ab.get("lotes", 0.01) / 0.01
@@ -1559,7 +1592,7 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                     dia = f"{bd._ny(ahora):%Y-%m-%d}"
                     stops = mem.d.setdefault("stops", {})
                     stops[dia] = stops.get(dia, 0) + 1
-                txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛡 BREAK-EVEN: salió en la entrada" if ab.get("tp1_ok")
+                txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛡 BREAK-EVEN: salió en la entrada" if ab.get("tp1_ok") or ab.get("be_ok")
                        else "🛑 TOCÓ EL SL", "expira": "⌛ tiempo cumplido sin llegar: ciérrala a mano"}[res]
                 cap = mem.d["capital"]
                 enviar(f"{txt} · {'COMPRA' if ab['dir'] > 0 else 'VENTA'} {nombre} ({ab['tf']}) · entrada "
@@ -1613,7 +1646,8 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                                                                      abs(p["entrada"] - p["sl"]) * v),
                                      "tf": bd.NOMBRE_TF.get(p["tf"], p["tf"]),
                                      "fuentes": dec.get("fuentes", {}), "modo": dec.get("modo", "TENDENCIA"),
-                                     "tp1": p.get("tp1"), "expira_min": p.get("expira_min", 24 * 60),
+                                     "tp1": p.get("tp1"), "be": p.get("be", False),
+                                     "expira_min": p.get("expira_min", 24 * 60),
                                      "t": str(df15.index[-1] + pd.Timedelta(minutes=14)),   # desde el cierre de la vela
                                      "t0": str(df15.index[-1] + pd.Timedelta(minutes=14))}
         enviados += 1
@@ -1626,7 +1660,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600:
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "gestion" in x["res"]):
         return x.get("res")
     try:
         res = examen_piezas(bd.historial(clave, "15m"), float(bd.MERCADOS[clave].get("spread", 0.0)))
