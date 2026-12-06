@@ -324,3 +324,15 @@ def test_tp1_y_break_even():
     ab.update(tp1_ok=True, sl=100.0, t=ab.pop("t_evento"))
     assert ba.seguir(ab, v) == "sl"
     assert ba.resultado_usd(ab, "sl", v) == 0.5                      # gano el 50% en 1R; el resto en la entrada
+
+
+def test_eurusd_integrado(monkeypatch):
+    monkeypatch.setattr(ba.bd, "MERCADOS", dict(ba.bd.MERCADOS))
+    monkeypatch.setitem(ba.bd.CONFIG, "valor_001", dict(ba.bd.CONFIG["valor_001"]))
+    assert ba.MERCADOS["EUR/USD"][3] == "forex" and ba.registrar("EUR/USD") == "EUR/USD"
+    assert ba.valor_001("EUR/USD") == 1000.0                         # 20 pips = $2 con 0,01 lotes
+    assert ba.puntuar("Dollar surges after strong payrolls", "forex") == -1
+    assert ba.puntuar("Euro rallies as ECB signals hikes", "forex") == 1
+    assert ba.noticia_cerca("EUR/USD", [{"pais": "EUR", "titulo": "ECB", "hora": pd.Timestamp("2026-12-07 13:10", tz="UTC")}],
+                            pd.Timestamp("2026-12-07 13:00", tz="UTC"))[0]
+    assert {"BONO2", "VIX"} <= {c for c, _, _ in ba.IMPULSORES["forex"]}
