@@ -677,7 +677,8 @@ CLAVES = {"Oro (XAU)": ["gold", "xau", "bullion"], "NASDAQ 100": ["nasdaq", "tec
           "Dow Jones (US30)": ["dow", "us30", "djia", "blue chip"], "S&P 500": ["s&p", "sp500", "spx", "wall street"],
           "DAX (GER40)": ["dax", "german stocks", "ger40", "european stocks"], "Bitcoin": ["bitcoin", "btc", "crypto"],
           "EUR/USD": ["eur/usd", "eurusd", "euro", "ecb", "lagarde"]}
-FEEDS_ALGORITMOS = ["https://quantocracy.com/feed/", "https://quantpedia.com/feed/", "https://blog.quantinsti.com/rss/",
+FEEDS_ALGORITMOS = ["https://export.arxiv.org/rss/q-fin.TR", "https://export.arxiv.org/rss/q-fin.ST",
+                    "https://export.arxiv.org/rss/q-fin.PM", "https://quantocracy.com/feed/", "https://quantpedia.com/feed/", "https://blog.quantinsti.com/rss/",
                     "https://alphaarchitect.com/feed/", "https://robotwealth.com/feed/", "https://hudsonthames.org/feed/"]
 
 
@@ -910,7 +911,9 @@ def texto_aprendizaje(mem):
 
 
 # ----------------------------------------------------------------- 11) CRECER EL CAPITAL
-CAPITAL = {"inicial": float(os.environ.get("CAPITAL_INICIAL", "50")), "riesgo_pct": 2.0, "max_stops_dia": 3}
+CAPITAL = {"inicial": float(os.environ.get("CAPITAL_INICIAL", "50")), "riesgo_pct": 2.0, "max_stops_dia": 3,
+           "riesgo_max_pct": 5.0,          # si 0,01 lotes arriesga mas que esto, la senal es solo para mirar
+           "max_abiertas": 3, "max_por_familia": 2}    # sin amontonar riesgo en mercados que se mueven juntos
 
 
 def lotes_para(capital, riesgo_usd_001):
@@ -1129,7 +1132,8 @@ def examen_piezas(df, coste):
     e50, e200 = s.ewm(span=50).mean().to_numpy(), s.ewm(span=200).mean().to_numpy()
     est = estructura(df)
     neto, alc, baj, m, _ = reversion_votos(df, est)
-    base, parc, con_barrido, con_estr, rev = [], [], [], [], []
+    base, parc, con_barrido, con_estr, rev, contra_ema = [], [], [], [], [], []
+    t_base = []                                                 # vela de cada operacion base (para validar fuera)
     GESTIONES = [(t, b) for t in (1.0, 1.5, 2.0, 3.0) for b in (False, True)]
     gest = {g: [] for g in GESTIONES}
     i, libre = 250, 250
@@ -1139,6 +1143,12 @@ def examen_piezas(df, coste):
             continue
         d = 1 if e50[i] > e200[i] and c[i] > e200[i] else -1 if e50[i] < e200[i] and c[i] < e200[i] else 0
         g = _gatillo_en(o, h, l, c, a[i], i, d) if d else None
+        if d and not g:                                         # la misma entrada CONTRA la tendencia de 15M
+            gc = _gatillo_en(o, h, l, c, a[i], i, -d)
+            if gc:
+                rc, _ = simular(o, h, l, c, i, -d, gc[0], gc[1], gc[0] - d * 1.5 * abs(gc[0] - gc[1]), coste)
+                if rc is not None:
+                    contra_ema.append(rc)
         if g:
             e, sl, k0 = g
             tp = e + d * 1.5 * abs(e - sl)
@@ -1146,15 +1156,16 @@ def examen_piezas(df, coste):
             r2, _ = simular(o, h, l, c, i, d, e, sl, tp, coste, parcial=True)
             if r1 is not None:
                 base.append(r1)
+                t_base.append(i)
                 parc.append(r2)
                 for t_r, b_e in GESTIONES:
                     gest[(t_r, b_e)].append(simular(o, h, l, c, i, d, e, sl, e + d * t_r * abs(e - sl), coste,
                                                     be=b_e)[0])
                 barr = (est["barrido_alc"] if d > 0 else est["barrido_baj"])[k0:i + 1].any()
                 if barr:
-                    con_barrido.append(r1)
+                    con_barrido.append((i, r1))
                 if est["estr"][i] == d:
-                    con_estr.append(r1)
+                    con_estr.append((i, r1))
                 libre = fin + 1
                 i += 1
                 continue
@@ -1169,17 +1180,33 @@ def examen_piezas(df, coste):
     med = lambda x: float(np.mean(x)) if x else 0.0
     b = med(base)
     acierto = lambda x: float(np.mean([v > 0 for v in x])) if x else 0.0
+    # VALIDACION FUERA DE MUESTRA: se elige con el 60 % mas antiguo y solo se usa si tambien gana en el 40 % reciente
+    corte = t_base[int(len(t_base) * 0.6)] if len(t_base) >= 10 else len(c)
+    base_t = list(zip(t_base, base))
+    partes = lambda xs: ([r for t, r in xs if t < corte], [r for t, r in xs if t >= corte])
+    b1, b2 = partes(base_t)
+
+    def mejora(sub):
+        s1, s2 = partes(sub)
+        return len(s1) >= 5 and len(s2) >= 3 and med(s1) > max(med(b1), 0) and med(s2) > max(med(b2), 0)
+    vals = lambda xs: [r for _, r in xs]
     res = {"n": len(base), "base": b, "dias": round((df.index[-1] - df.index[0]).days), "acierto": acierto(base),
-           "acierto_piezas": acierto(con_estr) if len(con_estr) >= 8 else acierto(base),
-           "barrido": {"n": len(con_barrido), "r": med(con_barrido)},
-           "estructura": {"n": len(con_estr), "r": med(con_estr)},
+           "acierto_piezas": acierto(vals(con_estr)) if len(con_estr) >= 8 else acierto(base),
+           "barrido": {"n": len(con_barrido), "r": med(vals(con_barrido))},
+           "estructura": {"n": len(con_estr), "r": med(vals(con_estr))},
+           "contra_ema": {"n": len(contra_ema), "r": med(contra_ema)},
            "parcial": {"n": len(parc), "r": med(parc)},
            "reversion": {"n": len(rev), "r": med(rev), "acierto": float(np.mean([x > 0 for x in rev])) if rev else 0}}
-    mejor = max(GESTIONES, key=lambda g: med(gest[g]))
+    g_t = {g: list(zip(t_base, gest[g])) for g in GESTIONES}
+    mejor = max(GESTIONES, key=lambda g: med(partes(g_t[g])[0]))       # elegida SOLO con el pasado
+    if med(partes(g_t[mejor])[1]) < med(partes(g_t[(1.5, False)])[1]):
+        mejor = (1.5, False)                                     # no se confirmo en lo reciente: la normal
     res["gestion"] = {"tp_r": mejor[0], "be": mejor[1], "r": med(gest[mejor]), "acierto": acierto(gest[mejor]),
+                      "r_reciente": med(partes(g_t[mejor])[1]),
                       "tabla": {f"{t:g}R{' +BE' if b else ''}": round(med(gest[(t, b)]), 3) for t, b in GESTIONES}}
-    res["barrido"]["usa"] = res["barrido"]["n"] >= 8 and res["barrido"]["r"] > max(b, 0)
-    res["estructura"]["usa"] = res["estructura"]["n"] >= 8 and res["estructura"]["r"] > max(b, 0)
+    res["barrido"]["usa"] = res["barrido"]["n"] >= 8 and mejora(con_barrido)
+    res["estructura"]["usa"] = res["estructura"]["n"] >= 8 and mejora(con_estr)
+    res["contra_ema"]["bloquea"] = len(contra_ema) >= 10 and med(contra_ema) < min(b, 0.0)
     res["parcial"]["usa"] = len(parc) >= 8 and res["parcial"]["r"] > b
     res["reversion"]["usa"] = res["reversion"]["n"] >= 10 and res["reversion"]["r"] > 0.05
     return res
@@ -1189,6 +1216,7 @@ def texto_examen(nombre, ex):
     if not ex:
         return f"🧪 {nombre}: sin historial suficiente para el examen"
     marca = lambda x: "✅ la uso" if x["usa"] else "❌ no la uso"
+    # las piezas y la gestion se eligen con el 60 % antiguo y se confirman en el 40 % reciente (fuera de muestra)
     return (f"🧪 EXAMEN EN LÍNEA · {nombre} · {ex['dias']} días de 15M reales, con spread\n"
             f"Base (retroceso + vela que reanuda): {ex['n']} ops · {ex['base']:+.2f} R/op\n"
             f"• Barrido de liquidez: {ex['barrido']['n']} ops · {ex['barrido']['r']:+.2f} R/op → {marca(ex['barrido'])}\n"
@@ -1198,6 +1226,8 @@ def texto_examen(nombre, ex):
             + (f"• Gestión que mejor funciona aquí: TP {ex['gestion']['tp_r']:g}R"
                f"{' + SL a la entrada al llegar a 1R' if ex['gestion']['be'] else ''} → {ex['gestion']['r']:+.2f} R/op · "
                f"acierto {100 * ex['gestion']['acierto']:.0f}%\n" if ex.get("gestion") else "")
+            + (f"• Contra la tendencia de 15M (EMA 50/200): {ex['contra_ema']['n']} ops · {ex['contra_ema']['r']:+.2f} R/op → "
+               f"{'⛔ no opero contra ella' if ex['contra_ema'].get('bloquea') else '✅ permitido'}\n" if ex.get("contra_ema") else "")
             + f"• Modo reversión (Z/RSI(2), rango, barrido, divergencia): {ex['reversion']['n']} ops · "
             f"{ex['reversion']['r']:+.2f} R/op · acierto {100 * ex['reversion']['acierto']:.0f}% → {marca(ex['reversion'])}")
 
@@ -1303,6 +1333,12 @@ def decidir(L, votos, df15, pesos=None, examen=None):
     d = 1 if score > 0 else -1
     if L["tend"]["z4h"] * d >= 2.5:
         return por_reversion("precio muy estirado: espero un retroceso", 1)
+    if ex.get("contra_ema", {}).get("bloquea") and df15 is not None and len(df15) >= 200:
+        cc = df15["close"]
+        e50, e200 = cc.ewm(span=50).mean().iloc[-1], cc.ewm(span=200).mean().iloc[-1]
+        fondo = 1 if e50 > e200 and cc.iloc[-1] > e200 else -1 if e50 < e200 and cc.iloc[-1] < e200 else 0
+        if fondo == -d:
+            return por_reversion("la lectura va contra la tendencia de 15M (EMA 50/200) y aquí eso pierde", 1)
     g = gatillo(df15, d)
     if not g:
         return por_reversion("esperando el momento en 15M (retroceso y vela que reanuda)", 2)
@@ -1548,6 +1584,22 @@ def noticias_importantes(mem, mandar=True):
     mem.d["titulares"] = vistos[-500:]
 
 
+def motivo_sin_capital(mem, nombre, riesgo_001):
+    """Protege el capital: no opera si el lote minimo arriesga demasiado o si ya hay mucho riesgo junto."""
+    cap = mem.d.get("capital", CAPITAL["inicial"])
+    if riesgo_001 > cap * CAPITAL["riesgo_max_pct"] / 100:
+        return (f"Con 0,01 lotes arriesgarías ${riesgo_001:.2f} = {100 * riesgo_001 / cap:.1f}% de tu capital "
+                f"(${cap:.2f}); el máximo seguro es {CAPITAL['riesgo_max_pct']:g}%. Con más capital la tomaría.")
+    abiertas = mem.d.get("abiertas", {})
+    if len(abiertas) >= CAPITAL["max_abiertas"]:
+        return f"Ya hay {len(abiertas)} operaciones abiertas (máximo {CAPITAL['max_abiertas']})."
+    fam = MERCADOS[nombre][3]
+    misma = [m for m in abiertas if m in MERCADOS and MERCADOS[m][3] == fam]
+    if len(misma) >= CAPITAL["max_por_familia"]:
+        return f"Ya hay {len(misma)} abiertas en mercados que se mueven juntos ({', '.join(misma)})."
+    return ""
+
+
 def ronda_jefa(mem, mandar=True, ahora=None):
     """Una pasada: sigue las operaciones abiertas y busca la mejor decision en cada mercado abierto."""
     enviados = 0
@@ -1638,9 +1690,15 @@ def ronda_jefa(mem, mandar=True, ahora=None):
         if not dec or dec["tipo"] != "decision":
             print(f"  {nombre}: sin decisión · {dec['motivo'] if dec else 'sin lectura'}", flush=True)
             continue
-        enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar)
         p = dec["plan"]
         v = valor_001(nombre)
+        bloqueo_capital = motivo_sin_capital(mem, nombre, abs(p["entrada"] - p["sl"]) * v)
+        if bloqueo_capital:
+            enviar("📋 SEÑAL SOLO PARA MIRAR (no la cuento como operación)\n" + texto_decision(nombre, dec, L, mem.d["capital"])
+                   + f"\n⛔ {bloqueo_capital}", mandar)
+            enviados += 1
+            continue
+        enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar)
         mem.d["abiertas"][nombre] = {"dir": dec["dir"], "entrada": p["entrada"], "tp": p["tp"], "sl": p["sl"],
                                      "valor": v, "lotes": lotes_para(mem.d["capital"] * dec.get("riesgo_x", 1.0),
                                                                      abs(p["entrada"] - p["sl"]) * v),
@@ -1660,7 +1718,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "gestion" in x["res"]):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "contra_ema" in x["res"]):
         return x.get("res")
     try:
         res = examen_piezas(bd.historial(clave, "15m"), float(bd.MERCADOS[clave].get("spread", 0.0)))
