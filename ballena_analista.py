@@ -1174,7 +1174,7 @@ def examen_piezas(df, coste):
             d, e, sl, tp = sr
             r, fin = simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=5)
             if r is not None:
-                rev.append(r)
+                rev.append((i, r))
                 libre = fin + 1
         i += 1
     med = lambda x: float(np.mean(x)) if x else 0.0
@@ -1196,7 +1196,7 @@ def examen_piezas(df, coste):
            "estructura": {"n": len(con_estr), "r": med(vals(con_estr))},
            "contra_ema": {"n": len(contra_ema), "r": med(contra_ema)},
            "parcial": {"n": len(parc), "r": med(parc)},
-           "reversion": {"n": len(rev), "r": med(rev), "acierto": float(np.mean([x > 0 for x in rev])) if rev else 0}}
+           "reversion": {"n": len(rev), "r": med(vals(rev)), "acierto": acierto(vals(rev))}}
     g_t = {g: list(zip(t_base, gest[g])) for g in GESTIONES}
     mejor = max(GESTIONES, key=lambda g: med(partes(g_t[g])[0]))       # elegida SOLO con el pasado
     if med(partes(g_t[mejor])[1]) < med(partes(g_t[(1.5, False)])[1]):
@@ -1207,8 +1207,10 @@ def examen_piezas(df, coste):
     res["barrido"]["usa"] = res["barrido"]["n"] >= 8 and mejora(con_barrido)
     res["estructura"]["usa"] = res["estructura"]["n"] >= 8 and mejora(con_estr)
     res["contra_ema"]["bloquea"] = len(contra_ema) >= 10 and med(contra_ema) < min(b, 0.0)
-    res["parcial"]["usa"] = len(parc) >= 8 and res["parcial"]["r"] > b
-    res["reversion"]["usa"] = res["reversion"]["n"] >= 10 and res["reversion"]["r"] > 0.05
+    p1, p2 = partes(list(zip(t_base, parc)))
+    res["parcial"]["usa"] = len(parc) >= 8 and med(p1) > med(b1) + 0.02 and med(p2) > med(b2) + 0.02
+    r1_, r2_ = partes(rev)
+    res["reversion"]["usa"] = len(rev) >= 10 and len(r2_) >= 3 and med(r1_) > 0.05 and med(r2_) > 0.05
     return res
 
 
