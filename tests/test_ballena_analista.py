@@ -180,7 +180,7 @@ def test_lotes_con_interes_compuesto():
 
 def test_ronda_jefa_completa(tmp_path, monkeypatch):
     enviados = []
-    monkeypatch.setattr(ba, "enviar", lambda m, mandar=True: enviados.append(m))
+    monkeypatch.setattr(ba, "enviar", lambda m, mandar=True, encabezado=None: enviados.append((encabezado or "") + m))
     monkeypatch.setattr(ba, "calendario", lambda: [])
     monkeypatch.setattr(ba.bd, "mercado_abierto", lambda tipo, ahora=None: True)
     monkeypatch.setattr(ba, "MERCADOS", {"NASDAQ 100": ba.MERCADOS["NASDAQ 100"]})
@@ -191,6 +191,7 @@ def test_ronda_jefa_completa(tmp_path, monkeypatch):
     monkeypatch.setattr(ba.bd, "obtener", lambda c, tf: v15 if tf == "15m" else v15.iloc[:0])
     mem = ba.Memoria(str(tmp_path / "e.json"))
     assert ba.ronda_jefa(mem) == 1 and "DECISIÓN FUERTE" in enviados[-1] and "Capital $50.00" in enviados[-1]
+    assert enviados[-1].startswith("🟩🟩🟩 ¡OPERA AHORA!")
     assert "Lo que leyó a favor" in enviados[-1] and "solo opinan" in enviados[-1]
     assert ba.ronda_jefa(mem) == 0                  # una operacion a la vez y sin repetir
     idx = pd.date_range(v15.index[-1] + pd.Timedelta(minutes=15), periods=2, freq="5min")
@@ -271,7 +272,7 @@ def test_panel_dice_que_tan_cerca_esta(tmp_path, monkeypatch):
     txt = ba.texto_panel(mem)
     assert "🥇 Bitcoin · COMPRA · 100%" in txt and "🥈 NASDAQ 100" not in txt and "Cerrados:" in txt and "NASDAQ 100" in txt.split("Cerrados:")[1]
     enviados = []
-    monkeypatch.setattr(ba, "enviar", lambda m, mandar=True: enviados.append(m))
+    monkeypatch.setattr(ba, "enviar", lambda m, mandar=True, encabezado=None: enviados.append((encabezado or "") + m))
     ahora = pd.Timestamp("2026-12-06 17:31", tz="UTC")
     ba.panel_periodico(mem, ahora=ahora)
     ba.panel_periodico(mem, ahora=ahora + pd.Timedelta(minutes=2))      # mismo bloque de 5 min: no repite
@@ -430,3 +431,9 @@ def test_noticias_importantes_sin_ruido():
     assert not ba.es_importante("BITO: Spot Bitcoin ETFs Have Made This Futures Fund Hard To Justify (NYSEARCA:BITO)")
     assert ba.es_importante("Fed cuts rates by 50 basis points") and ba.es_importante("Hackers drain exchange, Bitcoin plunges")
     assert ba.es_importante("SEC approves spot Ether ETF")
+
+
+def test_franja_de_color():
+    assert ba.franja(1).startswith("🟩") and "COMPRA" in ba.franja(1)
+    assert ba.franja(-1).startswith("🟥") and "VENTA" in ba.franja(-1)
+    assert ba.franja(1, operar=False).startswith("⬜")

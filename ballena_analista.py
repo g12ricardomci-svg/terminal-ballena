@@ -1620,10 +1620,17 @@ def chats_jefa():
     return list(dict.fromkeys(i for i in ids if i))
 
 
-def enviar(msg, mandar=True):
-    print("\n" + msg, flush=True)
+def franja(d, operar=True):
+    """La franja de color de la primera linea: se ve en la notificacion antes de abrir el mensaje."""
+    if not operar:
+        return "⬜⬜⬜ SOLO PARA MIRAR ⬜⬜⬜"
+    return "🟩🟩🟩 ¡OPERA AHORA! · COMPRA 🟩🟩🟩" if d > 0 else "🟥🟥🟥 ¡OPERA AHORA! · VENTA 🟥🟥🟥"
+
+
+def enviar(msg, mandar=True, encabezado=None):
+    print("\n" + (encabezado + "\n" if encabezado else "") + msg, flush=True)
     if mandar:
-        bd.ENCABEZADO = ENCABEZADO
+        bd.ENCABEZADO = f"{encabezado}\n{ENCABEZADO}" if encabezado else ENCABEZADO
         ok, r = bd.enviar_telegram(msg, chats=chats_jefa())
         print(f"  -> Telegram: {'OK' if ok else r}", flush=True)
 
@@ -1838,10 +1845,10 @@ def ronda_jefa(mem, mandar=True, ahora=None):
         bloqueo_capital = motivo_sin_capital(mem, nombre, abs(p["entrada"] - p["sl"]) * v)
         if bloqueo_capital:
             enviar("📋 SEÑAL SOLO PARA MIRAR (no la cuento como operación)\n" + texto_decision(nombre, dec, L, mem.d["capital"])
-                   + f"\n⛔ {bloqueo_capital}", mandar)
+                   + f"\n⛔ {bloqueo_capital}", mandar, encabezado=franja(dec["dir"], operar=False))
             enviados += 1
             continue
-        enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar)
+        enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar, encabezado=franja(dec["dir"]))
         mem.d["abiertas"][nombre] = {"dir": dec["dir"], "entrada": p["entrada"], "tp": p["tp"], "sl": p["sl"],
                                      "valor": v, "lotes": lotes_para(mem.d["capital"] * dec.get("riesgo_x", 1.0),
                                                                      abs(p["entrada"] - p["sl"]) * v),
