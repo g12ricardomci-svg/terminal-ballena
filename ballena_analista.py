@@ -1217,6 +1217,58 @@ def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False, be=
     return banco + resto * (c[k] - e) * d / r - coste / r, k
 
 
+# ----------------------------------------------------------------- 16) FISICA DEL PRECIO (econofisica)
+# Tres medidas fisicas de "cuanto orden hay en el ruido", cada una solo se usa si el examen demuestra que mejora:
+#  - eficiencia fractal de Kaufman: camino neto / camino recorrido (1 = linea recta, 0 = puro ruido)
+#  - entropia de permutacion (Bandt y Pompe 2002): desorden de los patrones de 3 velas (baja = mercado ordenado)
+#  - persistencia (razon de varianzas de Lo y MacKinlay, pariente del exponente de Hurst): >1 los movimientos
+#    se continuan, <1 se devuelven
+FISICA = {"eficiencia": "eficiencia fractal", "orden": "orden (entropía baja)", "persistencia": "persistencia (Hurst)"}
+
+
+def fisica(df, n_er=20, n_pe=30, n_vr=64, q=4):
+    """Arrays (uno por vela) de eficiencia, orden (= 1 - entropia normalizada) y persistencia (razon de varianzas)."""
+    c = df["close"].to_numpy(float)
+    s = pd.Series(c)
+    mov = s.diff().abs()
+    er = ((s - s.shift(n_er)).abs() / mov.rolling(n_er).sum().replace(0, np.nan)).to_numpy()
+    # patrones ordinales de 3 cierres (6 posibles); los empates (precio parado) no cuentan
+    a, b, d = c[:-2], c[1:-1], c[2:]
+    cod = np.full(len(c), -1)
+    pat = np.select([(a < b) & (b < d), (a < d) & (d < b), (d < a) & (a < b), (b < a) & (a < d), (b < d) & (d < a),
+                     (d < b) & (b < a)], [0, 1, 2, 3, 4, 5], -1)
+    cod[2:] = pat
+    cuentas = np.stack([pd.Series((cod == k).astype(float)).rolling(n_pe).sum().to_numpy() for k in range(6)], 1)
+    tot = cuentas.sum(1, keepdims=True)
+    pr = np.divide(cuentas, tot, out=np.zeros_like(cuentas), where=tot > 0)
+    ent = -np.nansum(np.where(pr > 0, pr * np.log(np.where(pr > 0, pr, 1)), 0), 1) / np.log(6)
+    orden = np.where(tot[:, 0] >= n_pe * 0.5, 1 - ent, np.nan)
+    r = np.log(s).diff()
+    v1 = r.rolling(n_vr).var()
+    vq = r.rolling(q).sum().rolling(n_vr).var()
+    vr = (vq / (q * v1.replace(0, np.nan))).to_numpy()
+    return {"eficiencia": er, "orden": orden, "persistencia": vr}
+
+
+def examen_fisica(fis, t_base, base, corte, b1, b2):
+    """Para cada medida: umbral = mediana en el PASADO (60 % antiguo). Se usa como filtro solo si las entradas con la
+    medida por encima del umbral ganan mas que todas, en el pasado Y en lo reciente."""
+    med = lambda x: float(np.mean(x)) if x else 0.0
+    out = {}
+    for k, arr in fis.items():
+        vals = [(t, r, arr[t]) for t, r in zip(t_base, base) if np.isfinite(arr[t])]
+        pasado = [v for t, _, v in vals if t < corte]
+        if len(pasado) < 10:
+            out[k] = {"n": 0, "r": 0.0, "umbral": None, "usa": False}
+            continue
+        u = float(np.median(pasado))
+        sub = [(t, r) for t, r, v in vals if v >= u]
+        s1, s2 = [r for t, r in sub if t < corte], [r for t, r in sub if t >= corte]
+        out[k] = {"n": len(sub), "r": med([r for _, r in sub]), "umbral": u,
+                  "usa": len(s1) >= 5 and len(s2) >= 3 and med(s1) > max(med(b1), 0) and med(s2) > max(med(b2), 0)}
+    return out
+
+
 def examen_piezas(df, coste):
     """EXAMEN EN LINEA con el historial real de 15M: ¿cada pieza nueva mejora a la jefa en este mercado?
     La direccion de fondo se aproxima con la EMA 50/200 de 15M (la lectura completa no existe hacia atras)."""
@@ -1307,6 +1359,7 @@ def examen_piezas(df, coste):
     res["parcial"]["usa"] = len(parc) >= 8 and med(p1) > med(b1) + 0.02 and med(p2) > med(b2) + 0.02
     r1_, r2_ = partes(rev)
     res["reversion"]["usa"] = len(rev) >= 10 and len(r2_) >= 3 and med(r1_) > 0.05 and med(r2_) > 0.05
+    res["fisica"] = examen_fisica(fisica(df), t_base, base, corte, b1, b2)
     return res
 
 
@@ -1359,6 +1412,15 @@ def senal_intradia(df15, horario, a=None):
     return d, e, e - d * a, e + d * 3 * a
 
 
+def examen_5m(clave, coste):
+    """El mismo gatillo probado en velas de 5M (para quien entra en 5M): n, R medio y acierto. Solo informa."""
+    try:
+        r = examen_piezas(bd.historial(clave, "5m"), coste)
+    except Exception:
+        r = None
+    return {"n": r["n"], "base": r["base"], "acierto": r["acierto"]} if r else None
+
+
 def examen_intradia(df, coste, horario):
     """Prueba el momentum intradia con las sesiones reales del historial (con spread), validado fuera de muestra."""
     if not horario or df is None or len(df) < 400:
@@ -1391,6 +1453,10 @@ def texto_examen(nombre, ex):
             f"Usa: TP {g.get('tp_r', 1.5):g}R{' + SL a la entrada en 1R' if g.get('be') else ''}"
             + (f", {', '.join(usa)}" if usa else "")
             + (" · no opera contra la tendencia de 15M" if ex.get("contra_ema", {}).get("bloquea") else "")
+            + ("\n🔬 Física: " + ", ".join(FISICA[k] for k, v in ex["fisica"].items() if v["usa"])
+               if any(v["usa"] for v in (ex.get("fisica") or {}).values()) else "")
+            + (f"\n⏱ En 5M: {ex['en_5m']['n']} entradas · {ex['en_5m']['base']:+.2f}R · acierto "
+               f"{100 * ex['en_5m']['acierto']:.0f}%" if ex.get("en_5m") and ex["en_5m"]["n"] else "")
             + (f"\n⏰ Momentum intradía: {ex['intradia']['n']} sesiones · {ex['intradia']['r']:+.2f}R · acierto "
                f"{100 * ex['intradia']['acierto']:.0f}% → {'✅ lo uso' if ex['intradia']['usa'] else '❌ no'}"
                if ex.get("intradia") and ex["intradia"]["n"] else ""))
@@ -1521,6 +1587,15 @@ def decidir(L, votos, df15, pesos=None, examen=None):
     if not g:
         return por_reversion("esperando el momento en 15M (retroceso y vela que reanuda)", 2)
     e, sl = g
+    fx = {k: v for k, v in (ex.get("fisica") or {}).items() if v.get("usa") and v.get("umbral") is not None}
+    if fx:
+        ahora = fisica(df15.iloc[-300:])
+        for k, v in fx.items():
+            x = ahora[k][-1]
+            if np.isfinite(x) and x < v["umbral"]:
+                return por_reversion(f"física: {FISICA[k]} {x:.2f} bajo su umbral {v['umbral']:.2f} "
+                                     f"(mercado con ruido, el examen dice que ahí pierde)", 2)
+            pro_extra.append(f"física: {FISICA[k]} {x:.2f} ✓")
     if pz and pz["barrido"]:
         if usa("barrido"):
             score = float(np.clip(score + 10 * d * pesos.get("barrido 15M", 1.0), -100, 100))
@@ -1919,7 +1994,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "intradia" in x["res"]):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "en_5m" in x["res"]):
         return x.get("res")
     try:
         hist = bd.historial(clave, "15m")
@@ -1927,6 +2002,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
         res = examen_piezas(hist, coste)
         if res is not None:
             res["intradia"] = examen_intradia(hist, coste, horario_intradia(nombre))
+            res["en_5m"] = examen_5m(clave, coste)
     except Exception as e:
         print(f"  ! examen {nombre}: {e}", flush=True)
         res = None
