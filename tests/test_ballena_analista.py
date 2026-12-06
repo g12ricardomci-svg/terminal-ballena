@@ -104,15 +104,41 @@ def test_normalizar_entiende_todas_las_ballenas():
     assert r["tp"] == 13.0 and r["sl"] == 9.5 and r["peso"] == 0.6
 
 
-def test_decidir():
-    fuerte = ba.decidir([voto(), voto("Riki CRT", k=1)], {"dir": 1})
-    assert fuerte["tipo"] == "decision" and fuerte["estrellas"] == 3 and fuerte["plan"]["ballena"] == "Dorada"
-    assert ba.decidir([voto()], {"dir": 1})["estrellas"] == 2
-    assert ba.decidir([voto()], {"dir": 0})["tipo"] == "descartada"                 # sola y sin contexto
-    assert ba.decidir([voto(), voto("EMAs", k=1)], {"dir": -1})["tipo"] == "descartada"   # contra la lectura
-    assert ba.decidir([voto(), voto("EMAs", d=-1, e=100, tp=90, sl=105, k=1)], {"dir": 1})["tipo"] == "descartada"
-    assert ba.decidir([voto(tp=90.0)], {"dir": 1})["tipo"] == "descartada"         # TP del lado equivocado
-    assert ba.decidir([], {"dir": 1}) is None
+def lectura_falsa(score=40, z4h=0.5):
+    d = 1 if score > 0 else -1
+    return {"sesgo": {"dir": d, "etiqueta": "ALCISTA", "score": score},
+            "tend": {"tf": {"1D": d, "4H": d, "1H": 0}, "mom20": 1.0 * d, "mom60": 0.0, "z4h": z4h},
+            "reg": {"tipo": "TENDENCIA", "adx": 30}, "vol": {"nivel": "normal", "compresion": False},
+            "inter": [{"nombre": "VIX", "favorece": d}], "mod": {"ventaja": False, "prob": 0.5},
+            "niv": {"precio": 100.0, "resistencias": [("R1", 100.5), ("R2", 104.0)], "soportes": [("S1", 96.0)]},
+            "estrategia": "giros", "noticias": None, "analistas": None, "proxima": None}
+
+
+def velas15(resume=True):
+    """30 velas de 15M que suben, retroceden 3 velas y (si resume) una vela verde rompe el maximo anterior."""
+    idx = pd.date_range("2026-12-07 10:00", periods=30, freq="15min", tz="UTC")
+    o = np.linspace(90, 100, 30)
+    c = o + 0.6
+    o[-4:-1], c[-4:-1] = [100.6, 100.2, 99.8], [100.2, 99.8, 99.5]
+    o[-1], c[-1] = (99.5, 101.0) if resume else (99.5, 99.2)
+    h, l = np.maximum(o, c) + 0.1, np.minimum(o, c) - 0.1
+    return pd.DataFrame({"open": o, "high": h, "low": l, "close": c, "volume": 1.0}, index=idx)
+
+
+def test_la_jefa_decide_con_lo_que_lee():
+    dec = ba.decidir(lectura_falsa(40), [], velas15())
+    assert dec["tipo"] == "decision" and dec["dir"] == 1 and dec["estrellas"] == 1 and dec["riesgo_x"] == 0.5
+    p = dec["plan"]
+    assert p["sl"] < p["entrada"] < p["tp"] and p["donde"] == "R2"            # R1 da poco R:R, salta a R2
+    assert ba.decidir(lectura_falsa(65), [], velas15())["estrellas"] == 3
+    assert ba.decidir(lectura_falsa(40), [], velas15(resume=False))["tipo"] == "descartada"   # sin momento
+    assert ba.decidir(lectura_falsa(15), [], velas15())["tipo"] == "descartada"              # lectura floja
+    assert ba.decidir(lectura_falsa(40, z4h=3), [], velas15())["tipo"] == "descartada"       # muy estirado
+    # las ballenas solo suman o restan: dos en contra bajan el score pero no mandan
+    dos_contra = [voto("EMAs", d=-1, k=1), voto("Pips CRT", d=-1, k=2)]
+    assert ba.decidir(lectura_falsa(60), dos_contra, velas15())["score"] == 44
+    assert ba.decidir(lectura_falsa(30), [voto(), voto("Riki CRT", k=1)], velas15())["estrellas"] == 2
+    assert ba.decidir(None, [], velas15()) is None
 
 
 def test_seguir_operacion():
@@ -158,17 +184,19 @@ def test_ronda_jefa_completa(tmp_path, monkeypatch):
     monkeypatch.setattr(ba, "calendario", lambda: [])
     monkeypatch.setattr(ba.bd, "mercado_abierto", lambda tipo, ahora=None: True)
     monkeypatch.setattr(ba, "MERCADOS", {"NASDAQ 100": ba.MERCADOS["NASDAQ 100"]})
-    monkeypatch.setattr(ba, "recolectar", lambda n, ahora=None: ([voto(), voto("Riki CRT", k=1)], {}))
-    L = {"sesgo": {"dir": 1, "etiqueta": "ALCISTA", "score": 40}, "reg": {"tipo": "TENDENCIA"},
-         "vol": {"nivel": "normal"}, "estrategia": "giros", "noticias": None, "proxima": None}
-    monkeypatch.setattr(ba, "lectura_cacheada", lambda n, max_min=60: L)
+    monkeypatch.setattr(ba, "recolectar", lambda n, ahora=None: ([voto()], {}))
+    monkeypatch.setattr(ba, "lectura_cacheada", lambda n, max_min=60: lectura_falsa(55))
+    v15 = velas15()
+    monkeypatch.setattr(ba.bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    monkeypatch.setattr(ba.bd, "obtener", lambda c, tf: v15 if tf == "15m" else v15.iloc[:0])
     mem = ba.Memoria(str(tmp_path / "e.json"))
     assert ba.ronda_jefa(mem) == 1 and "DECISIÓN FUERTE" in enviados[-1] and "Capital $50.00" in enviados[-1]
+    assert "Lo que leyó a favor" in enviados[-1] and "solo opinan" in enviados[-1]
     assert ba.ronda_jefa(mem) == 0                  # una operacion a la vez y sin repetir
-    idx = pd.date_range(pd.Timestamp.now("UTC").floor("5min") + pd.Timedelta(minutes=5), periods=2, freq="5min")
-    monkeypatch.setattr(ba.bd, "obtener", lambda c, tf: pd.DataFrame(
-        {"open": [100, 100], "high": [101, 111], "low": [99, 99], "close": [100, 110], "volume": [1, 1]}, index=idx))
-    monkeypatch.setattr(ba.bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    idx = pd.date_range(v15.index[-1] + pd.Timedelta(minutes=15), periods=2, freq="5min")
+    v5 = pd.DataFrame({"open": [101, 101], "high": [101.5, 105], "low": [100.5, 100.5], "close": [101, 104.5],
+                       "volume": [1, 1]}, index=idx)
+    monkeypatch.setattr(ba.bd, "obtener", lambda c, tf: v5 if tf == "5m" else v15)
     ba.ronda_jefa(mem)
     assert "LLEGÓ AL TP" in enviados[-1] and mem.d["capital"] > 50
 

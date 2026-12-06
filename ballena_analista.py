@@ -20,8 +20,8 @@ No busca una sola senal: LEE el mercado como un analista de un fondo y lo resume
 
   9) LA JEFA (24/7 segun el mercado abierto): cada 5 minutos pregunta a TODAS las ballenas (Dorada, Riki CRT,
      EMAs, Pips CRT, Rango CRT y Liquidez), cruza sus senales con la lectura del mercado y manda SOLO la mejor
-     decision: ⭐⭐⭐ fuerte (2 o mas ballenas + contexto a favor) o ⭐⭐ (1 ballena + contexto a favor, o 2 ballenas
-     con contexto neutral). Una operacion a la vez por mercado y aviso cuando llega al TP o al SL.
+     decision. DECIDE ELLA con todo lo que lee (las ballenas solo suman o restan 8 puntos cada una): opera cuando
+     su score llega a +-25 y el grafico de 15M da el momento. Una operacion a la vez y aviso de TP o SL.
  10) NOTICIAS EN TIEMPO REAL: calendario economico (noticias de alto impacto: no opera 15 min antes y despues),
      titulares del mundo (Google News y Yahoo Finance) con su sentimiento por mercado como un voto mas, y aviso
      de NOTICIA IMPORTANTE (Fed, guerra, aranceles, ETF, hackeos...).
@@ -321,10 +321,12 @@ def niveles(h1):
 
 
 # ----------------------------------------------------------------- SINTESIS
-def sesgo(tend, inter, mod, reg, noticias=None):
+def sesgo(tend, inter, mod, reg, noticias=None, analistas=None):
     votos = []                                          # (direccion, peso)
     if noticias and noticias.get("dir"):
         votos.append((noticias["dir"], 1.0))
+    if analistas and analistas.get("dir"):
+        votos.append((analistas["dir"], 1.0))
     for tf, peso in (("1D", 2.0), ("4H", 1.5), ("1H", 1.0)):
         votos.append((tend["tf"].get(tf, 0), peso))
     for m in (tend["mom20"], tend["mom60"]):
@@ -378,17 +380,17 @@ def escenarios(niv, s):
     return principal, alterno
 
 
-def leer(nombre, h1, diario, ext, familia, noticias=None, eventos=None):
+def leer(nombre, h1, diario, ext, familia, noticias=None, eventos=None, analistas=None):
     reg, vol = regimen(h1), volatilidad(h1)
     tend = tendencias(h1, diario)
     inter = intermercado(familia, diario, ext)
     mod = modelo(h1)
-    s = sesgo(tend, inter, mod, reg, noticias)
+    s = sesgo(tend, inter, mod, reg, noticias, analistas)
     niv = niveles(h1)
     return {"nombre": nombre, "familia": familia, "vela": h1.index[-1], "reg": reg, "vol": vol, "tend": tend,
             "inter": inter, "hora": estacionalidad(h1), "mod": mod, "sesgo": s, "niv": niv,
             "escenarios": escenarios(niv, s), "estrategia": estrategia_que_encaja(reg, vol, s),
-            "noticias": noticias, "proxima": noticia_cerca(nombre, eventos or [], h1.index[-1] + pd.Timedelta(hours=1))[1]}
+            "noticias": noticias, "analistas": analistas, "proxima": noticia_cerca(nombre, eventos or [], h1.index[-1] + pd.Timedelta(hours=1))[1]}
 
 
 # ----------------------------------------------------------------- MENSAJE
@@ -448,6 +450,12 @@ def texto(L):
         li.append(f"8) Noticias (últimas 12 h, {nt['n']} titulares): {nt['alcistas']} alcistas · {nt['bajistas']} bajistas → "
                   + (f"favorecen {_fl(nt['dir'])}" if nt["dir"] else "sin dirección clara"))
         for p, tit in nt["destacados"]:
+            li.append(f"   {'🟢' if p > 0 else '🔴'} {tit[:110]}")
+    an = L.get("analistas")
+    if an and an["n"]:
+        li.append(f"9) Páginas de trading y analistas (24 h, {an['n']} artículos): {an['alcistas']} alcistas · "
+                  f"{an['bajistas']} bajistas → " + (f"favorecen {_fl(an['dir'])}" if an["dir"] else "sin dirección clara"))
+        for p, tit in an["destacados"][:2]:
             li.append(f"   {'🟢' if p > 0 else '🔴'} {tit[:110]}")
     if L.get("proxima"):
         e = L["proxima"]
@@ -593,6 +601,27 @@ def titulares(nombre, horas=12, _c={}):
     lista = _rss(f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en")
     lista += _rss(f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={bd.requests.utils.quote(YAHOO[nombre])}"
                   "&region=US&lang=en-US")
+    out = _filtrar(lista, horas, 80)
+    _c[nombre] = (time.time(), out)
+    return out
+
+
+PAGINAS_TRADING = ["fxstreet.com", "investing.com", "forexlive.com", "kitco.com", "tradingview.com", "dailyfx.com",
+                   "marketwatch.com", "cnbc.com", "bloomberg.com", "reuters.com", "barrons.com", "seekingalpha.com",
+                   "benzinga.com", "coindesk.com", "cointelegraph.com", "theblock.co", "fxempire.com", "babypips.com"]
+FEEDS_TRADING = ["https://www.fxstreet.com/rss/news", "https://www.investing.com/rss/news_25.rss",
+                 "https://www.investing.com/rss/news_1.rss", "https://www.forexlive.com/feed/news",
+                 "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+                 "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664",
+                 "https://www.coindesk.com/arc/outboundfeeds/rss/", "https://cointelegraph.com/rss"]
+CLAVES = {"Oro (XAU)": ["gold", "xau", "bullion"], "NASDAQ 100": ["nasdaq", "tech stocks", "ndx", "us100"],
+          "Dow Jones (US30)": ["dow", "us30", "djia", "blue chip"], "S&P 500": ["s&p", "sp500", "spx", "wall street"],
+          "DAX (GER40)": ["dax", "german stocks", "ger40", "european stocks"], "Bitcoin": ["bitcoin", "btc", "crypto"]}
+FEEDS_ALGORITMOS = ["https://quantocracy.com/feed/", "https://quantpedia.com/feed/", "https://blog.quantinsti.com/rss/",
+                    "https://alphaarchitect.com/feed/", "https://robotwealth.com/feed/", "https://hudsonthames.org/feed/"]
+
+
+def _filtrar(lista, horas, maximo):
     corte = pd.Timestamp.now("UTC") - pd.Timedelta(hours=horas)
     vistos, out = set(), []
     for n in sorted(lista, key=lambda n: n["hora"], reverse=True):
@@ -600,8 +629,35 @@ def titulares(nombre, horas=12, _c={}):
         if n["hora"] >= corte and clave not in vistos:
             vistos.add(clave)
             out.append(n)
-    _c[nombre] = (time.time(), out[:40])
-    return out[:40]
+    return out[:maximo]
+
+
+def _feeds_trading(_c={"t": 0.0, "d": []}):
+    if time.time() - _c["t"] > 900:
+        _c["d"] = [n for url in FEEDS_TRADING for n in _rss(url)]
+        _c["t"] = time.time()
+    return _c["d"]
+
+
+def paginas_trading(nombre, horas=24, _c={}):
+    """Lo que publican las paginas de trading y sus analistas (pronosticos, analisis tecnico, ideas de TradingView):
+    Google News filtrado a esas paginas + sus propios RSS filtrados por el mercado (cache 15 min)."""
+    x = _c.get(nombre)
+    if x and time.time() - x[0] < 900:
+        return x[1]
+    sitios = " OR ".join(f"site:{s}" for s in PAGINAS_TRADING)
+    q = bd.requests.utils.quote(f"{BUSQUEDAS[nombre]} (forecast OR analysis OR outlook OR technical) ({sitios}) when:1d")
+    lista = _rss(f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en")
+    claves = CLAVES[nombre]
+    lista += [n for n in _feeds_trading() if any(k in n["titulo"].lower() for k in claves)]
+    out = _filtrar(lista, horas, 80)
+    _c[nombre] = (time.time(), out)
+    return out
+
+
+def investigacion_algoritmos(horas=24 * 7):
+    """Lo nuevo de la semana en las paginas de algoritmos y trading cuantitativo (Quantocracy, Quantpedia...)."""
+    return _filtrar([n for url in FEEDS_ALGORITMOS for n in _rss(url)], horas, 8)
 
 
 def sentimiento(nombre, familia, lista=None):
@@ -629,7 +685,7 @@ def lotes_para(capital, riesgo_usd_001):
     return max(0.01, round(float(np.floor(capital * CAPITAL["riesgo_pct"] / 100 / riesgo_usd_001 + 1e-9)) * 0.01, 2))
 
 
-# ----------------------------------------------------------------- 9) LA JEFA: todas las ballenas -> una decision
+# ----------------------------------------------------------------- 9) LA JEFA: lee todo y decide ella
 BALLENAS = {   # nombre: (modulo, peso del voto)
     "Dorada": ("ballena_dorada", 1.5), "Riki CRT": ("ballena_riki", 1.2), "EMAs": ("ballena_emas", 1.0),
     "Pips CRT": ("ballena_pips", 1.0), "Rango CRT": ("ballena_rango", 1.0), "Liquidez": ("ballena_liquidez", 1.0),
@@ -690,36 +746,97 @@ def _plan_valido(v):
     return None not in (e, tp, sl) and (tp - e) * d > 0 and (e - sl) * d > 0
 
 
-def decidir(votos, contexto):
-    """La mejor decision con los votos de esta vela y el sesgo de la lectura (None si no hay nada bueno)."""
-    if not votos:
+UMBRAL_SCORE = 25          # la jefa opera cuando su lectura tiene al menos este score (de -100 a +100)
+
+
+def gatillo(df, d):
+    """El momento de entrar en 15M a favor de la lectura: retroceso (2 de las 4 velas anteriores en contra) y una
+    vela con cuerpo que cierra mas alla de la anterior en la direccion de la lectura. Devuelve (entrada, sl) o None."""
+    if df is None or len(df) < 30:
         return None
-    peso = {d: sum(v["peso"] for v in votos if v["dir"] == d) for d in (1, -1)}
-    if peso[1] == peso[-1]:
-        return {"tipo": "descartada", "motivo": "las ballenas se contradicen"}
-    d = 1 if peso[1] > peso[-1] else -1
-    a_favor, en_contra = peso[d], peso[-d]
-    if en_contra >= 0.5 * a_favor:
-        return {"tipo": "descartada", "motivo": "hay ballenas en contra", "dir": d}
-    ctx = contexto.get("dir", 0)
-    if ctx == -d:
-        return {"tipo": "descartada", "motivo": "va contra la lectura del mercado", "dir": d}
-    favor = [v for v in votos if v["dir"] == d]
-    ballenas = sorted({v["ballena"] for v in favor})
-    if len(ballenas) >= 2 and ctx == d:
-        estrellas, titulo = 3, "DECISIÓN FUERTE"
-    elif ctx == d or len(ballenas) >= 2:
-        estrellas, titulo = 2, "DECISIÓN"
-    else:
-        return {"tipo": "descartada", "motivo": "una sola ballena y el contexto no la apoya", "dir": d}
-    planes = [v for v in favor if _plan_valido(v)]
-    if not planes:
-        return {"tipo": "descartada", "motivo": "ninguna trae entrada, TP y SL válidos", "dir": d}
-    mejor = max(planes, key=lambda v: (not v["practica"], v["ev"] if v["ev"] is not None else 0.0,
-                                       TF_ORDEN.get(v["tf"], 0)))
-    return {"tipo": "decision", "dir": d, "estrellas": estrellas, "titulo": titulo, "plan": mejor,
-            "a_favor": favor, "en_contra": [v for v in votos if v["dir"] == -d], "ballenas": ballenas,
-            "fuerza": a_favor - en_contra + (1.5 if ctx == d else 0.0)}
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    a = float(bd.atr(df).iloc[-1])
+    i = len(c) - 1
+    rango = h[i] - l[i]
+    if a <= 0 or rango <= 0 or abs(c[i] - o[i]) < 0.4 * rango:
+        return None
+    contra = sum(1 for k in range(i - 4, i) if (c[k] - o[k]) * d < 0)
+    rompe = c[i] > h[i - 1] if d > 0 else c[i] < l[i - 1]
+    if contra < 2 or not rompe or (c[i] - o[i]) * d <= 0:
+        return None
+    k0 = next(k for k in range(i - 4, i) if (c[k] - o[k]) * d < 0)    # el SL va detras del retroceso
+    extremo = l[k0:i + 1].min() if d > 0 else h[k0:i + 1].max()
+    sl = extremo - d * 0.2 * a
+    if abs(c[i] - sl) < 0.5 * a:
+        sl = c[i] - d * 0.5 * a
+    if abs(c[i] - sl) > 3 * a:
+        return None                                             # stop demasiado lejos
+    return float(c[i]), float(sl)
+
+
+def objetivo_tp(e, sl, d, niv, rr_min=1.2):
+    """TP en el primer nivel de la lectura con R:R >= 1,2; si no hay, 1,5 R."""
+    riesgo = abs(e - sl)
+    lista = niv["resistencias"] if d > 0 else niv["soportes"]
+    for nombre, x in lista:
+        if (x - e) * d > 0 and abs(x - e) / riesgo >= rr_min:
+            return float(x), nombre
+    return float(e + d * 1.5 * riesgo), "1,5 R"
+
+
+def razones(L, d):
+    """Por que la jefa decide eso: lo que leyo a favor y en contra."""
+    pro, contra = [], []
+    tend, reg = L["tend"], L["reg"]
+    tfs = [tf for tf in ("1D", "4H", "1H") if tend["tf"].get(tf) == d]
+    (pro if len(tfs) >= 2 else contra).append(f"tendencia {'/'.join(tfs) or 'ninguna'} a favor")
+    m = tend["mom20"] * d
+    if abs(m) >= 0.5:
+        (pro if m > 0 else contra).append(f"momentum 20d {tend['mom20']:+.1f}σ")
+    for x in L["inter"]:
+        if x["favorece"]:
+            (pro if x["favorece"] == d else contra).append(f"{x['nombre']} {'a favor' if x['favorece'] == d else 'en contra'}")
+    for clave, nombre in (("noticias", "noticias"), ("analistas", "páginas de trading")):
+        n = L.get(clave)
+        if n and n.get("dir"):
+            (pro if n["dir"] == d else contra).append(f"{nombre} {n['alcistas']}▲/{n['bajistas']}▼")
+    if L["mod"]["ventaja"]:
+        (pro if (L["mod"]["prob"] - 0.5) * d > 0 else contra).append(f"modelo {100 * L['mod']['prob']:.0f}% sube")
+    if reg["tipo"] == "TENDENCIA":
+        pro.append(f"régimen de tendencia (ADX {reg['adx']:.0f})")
+    if L["vol"]["compresion"]:
+        pro.append("compresión: se viene movimiento")
+    return pro, contra
+
+
+def decidir(L, votos, df15):
+    """LA JEFA DECIDE CON TODO LO QUE LEE: grafico, intermercado, modelo, noticias y paginas de trading.
+    Las ballenas son una opinion mas (cada una suma o resta 8 puntos), no mandan. Opera cuando su score llega a
+    +-25 y el grafico de 15M da el momento (retroceso y vela que reanuda). ⭐ 25-44 (riesgo a la mitad),
+    ⭐⭐ 45-59, ⭐⭐⭐ 60 o mas."""
+    if not L:
+        return None
+    base = L["sesgo"]["score"]
+    neto = sum(v["dir"] * v["peso"] for v in votos)
+    score = float(np.clip(base + 8 * neto, -100, 100))
+    if abs(score) < UMBRAL_SCORE:
+        return {"tipo": "descartada", "motivo": f"lectura sin fuerza (score {score:+.0f})"}
+    d = 1 if score > 0 else -1
+    if L["tend"]["z4h"] * d >= 2.5:
+        return {"tipo": "descartada", "motivo": "precio muy estirado: espero un retroceso", "dir": d}
+    g = gatillo(df15, d)
+    if not g:
+        return {"tipo": "descartada", "motivo": "esperando el momento en 15M (retroceso y vela que reanuda)", "dir": d}
+    e, sl = g
+    tp, donde = objetivo_tp(e, sl, d, L["niv"])
+    a = abs(score)
+    estrellas = 3 if a >= 60 else 2 if a >= 45 else 1
+    pro, contra = razones(L, d)
+    return {"tipo": "decision", "dir": d, "estrellas": estrellas, "score": score, "base": base,
+            "titulo": {3: "DECISIÓN FUERTE", 2: "DECISIÓN", 1: "OPORTUNIDAD (riesgo a la mitad)"}[estrellas],
+            "plan": {"entrada": e, "tp": tp, "sl": sl, "tf": "15m", "donde": donde},
+            "a_favor": [v for v in votos if v["dir"] == d], "en_contra": [v for v in votos if v["dir"] == -d],
+            "pro": pro, "contra": contra, "riesgo_x": 0.5 if estrellas == 1 else 1.0}
 
 
 def valor_001(nombre):
@@ -734,23 +851,29 @@ def texto_decision(nombre, dec, L, capital=None):
     r_usd, g_usd = riesgo * v, premio * v
     tf = bd.NOMBRE_TF.get(p["tf"], p["tf"])
     s = L["sesgo"] if L else {"etiqueta": "sin lectura", "score": 0}
-    quien = []
-    for x in dec["a_favor"]:
-        t = f"{x['ballena']} ({x['estrategia'].replace('_', ' ')}"
-        t += f", historial {x['ev']:+.2f}R" if x["ev"] is not None else ""
-        quien.append(t + (", práctica" if x["practica"] else "") + ")")
     li = [f"{'⭐' * dec['estrellas']} {dec['titulo']} · {'🟢 COMPRA' if d > 0 else '🔴 VENTA'} {nombre} ({tf})",
-          f"🎯 Entrada {f(p['entrada'])} · ✅ TP {f(p['tp'])} · 🛑 SL {f(p['sl'])} · R:R 1:{premio / riesgo:.1f}",
+          f"🧠 Score de la jefa {dec['score']:+.0f} (su lectura {dec['base']:+.0f}"
+          + (f", ballenas {dec['score'] - dec['base']:+.0f})" if round(dec['score'] - dec['base']) else ")"),
+          f"🎯 Entrada {f(p['entrada'])} · ✅ TP {f(p['tp'])} ({p.get('donde', '')}) · 🛑 SL {f(p['sl'])} · "
+          f"R:R 1:{premio / riesgo:.1f}",
           f"💵 Con 0,01 lotes: arriesgas ${r_usd:.2f} para ganar ${g_usd:.2f}"]
     if capital:
         tope = capital * CAPITAL["riesgo_pct"] / 100
-        lot = lotes_para(capital, r_usd)
+        tope *= dec.get("riesgo_x", 1.0)
+        lot = lotes_para(capital * dec.get("riesgo_x", 1.0), r_usd)
         li.append(f"📈 Capital ${capital:.2f} · riesgo {CAPITAL['riesgo_pct']:g}% = ${tope:.2f} → usa {lot:.2f} lotes"
                   + (f" (arriesgas ${r_usd * lot / 0.01:.2f})" if r_usd * lot / 0.01 <= tope * 1.05 else
                      f" ⚠ incluso 0,01 arriesga ${r_usd:.2f}: más de tu {CAPITAL['riesgo_pct']:g}%"))
-    li += [
-          f"🐋 Lo confirman: {' · '.join(quien)}",
-          f"🙅 En contra: {', '.join(sorted({x['ballena'] for x in dec['en_contra']})) or 'nadie'}"]
+    li.append("✅ Lo que leyó a favor: " + (", ".join(dec["pro"]) or "-"))
+    li.append("⚠ En contra: " + (", ".join(dec["contra"]) or "nada"))
+    ball = lambda xs: ", ".join(sorted({x["ballena"] for x in xs}))
+    if dec["a_favor"] or dec["en_contra"]:
+        li.append(f"🐋 Ballenas (solo opinan): a favor {ball(dec['a_favor']) or 'ninguna'} · en contra "
+                  f"{ball(dec['en_contra']) or 'ninguna'}")
+    an = (L or {}).get("analistas")
+    if an and an["n"]:
+        li.append(f"🧑‍💼 Páginas de trading: {an['alcistas']} alcistas · {an['bajistas']} bajistas"
+                  + (f" → {_fl(an['dir'])}" if an["dir"] else ""))
     if L and L.get("noticias") and L["noticias"]["n"]:
         nt = L["noticias"]
         li.append(f"📰 Noticias: {nt['alcistas']} alcistas · {nt['bajistas']} bajistas"
@@ -813,11 +936,16 @@ def lectura_cacheada(nombre, max_min=60):
     h1, diario = cargar(nombre)
     if h1 is None or len(h1) < 800:
         return None
+    fam = MERCADOS[nombre][3]
     try:
-        nt = sentimiento(nombre, MERCADOS[nombre][3])
+        nt = sentimiento(nombre, fam)
     except Exception:
         nt = None
-    L = leer(nombre, h1, diario, _EXT["d"], MERCADOS[nombre][3], nt, calendario())
+    try:
+        an = sentimiento(nombre, fam, paginas_trading(nombre))
+    except Exception:
+        an = None
+    L = leer(nombre, h1, diario, _EXT["d"], fam, nt, calendario(), an)
     _LECTURAS[nombre] = (time.time(), L)
     return L
 
@@ -893,7 +1021,8 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                 mem.d["capital"] = round(mem.d["capital"] + usd, 2)
                 if res == "sl":
                     dia = f"{bd._ny(ahora):%Y-%m-%d}"
-                    mem.d.setdefault("stops", {})[dia] = mem.d["stops"].get(dia, 0) + 1
+                    stops = mem.d.setdefault("stops", {})
+                    stops[dia] = stops.get(dia, 0) + 1
                 txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛑 TOCÓ EL SL", "expira": "⌛ 24 h sin llegar: ciérrala a mano"}[res]
                 cap = mem.d["capital"]
                 enviar(f"{txt} · {'COMPRA' if ab['dir'] > 0 else 'VENTA'} {nombre} ({ab['tf']}) · entrada "
@@ -908,33 +1037,40 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                 continue                                         # una operacion a la vez por mercado
         if stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"]:
             continue                                         # protege el capital: no mas entradas hoy
+        try:
+            df15 = bd.solo_cerradas(bd.obtener(clave, "15m"), "15m", ahora)
+        except Exception:
+            df15 = None
+        if df15 is None or len(df15) < 30:
+            continue
+        vela = f"{nombre}|{df15.index[-1]}"
+        if vela in mem.d["usados"]:
+            continue                                         # cada vela de 15M se decide una sola vez
+        mem.d["usados"].append(vela)
         votos, errores = recolectar(nombre, ahora)
         for b, e in errores.items():
             print(f"  ! {nombre} · {b}: {e}", flush=True)
-        nuevos = [v for v in votos if v["id"] not in mem.d["usados"]]
-        if not nuevos:
-            continue
-        mem.d["usados"] += [v["id"] for v in nuevos]
         try:
-            L = lectura_cacheada(nombre)
+            L = lectura_cacheada(nombre, max_min=30)
         except Exception as e:
             print(f"  ! lectura {nombre}: {e}", flush=True)
             L = None
-        dec = decidir(nuevos, L["sesgo"] if L else {"dir": 0})
+        dec = decidir(L, votos, df15)
         bloqueo, _ = noticia_cerca(nombre, eventos, ahora)
         if dec and dec["tipo"] == "decision" and bloqueo:
             dec = {"tipo": "descartada", "motivo": f"noticia fuerte {bloqueo['titulo']} a las "
                                                    f"{bloqueo['hora'].tz_convert(NY):%H:%M} NY"}
         if not dec or dec["tipo"] != "decision":
-            print(f"  {nombre}: {len(nuevos)} señal(es) sin enviar · {dec['motivo'] if dec else '-'}", flush=True)
+            print(f"  {nombre}: sin decisión · {dec['motivo'] if dec else 'sin lectura'}", flush=True)
             continue
         enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar)
         p = dec["plan"]
         v = valor_001(nombre)
         mem.d["abiertas"][nombre] = {"dir": dec["dir"], "entrada": p["entrada"], "tp": p["tp"], "sl": p["sl"],
-                                     "valor": v, "lotes": lotes_para(mem.d["capital"], abs(p["entrada"] - p["sl"]) * v),
+                                     "valor": v, "lotes": lotes_para(mem.d["capital"] * dec.get("riesgo_x", 1.0),
+                                                                     abs(p["entrada"] - p["sl"]) * v),
                                      "tf": bd.NOMBRE_TF.get(p["tf"], p["tf"]),
-                                     "t": str(pd.Timestamp(ahora or datetime.now(bd.UTC)).floor("5min"))}
+                                     "t": str(df15.index[-1] + pd.Timedelta(minutes=14))}   # desde el cierre de la vela
         enviados += 1
     mem.guardar()
     return enviados
@@ -957,6 +1093,21 @@ def lecturas_programadas(mem, mandar=True, ahora=None):
     mem.guardar()
 
 
+def resumen_algoritmos(mem, mandar=True, ahora=None):
+    """Domingo desde las 18:00 NY: lo nuevo de la semana en las paginas de algoritmos (una vez por semana)."""
+    n = bd._ny(ahora)
+    clave = f"algo-{n:%G-%V}"
+    if n.weekday() != 6 or n.hour < 18 or clave in mem.d["lecturas"]:
+        return
+    mem.d["lecturas"].append(clave)
+    lista = investigacion_algoritmos()
+    if lista:
+        enviar("📚 LO NUEVO EN ALGORITMOS DE TRADING (semana)\n" + "\n".join(
+            f"• {x['titulo'][:120]}\n  {x['link']}" for x in lista) +
+               "\nLo reviso y, si alguna idea sirve para tus mercados, la pruebo con el historial antes de usarla.", mandar)
+    mem.guardar()
+
+
 def preparar_riki(ruta):
     m = modulo("Riki CRT")
     if m is not None:
@@ -973,7 +1124,8 @@ def correr_jefa(a):
     if a.ping:
         enviar(f"✅ ACTIVA 24/7 · la jefa escucha a todas las ballenas ({', '.join(BALLENAS)})\n"
                f"Mercados: {', '.join(MERCADOS)} (cada uno cuando está abierto)\n"
-               "Solo te mando la MEJOR decisión: ⭐⭐⭐ fuerte o ⭐⭐, una operación a la vez por mercado.\n"
+               "La jefa decide con TODO lo que lee (gráfico, intermercado, modelo, noticias y páginas de trading); "
+               "las ballenas solo opinan. Una operación a la vez por mercado.\n"
                f"📰 Noticias del mundo en tiempo real · 📈 capital ${Memoria(a.estado).d.get('capital', CAPITAL['inicial']):.2f}, "
                f"riesgo {CAPITAL['riesgo_pct']:g}% por operación, máximo {CAPITAL['max_stops_dia']} stops al día.", a.enviar)
     while True:
@@ -981,6 +1133,7 @@ def correr_jefa(a):
         try:
             lecturas_programadas(mem, a.enviar)
             noticias_importantes(mem, a.enviar)
+            resumen_algoritmos(mem, a.enviar)
             print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)
         except Exception as e:
             print(f"  ! Error en la ronda: {e}", flush=True)
@@ -1032,8 +1185,9 @@ def main():
             if h1 is None or len(h1) < 800:
                 print(f"{nombre}: sin datos suficientes", flush=True)
                 continue
-            msg = texto(leer(nombre, h1, diario, ext, MERCADOS[nombre][3],
-                             sentimiento(nombre, MERCADOS[nombre][3]), calendario()))
+            fam = MERCADOS[nombre][3]
+            msg = texto(leer(nombre, h1, diario, ext, fam, sentimiento(nombre, fam), calendario(),
+                             sentimiento(nombre, fam, paginas_trading(nombre))))
         except Exception as e:
             print(f"{nombre}: ERROR {type(e).__name__}: {e}", flush=True)
             continue
