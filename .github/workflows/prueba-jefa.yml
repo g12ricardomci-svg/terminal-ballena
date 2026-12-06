@@ -26,6 +26,13 @@ jobs:
               print("Bono 2 años:", a.bono2().tail(2)["close"].tolist())
           except Exception as e:
               print("Bono 2 años ERROR", e)
+          import ballena_dorada as bd
+          for n in a.MERCADOS:
+              c = a.registrar(n)
+              try:
+                  print("\n" + a.texto_examen(n, a.examen_piezas(bd.historial(c, "15m"), float(bd.MERCADOS[c].get("spread", 0)))))
+              except Exception as e:
+                  print("examen", n, "ERROR", e)
           for n in a.MERCADOS:
               print("\n==", n)
               for x in a.lecturas_extra(n, a.MERCADOS[n][3]):

@@ -271,3 +271,56 @@ def test_panel_dice_que_tan_cerca_esta(tmp_path, monkeypatch):
     ba.panel_periodico(mem, ahora=ahora + pd.Timedelta(minutes=2))      # mismo bloque de 5 min: no repite
     ba.panel_periodico(mem, ahora=ahora + pd.Timedelta(minutes=5))
     assert len(enviados) == 2 and "LA JEFA" in enviados[0]
+
+
+# ----------------------------------------------------------------- piezas del Veredicto Consenso
+def test_barrido_y_estructura():
+    idx = pd.date_range("2026-12-07", periods=12, freq="15min", tz="UTC")
+    lows = [10, 9, 8, 7, 8, 9, 10, 10.5, 10.2, 6.5, 8, 9]          # swing bajo en 7; la vela 9 lo barre y cierra dentro
+    closes = [10.5, 9.5, 8.5, 7.5, 8.5, 9.5, 10.5, 11, 10.6, 8, 8.5, 9.5]
+    df = pd.DataFrame({"open": closes, "high": np.array(closes) + 0.5, "low": lows, "close": closes, "volume": 1.0},
+                      index=idx)
+    est = ba.estructura(df)
+    assert est["barrido_alc"][9] and not est["barrido_alc"][:9].any()
+    sube = velas(300)
+    assert ba.estructura(sube)["estr"][-60:].max() >= 0
+
+
+def test_examen_en_linea_y_simular():
+    o, h, l, c = (np.array(x, float) for x in ([10, 10, 10], [10, 12.5, 11], [10, 9.8, 9], [10, 12, 10]))
+    r, k = ba.simular(o, h, l, c, 0, 1, 10.0, 9.0, 12.0, coste=0.0)
+    assert r == 2.0 and k == 1                                       # llega al TP: +2R
+    r, _ = ba.simular(o, h, l, c, 0, 1, 10.0, 9.0, 13.0, coste=0.0, parcial=True)
+    assert r == 0.5                                                  # 50% en 1R y el resto sale en break-even
+    ex = ba.examen_piezas(velas(900), coste=0.0)
+    assert ex and {"barrido", "estructura", "parcial", "reversion"} <= set(ex)
+    assert "EXAMEN EN LÍNEA" in ba.texto_examen("Oro", ex)
+
+
+def test_decide_con_piezas_aprobadas(monkeypatch):
+    todo = {k: {"usa": True, "n": 20, "r": 0.3} for k in ("barrido", "estructura", "parcial", "reversion")}
+    monkeypatch.setattr(ba, "piezas_vivas", lambda df, d: {"barrido": True, "estr": d, "reversion": None,
+                                                            "rev_alc": 0, "rev_baj": 0, "z": 0})
+    dec = ba.decidir(lectura_falsa(40), [], velas15(), examen=todo)
+    assert dec["tipo"] == "decision" and dec["score"] == 58 and dec["plan"]["tp1"] is not None
+    assert "barrido 15M" in dec["fuentes"] and any("barrido" in x for x in dec["pro"])
+    # sin entrada de tendencia, la reversion aprobada entra (riesgo a la mitad, 75 min)
+    monkeypatch.setattr(ba, "piezas_vivas", lambda df, d: {"barrido": False, "estr": 0, "rev_alc": 70, "rev_baj": 0,
+                                                            "z": -2.1, "reversion": (1, 100.0, 98.5, 102.0)})
+    r = ba.decidir(lectura_falsa(15), [], velas15(), examen=todo)
+    assert r["modo"] == "REVERSIÓN" and r["riesgo_x"] == 0.5 and r["plan"]["expira_min"] == 75
+    assert ba.decidir(lectura_falsa(-60), [], velas15(resume=False), examen=todo)["tipo"] == "descartada"  # muy en contra
+    sin = {k: {"usa": False} for k in todo}
+    assert ba.decidir(lectura_falsa(15), [], velas15(), examen=sin)["tipo"] == "descartada"
+
+
+def test_tp1_y_break_even():
+    idx = pd.date_range("2026-12-07 10:00", periods=3, freq="5min", tz="UTC")
+    v = pd.DataFrame({"open": [100, 101, 100.5], "high": [101.2, 101.5, 100.6], "low": [99.8, 100.4, 99.9],
+                      "close": [101, 100.5, 100]}, index=idx)
+    ab = {"dir": 1, "entrada": 100.0, "tp": 103.0, "sl": 99.0, "tp1": 101.0, "t": "2026-12-07 09:59+00:00",
+          "valor": 1.0, "lotes": 0.01}
+    assert ba.seguir(ab, v) == "tp1" and ab["t_evento"] == str(idx[0])
+    ab.update(tp1_ok=True, sl=100.0, t=ab.pop("t_evento"))
+    assert ba.seguir(ab, v) == "sl"
+    assert ba.resultado_usd(ab, "sl", v) == 0.5                      # gano el 50% en 1R; el resto en la entrada
