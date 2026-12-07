@@ -776,3 +776,17 @@ def test_limite_diario_fondeo():
     assert ba.limite_diario(M)
     M.d["pnl_dia"][hoy] = -2.0
     assert not ba.limite_diario(M)
+
+
+def test_vela_giro_y_squeeze():
+    o = np.array([10.0, 10.5]); c = np.array([10.5, 9.8]); h = np.array([10.6, 10.6]); l = np.array([9.9, 9.7])
+    assert ba.vela_giro(o, h, l, c, 1, -1) and not ba.vela_giro(o, h, l, c, 1, 1)     # envolvente bajista
+    o2 = np.array([10.0, 10.0]); c2 = np.array([10.0, 10.1]); h2 = np.array([10.2, 10.15]); l2 = np.array([9.8, 9.5])
+    assert ba.vela_giro(o2, h2, l2, c2, 1, 1)                                         # martillo
+    n = 200
+    idx = pd.date_range("2026-11-01", periods=n, freq="15min", tz="UTC")
+    rng = np.random.default_rng(3)
+    c = 100 + np.cumsum(rng.normal(0, 1, n))
+    c[-30:] = c[-31] + rng.normal(0, 0.01, 30)                           # se queda quieto: squeeze
+    df = pd.DataFrame({"open": c, "high": c + 0.6, "low": c - 0.6, "close": c}, index=idx)
+    assert ba.squeeze_ttm(df)[-1]

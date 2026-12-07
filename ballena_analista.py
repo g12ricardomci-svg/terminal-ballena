@@ -1386,6 +1386,7 @@ def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False, be=
 #  - entropia de permutacion (Bandt y Pompe 2002): desorden de los patrones de 3 velas (baja = mercado ordenado)
 #  - persistencia (razon de varianzas de Lo y MacKinlay, pariente del exponente de Hurst): >1 los movimientos
 #    se continuan, <1 se devuelven
+DIAS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 FISICA = {"eficiencia": "eficiencia fractal", "orden": "orden (entropía baja)", "persistencia": "persistencia (Hurst)",
           "contraccion": "contracción de volatilidad (VCP de Minervini)"}
 
@@ -1652,6 +1653,33 @@ def examen_meta(F, t_base, d_base, base, corte, emb=24):
             "umbral": float(np.median(prob_meta(final, X)))}
 
 
+# ----------------------------------------------------------------- 21) LIBROS CLASICOS CONVERTIDOS EN PRUEBAS
+# Carter (Mastering the Trade): TTM Squeeze, Bollinger dentro de Keltner = volatilidad comprimida antes de explotar.
+# Nison / Bulkowski: velas japonesas de giro (envolvente, martillo/pin bar) solo cuentan si las estadisticas lo dicen.
+# Hirsch (Stock Trader's Almanac): estacionalidad por dia de la semana, aprendida del pasado de cada mercado.
+def squeeze_ttm(df, n=20, k_bb=2.0, k_kc=1.5, ventana=6):
+    """True en las velas con el squeeze activo en alguna de las ultimas `ventana` velas."""
+    c = df["close"].astype(float)
+    m, sd = c.rolling(n).mean(), c.rolling(n).std()
+    a = bd.atr(df)
+    on = ((m + k_bb * sd) < (m + k_kc * a)) & ((m - k_bb * sd) > (m - k_kc * a))
+    return on.astype(float).rolling(ventana, min_periods=1).max().fillna(0).to_numpy() > 0
+
+
+def vela_giro(o, h, l, c, i, d):
+    """Envolvente o pin bar a favor de d en la vela i (Nison)."""
+    if i < 1:
+        return False
+    cuerpo, rango = abs(c[i] - o[i]), h[i] - l[i]
+    if rango <= 0:
+        return False
+    env = (c[i] - o[i]) * d > 0 and (c[i - 1] - o[i - 1]) * d < 0 and cuerpo >= abs(c[i - 1] - o[i - 1]) \
+        and (c[i] - o[i - 1]) * d >= 0
+    mecha = (min(o[i], c[i]) - l[i]) if d > 0 else (h[i] - max(o[i], c[i]))
+    tercio = (c[i] - l[i]) / rango >= 2 / 3 if d > 0 else (h[i] - c[i]) / rango >= 2 / 3
+    return bool(env or (mecha >= 2 * cuerpo and tercio))
+
+
 def examen_piezas(df, coste):
     """EXAMEN EN LINEA con el historial real de 15M: ¿cada pieza nueva mejora a la jefa en este mercado?
     La direccion de fondo se aproxima con la EMA 50/200 de 15M (la lectura completa no existe hacia atras)."""
@@ -1755,6 +1783,23 @@ def examen_piezas(df, coste):
              if not (j and base[j - 1] < 0 and t - fin_base[j - 1] < 16)]
     res["calma"] = {"n": len(calma), "r": med(vals(calma)), "quita": len(base_t) - len(calma),
                     "usa": len(base_t) - len(calma) >= 8 and mejora(calma)}
+    try:
+        sq = squeeze_ttm(df)
+        con_sq = [(t, r) for t, r in base_t if sq[t]]
+        res["squeeze"] = {"n": len(con_sq), "r": med(vals(con_sq)), "usa": len(con_sq) >= 8 and mejora(con_sq)}
+    except Exception:
+        res["squeeze"] = {"n": 0, "r": 0.0, "usa": False}
+    con_v = [(t, r) for t, d_, r in zip(t_base, d_base, base) if vela_giro(o, h, l, c, t, d_)]
+    res["velas"] = {"n": len(con_v), "r": med(vals(con_v)), "usa": len(con_v) >= 8 and mejora(con_v)}
+    dia = np.asarray(df.index.dayofweek)
+    por_dia = {}
+    for t, r in base_t:
+        if t < corte:
+            por_dia.setdefault(int(dia[t]), []).append(r)
+    buenos = sorted(k for k, v in por_dia.items() if len(v) >= 5 and np.mean(v) > 0)
+    con_d = [(t, r) for t, r in base_t if int(dia[t]) in buenos]
+    res["estacional"] = {"n": len(con_d), "r": med(vals(con_d)), "dias": buenos,
+                         "usa": 0 < len(buenos) < len(por_dia) and len(con_d) >= 8 and mejora(con_d)}
     res["barrido"]["usa"] = res["barrido"]["n"] >= 8 and mejora(con_barrido)
     res["estructura"]["usa"] = res["estructura"]["n"] >= 8 and mejora(con_estr)
     res["contra_ema"]["bloquea"] = len(contra_ema) >= 10 and med(contra_ema) < min(b, 0.0)
@@ -1891,6 +1936,12 @@ def texto_examen(nombre, ex):
                if any(v["usa"] for v in (ex.get("fisica") or {}).values()) else "")
             + (f"\n🧩 Segundo cerebro: {ex['meta']['n']} ops · {ex['meta']['r']:+.2f}R (vs {ex['meta']['r_todas']:+.2f}R todas)"
                if (ex.get("meta") or {}).get("usa") else "")
+            + (f"\n🗜 TTM Squeeze (Carter): {ex['squeeze']['n']} ops · {ex['squeeze']['r']:+.2f}R"
+               if (ex.get("squeeze") or {}).get("usa") else "")
+            + (f"\n🕯 Velas de giro (Nison): {ex['velas']['n']} ops · {ex['velas']['r']:+.2f}R"
+               if (ex.get("velas") or {}).get("usa") else "")
+            + (f"\n📅 Días buenos (Almanac): {', '.join(DIAS_ES[k] for k in ex['estacional']['dias'])}"
+               if (ex.get("estacional") or {}).get("usa") else "")
             + (f"\n🧘 Sin revancha: tras un stop espera 16 velas ({ex['calma']['r']:+.2f}R/op)"
                if (ex.get("calma") or {}).get("usa") else "")
             + (f"\n📈 Stop dinámico: {ex['trailing']['r']:+.2f}R/op" if (ex.get("trailing") or {}).get("usa") else "")
@@ -2058,6 +2109,17 @@ def decidir(L, votos, df15, pesos=None, examen=None):
         if not np.isfinite(fl) or fl * d < 0.1:
             return por_reversion(f"📊 flujo de órdenes sin fuerza a favor ({100 * (fl if np.isfinite(fl) else 0):+.0f}%)", 2)
         pro_extra.append(f"📊 flujo de órdenes {100 * fl:+.0f}% a favor (compras/ventas agresivas)")
+    if usa("squeeze") and not squeeze_ttm(df15.iloc[-200:])[-1]:
+        return por_reversion("🗜 sin TTM Squeeze reciente (el examen dice que sin compresión pierde)", 2)
+    if usa("squeeze"):
+        pro_extra.append("🗜 salida de un TTM Squeeze (volatilidad comprimida)")
+    if usa("velas"):
+        ov, hv, lv, cv = (df15[x].to_numpy(float)[-3:] for x in ("open", "high", "low", "close"))
+        if not vela_giro(ov, hv, lv, cv, 2, d):
+            return por_reversion("🕯 sin vela de giro (envolvente o martillo) a favor", 2)
+        pro_extra.append("🕯 vela de giro a favor (Nison)")
+    if usa("estacional") and int(df15.index[-1].dayofweek) not in ex["estacional"]["dias"]:
+        return por_reversion(f"📅 hoy ({DIAS_ES[int(df15.index[-1].dayofweek)]}) no es día bueno en este mercado", 2)
     if usa("meta") and ex["meta"].get("modelo"):
         try:
             dfm = df15.iloc[-400:]
@@ -2659,14 +2721,14 @@ def examen_tf(mem, nombre, clave, tf, horas=12):
     """El examen en linea de la jefa en otra temporalidad (5M o 1H), con su propio historial real."""
     exs = mem.d.setdefault("examen_tf", {}).setdefault(nombre, {})
     x = exs.get(tf)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and x.get("v") == 5:
+    if x and time.time() - x.get("t", 0) < horas * 3600 and x.get("v") == 6:
         return x.get("res")
     try:
         res = examen_piezas(bd.historial(clave, tf), float(bd.MERCADOS[clave].get("spread", 0.0)))
     except Exception as e:
         print(f"  ! examen {nombre} {tf}: {e}", flush=True)
         res = None
-    exs[tf] = {"t": time.time(), "res": res, "v": 5}
+    exs[tf] = {"t": time.time(), "res": res, "v": 6}
     return res
 
 
@@ -2707,7 +2769,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 5):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 6):
         return x.get("res")
     try:
         hist = bd.historial(clave, "15m")
@@ -2716,13 +2778,14 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
         if res is not None:
             res["intradia"] = examen_intradia(hist, coste, horario_intradia(nombre))
             res["en_5m"] = examen_5m(clave, coste)
-            res["v"] = 5
+            res["v"] = 6
     except Exception as e:
         print(f"  ! examen {nombre}: {e}", flush=True)
         res = None
     usa = lambda r: sorted([k for k in ("barrido", "estructura", "parcial", "reversion") if r and r[k]["usa"]]
                            + [f"física {k}" for k, v in ((r or {}).get("fisica") or {}).items() if v.get("usa")]
-                           + [k for k in ("enjambre", "intradia", "transformer", "flujo", "meta", "trailing", "calma") if ((r or {}).get(k) or {}).get("usa")])
+                           + [k for k in ("enjambre", "intradia", "transformer", "flujo", "meta", "trailing", "calma", "squeeze",
+                                          "velas", "estacional") if ((r or {}).get(k) or {}).get("usa")])
     if res and (not x or usa(x.get("res")) != usa(res)):
         enviar(texto_examen(nombre, res), mandar)
     exs[nombre] = {"t": time.time(), "res": res}
