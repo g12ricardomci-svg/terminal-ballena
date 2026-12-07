@@ -15,3 +15,18 @@ libros y estudios, y cada uno pasa por su examen fuera de muestra antes de tocar
 | Baltussen, Da y otros; Gao, Han, Li, Zhou | Momentum intradía (la mañana predice el cierre) | `examen_intradia` |
 | Bandt y Pompe; Kaufman; Lo y MacKinlay | Entropía, eficiencia fractal, persistencia | `fisica()`, `examen_fisica` |
 | Rosenberg (Swarm AI); Numin (ICAIF 2024) | Inteligencia de enjambre, voto ponderado | `examen_enjambre` (10 agentes + ritmo horario) |
+
+## Libros de trading 2026 (psicología, riesgo y price action)
+
+| Libro | Lección | En la jefa |
+|---|---|---|
+| Reminiscences of a Stock Operator (Lefèvre/Livermore) | "El dinero se hace en la espera"; no recuperar pérdidas a la fuerza | `res["calma"]`: sin revancha 16 velas tras un stop (solo donde gana el examen) |
+| Trading in the Zone / The Disciplined Trader (Douglas) | Pensar en probabilidades; reglas externas contra el tilt | Examen fuera de muestra, máx. 3 stops al día, sin revancha |
+| Market Wizards (Schwager) | Riesgo ≤ 1-2 % y una ventaja definida | Riesgo 2 % por operación, cada pieza con su ventaja medida en R |
+| Technical Analysis (Murphy) | Tendencia mayor e intermercado | Tendencias 1H/4H/1D, intermercado VIX/DXY/bonos |
+| Reading Price Charts Bar by Bar (Brooks) | 5M filtrado por 60M; breakout pullback | Modo alineado 5M→1H, gatillo de retroceso que reanuda |
+| One Good Trade (Bellafiore) | Proceso antes que resultado; revisión honesta | Cada señal explica sus pro/contra; aprende de sus resultados |
+| Trade Like a Stock Market Wizard (Minervini) | VCP: el rango se comprime antes de la ruptura | `fisica()["contraccion"]`, solo si el examen la aprueba |
+| Trade Your Way to Financial Freedom (Tharp) | Todo en R-múltiplos; tamaño por riesgo | Examen en R/op, medio Kelly, lotes por riesgo |
+| Algorithmic Trading (Chan) | Backtest sin sobreajuste; régimen | Validación 60/40 con embargo, régimen tendencia/rango |
+| Cuentas de fondeo (prop firms) | Límite de pérdida diaria | `limite_diario`: si hoy pierde el 5 % no abre más |
