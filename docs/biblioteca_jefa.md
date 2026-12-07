@@ -30,3 +30,9 @@ libros y estudios, y cada uno pasa por su examen fuera de muestra antes de tocar
 | Trade Your Way to Financial Freedom (Tharp) | Todo en R-múltiplos; tamaño por riesgo | Examen en R/op, medio Kelly, lotes por riesgo |
 | Algorithmic Trading (Chan) | Backtest sin sobreajuste; régimen | Validación 60/40 con embargo, régimen tendencia/rango |
 | Cuentas de fondeo (prop firms) | Límite de pérdida diaria | `limite_diario`: si hoy pierde el 5 % no abre más |
+| Mastering the Trade (Carter) | TTM Squeeze: Bollinger dentro de Keltner | `squeeze_ttm`, `res["squeeze"]` |
+| Japanese Candlestick Charting (Nison) / Encyclopedia of Chart Patterns (Bulkowski) | Velas de giro, con su tasa de éxito real | `vela_giro`, `res["velas"]` |
+| Stock Trader's Almanac (Hirsch) | Estacionalidad | `res["estacional"]`: días buenos aprendidos del pasado de cada mercado |
+| The Best Loser Wins (Hougaard) | Perder poco cuando te equivocas | SL siempre fijo, sin promediar, stop dinámico en examen |
+| The Art and Science of Technical Analysis (Grimes) / A Random Walk (Malkiel) | El mercado es casi todo ruido: probar todo | Ninguna pieza se usa sin ganar fuera de muestra |
+| The Man Who Solved the Market (Zuckerman, Simons) | Datos y disciplina sobre intuición | Todo el diseño de la jefa |
