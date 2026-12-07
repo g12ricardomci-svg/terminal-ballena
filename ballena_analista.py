@@ -1451,6 +1451,40 @@ def tendencia_mayor(df):
     return np.nan_to_num(t.to_numpy())
 
 
+# ----------------------------------------------------------------- 18) TRANSFORMER DE SERIES TEMPORALES (Chronos-Bolt)
+# Modelo fundacional de Amazon (arquitectura Transformer, entrenado con millones de series); publico, gratis y corre
+# en el servidor de GitHub. Pronostica las proximas 4 velas. Solo se usa si el examen demuestra que mejora.
+_CHRONOS = {"pipe": None, "probado": False}
+
+
+def _chronos():
+    if not _CHRONOS["probado"]:
+        _CHRONOS["probado"] = True
+        if os.environ.get("JEFA_FINBERT") == "1":
+            try:
+                from chronos import BaseChronosPipeline
+                _CHRONOS["pipe"] = BaseChronosPipeline.from_pretrained("amazon/chronos-bolt-tiny", device_map="cpu")
+                print("  🧠 Chronos-Bolt cargado: la jefa pronostica con un Transformer", flush=True)
+            except Exception as e:
+                print(f"  ! Chronos no disponible ({type(e).__name__})", flush=True)
+    return _CHRONOS["pipe"]
+
+
+def pronostico_ia(contextos, h=4, lote=64):
+    """Direccion (+1/-1/0) que pronostica el Transformer para cada serie de cierres, h velas adelante; None sin IA."""
+    pipe = _chronos()
+    if pipe is None or not contextos:
+        return None
+    import torch
+    out = []
+    for k in range(0, len(contextos), lote):
+        grupo = [torch.tensor(np.asarray(x, dtype=np.float32)) for x in contextos[k:k + lote]]
+        q, _ = pipe.predict_quantiles(grupo, prediction_length=h, quantile_levels=[0.5])
+        med = q[:, -1, 0].numpy()
+        out += [int(np.sign(m - x[-1])) for m, x in zip(med, contextos[k:k + lote])]
+    return out
+
+
 def examen_piezas(df, coste):
     """EXAMEN EN LINEA con el historial real de 15M: ¿cada pieza nueva mejora a la jefa en este mercado?
     La direccion de fondo se aproxima con la EMA 50/200 de 15M (la lectura completa no existe hacia atras)."""
@@ -1548,6 +1582,15 @@ def examen_piezas(df, coste):
     res["reversion"]["usa"] = len(rev) >= 10 and len(r2_) >= 3 and med(r1_) > 0.05 and med(r2_) > 0.05
     fis = fisica(df)
     res["fisica"] = examen_fisica(fis, t_base, base, corte, b1, b2)
+    try:
+        pr = pronostico_ia([c[max(0, t - 255):t + 1] for t in t_base])
+    except Exception as e:
+        print(f"  ! examen transformer: {e}", flush=True)
+        pr = None
+    if pr is not None:
+        acuerdo = [(t, r) for t, d_, r, x in zip(t_base, d_base, base, pr) if x == d_]
+        res["transformer"] = {"n": len(acuerdo), "r": med(vals(acuerdo)),
+                              "usa": len(acuerdo) >= 8 and mejora(acuerdo)}
     try:                                                         # entradas A FAVOR de la temporalidad mayor
         tm = tendencia_mayor(df)
         ali = [(t, r) for t, d_, r in zip(t_base, d_base, base) if tm[t] == d_]
@@ -1653,6 +1696,8 @@ def texto_examen(nombre, ex):
             + (" · no opera contra la tendencia de 15M" if ex.get("contra_ema", {}).get("bloquea") else "")
             + ("\n🔬 Física: " + ", ".join(FISICA[k] for k, v in ex["fisica"].items() if v["usa"])
                if any(v["usa"] for v in (ex.get("fisica") or {}).values()) else "")
+            + (f"\n🧠 Transformer: {ex['transformer']['n']} ops · {ex['transformer']['r']:+.2f}R"
+               if (ex.get("transformer") or {}).get("usa") else "")
             + (f"\n🐝 Enjambre: {ex['enjambre']['n']} ops · {ex['enjambre']['r']:+.2f}R"
                if (ex.get("enjambre") or {}).get("usa") else "")
             + (f"\n⏱ En 5M: {ex['en_5m']['n']} entradas · {ex['en_5m']['base']:+.2f}R · acierto "
@@ -1808,6 +1853,15 @@ def decidir(L, votos, df15, pesos=None, examen=None):
         if x < enj["umbral"]:
             return por_reversion(f"🐝 el enjambre no la aprueba ({100 * x:.0f}% < {100 * enj['umbral']:.0f}%)", 2)
         pro_extra.append(f"🐝 enjambre {100 * x:.0f}% a favor")
+    if usa("transformer"):
+        try:
+            pr = pronostico_ia([df15["close"].to_numpy(float)[-256:]])
+        except Exception:
+            pr = None
+        if pr and pr[0] != d:
+            return por_reversion("🧠 el Transformer (Chronos) no ve el movimiento a favor", 2)
+        if pr:
+            pro_extra.append("🧠 Transformer (Chronos) pronostica a favor")
     if pz and pz["barrido"]:
         if usa("barrido"):
             score = float(np.clip(score + 10 * d * pesos.get("barrido 15M", 1.0), -100, 100))
@@ -2318,14 +2372,14 @@ def examen_tf(mem, nombre, clave, tf, horas=12):
     """El examen en linea de la jefa en otra temporalidad (5M o 1H), con su propio historial real."""
     exs = mem.d.setdefault("examen_tf", {}).setdefault(nombre, {})
     x = exs.get(tf)
-    if x and time.time() - x.get("t", 0) < horas * 3600:
+    if x and time.time() - x.get("t", 0) < horas * 3600 and x.get("v") == 3:
         return x.get("res")
     try:
         res = examen_piezas(bd.historial(clave, tf), float(bd.MERCADOS[clave].get("spread", 0.0)))
     except Exception as e:
         print(f"  ! examen {nombre} {tf}: {e}", flush=True)
         res = None
-    exs[tf] = {"t": time.time(), "res": res}
+    exs[tf] = {"t": time.time(), "res": res, "v": 3}
     return res
 
 
@@ -2366,7 +2420,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 2):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 3):
         return x.get("res")
     try:
         hist = bd.historial(clave, "15m")
@@ -2375,13 +2429,13 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
         if res is not None:
             res["intradia"] = examen_intradia(hist, coste, horario_intradia(nombre))
             res["en_5m"] = examen_5m(clave, coste)
-            res["v"] = 2
+            res["v"] = 3
     except Exception as e:
         print(f"  ! examen {nombre}: {e}", flush=True)
         res = None
     usa = lambda r: sorted([k for k in ("barrido", "estructura", "parcial", "reversion") if r and r[k]["usa"]]
                            + [f"física {k}" for k, v in ((r or {}).get("fisica") or {}).items() if v.get("usa")]
-                           + [k for k in ("enjambre", "intradia") if ((r or {}).get(k) or {}).get("usa")])
+                           + [k for k in ("enjambre", "intradia", "transformer") if ((r or {}).get(k) or {}).get("usa")])
     if res and (not x or usa(x.get("res")) != usa(res)):
         enviar(texto_examen(nombre, res), mandar)
     exs[nombre] = {"t": time.time(), "res": res}

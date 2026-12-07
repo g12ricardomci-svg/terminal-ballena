@@ -18,12 +18,12 @@ jobs:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
       - name: IA para noticias (FinBERT, gratis)
-        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install transformers || echo "sin FinBERT"
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install transformers chronos-forecasting || echo "sin FinBERT"
       - name: Modelo FinBERT en caché
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: finbert-prosusai-v1
+          key: ia-modelos-v1
       - name: Estado real de la jefa (solo lectura)
         uses: actions/cache/restore@v4
         with:
@@ -49,6 +49,7 @@ jobs:
       - run: python ballena_analista.py --jefa --una-vez --estado prueba.json --estado-riki prueba_riki.json
       - run: |
           python - <<'PY'
+          import os; os.environ["JEFA_FINBERT"] = "1"
           import ballena_analista as a
           print(len(a.calendario()), "noticias fuertes esta semana")
           try:
@@ -60,7 +61,7 @@ jobs:
               c = a.registrar(n)
               try:
                   h = bd.historial(c, "15m"); k = float(bd.MERCADOS[c].get("spread", 0)); ex = a.examen_piezas(h, k)
-                  if ex is not None: ex["intradia"] = a.examen_intradia(h, k, a.horario_intradia(n)); ex["en_5m"] = a.examen_5m(c, k); print("FISICA", n, ex["fisica"]); print("ENJAMBRE", n, {k: ex["enjambre"][k] for k in ("usa", "n", "r", "pesos", "horas")}, "base", ex["base"])
+                  if ex is not None: ex["intradia"] = a.examen_intradia(h, k, a.horario_intradia(n)); ex["en_5m"] = a.examen_5m(c, k); print("FISICA", n, ex["fisica"]); print("TRANSFORMER", n, ex.get("transformer"), "base", ex["base"]); print("ENJAMBRE", n, {k: ex["enjambre"][k] for k in ("usa", "n", "r", "pesos", "horas")}, "base", ex["base"])
                   print("\n" + a.texto_examen(n, ex))
                   for tf in ("1h", "5m"):
                       r = a.examen_piezas(bd.historial(c, tf), k)
@@ -68,7 +69,8 @@ jobs:
                       print("TF", n, tf, "ops", (r or {}).get("n"), "r", round(g.get("r", 0), 3), "reciente", round(g.get("r_reciente", 0), 3), a.tf_aprobada(r) or "no", "alineado", (r or {}).get("alineado"))
               except Exception as e:
                   print("examen", n, "ERROR", e)
-          import os; os.environ["JEFA_FINBERT"] = "1"
+          import numpy as np
+          print("CHRONOS:", a.pronostico_ia([np.linspace(100, 110, 200), np.linspace(110, 100, 200)]))
           for t in ("Fed cuts rates as inflation cools", "Bitcoin plunges after exchange hack", "Gold steadies ahead of jobs data", "Dollar rallies on strong payrolls"):
               print("FINBERT:", t, "->", a.polaridad_ia(t), "| oro", a.puntuar_ia(t, "oro"), "| eurusd", a.puntuar_ia(t, "forex"))
           print("STOCKTWITS:", a.masa_stocktwits("SPY"), a.masa_stocktwits("BTC.X"))

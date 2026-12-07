@@ -32,12 +32,12 @@ jobs:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
       - name: IA para noticias (FinBERT, gratis)
-        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install transformers || echo "sin FinBERT"
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install transformers chronos-forecasting || echo "sin FinBERT"
       - name: Modelo FinBERT en caché
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: finbert-prosusai-v1
+          key: ia-modelos-v1
       - name: Restaurar memoria
         uses: actions/cache/restore@v4
         with:

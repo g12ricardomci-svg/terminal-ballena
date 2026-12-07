@@ -657,3 +657,20 @@ def test_puntuar_ia_traduce_al_mercado(monkeypatch):
     assert ba.puntuar_ia("Stocks fell as Nasdaq tumbles", "indice") == -1     # el lexico manda si encuentra algo
     monkeypatch.setattr(ba, "polaridad_ia", lambda t, minimo=0.7: None)       # sin IA: solo el lexico
     assert ba.puntuar_ia("Company reports record quarter", "indice") == 0
+
+
+def test_transformer_filtra_en_vivo(monkeypatch):
+    df = _sesiones(10)
+    todo = {x: {"usa": False} for x in ("barrido", "estructura", "parcial", "reversion")}
+    todo["transformer"] = {"usa": True, "n": 30, "r": 0.3}
+    g0 = ba.gatillo
+    try:
+        ba.gatillo = lambda df, d: (float(df["close"].iloc[-1]), float(df["close"].iloc[-1]) - d)
+        monkeypatch.setattr(ba, "pronostico_ia", lambda ctx, h=4, lote=64: [-1])       # pronostica en contra
+        dec = ba.decidir(lectura_falsa(60), [], df, examen=todo)
+        assert dec["tipo"] == "descartada" and "Transformer" in dec["motivo"]
+        monkeypatch.setattr(ba, "pronostico_ia", lambda ctx, h=4, lote=64: [1])        # a favor
+        dec = ba.decidir(lectura_falsa(60), [], df, examen=todo)
+        assert dec["tipo"] == "decision" and any("Chronos" in x for x in dec["pro"])
+    finally:
+        ba.gatillo = g0
