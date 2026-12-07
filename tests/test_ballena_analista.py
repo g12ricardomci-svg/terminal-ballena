@@ -465,3 +465,32 @@ def test_momentum_intradia():
     todo["intradia"] = {**ex}
     dec = ba.decidir(lectura_falsa(10), [], df.iloc[:k + 1], examen=todo)
     assert dec["modo"] == "INTRADÍA" and dec["plan"]["expira_min"] == 30 and dec["riesgo_x"] == 0.5
+
+
+def test_fisica_medidas():
+    n = 400
+    recta = pd.DataFrame({"close": np.linspace(100, 140, n)})
+    rng = np.random.default_rng(3)
+    ruido = pd.DataFrame({"close": 100 + rng.normal(0, 1, n).cumsum() * 0.01 + rng.normal(0, 1, n)})
+    fr, fz = ba.fisica(recta), ba.fisica(ruido)
+    assert fr["eficiencia"][-1] > 0.99 and fz["eficiencia"][-1] < 0.5
+    assert fr["orden"][-1] > 0.99 and fz["orden"][-1] < 0.3
+    assert fz["persistencia"][-1] < 0.6                               # el ruido se devuelve: antipersistente
+
+
+def test_examen_fisica_y_filtro_vivo():
+    t = list(range(100))
+    base = [1.0 if i % 2 else -1.0 for i in t]
+    fis = {"eficiencia": np.array([1.0 if i % 2 else 0.0 for i in t])}           # la eficiencia separa ganadoras
+    out = ba.examen_fisica(fis, t, base, 60, [r for r in base[:60]], [r for r in base[60:]])
+    assert out["eficiencia"]["usa"] and out["eficiencia"]["umbral"] == 0.5
+    df = _sesiones(10)
+    todo = {x: {"usa": False} for x in ("barrido", "estructura", "parcial", "reversion")}
+    todo["fisica"] = {"eficiencia": {"usa": True, "umbral": 2.0}}               # umbral imposible: bloquea
+    ba_g = ba.gatillo
+    try:
+        ba.gatillo = lambda df, d: (float(df["close"].iloc[-1]), float(df["close"].iloc[-1]) - d)
+        dec = ba.decidir(lectura_falsa(60), [], df, examen=todo)
+    finally:
+        ba.gatillo = ba_g
+    assert dec["tipo"] == "descartada" and "física" in dec["motivo"]
