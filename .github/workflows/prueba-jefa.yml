@@ -17,6 +17,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
+      - name: Prueba de entrega al chat nuevo
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          python -c "
+          import ballena_dorada as bd
+          print('ENTREGA', bd.enviar_telegram('✅ Prueba: desde ahora recibes los mensajes de la jefa aquí.', chats=['5880373359']))
+          "
       - name: Estado real de la jefa (solo lectura)
         uses: actions/cache/restore@v4
         with:
