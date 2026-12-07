@@ -2153,7 +2153,8 @@ def decidir(L, votos, df15, pesos=None, examen=None):
                            + (["barrido de liquidez"] if pz["barrido"] else []),
                     "contra": [f"la lectura va {'a favor' if score * d > 0 else 'en contra'} (score {score:+.0f})"],
                     "riesgo_x": 0.5}
-        return {"tipo": "descartada", "motivo": motivo, "dir": int(np.sign(score)), "score": score, "paso": paso}
+        return {"tipo": "descartada", "motivo": motivo, "dir": int(np.sign(score)), "score": score, "paso": paso,
+                "frenada": paso == 2 and bool(gatillo(df15, int(np.sign(score)))) if df15 is not None and score else False}
 
     hi = ex.get("intradia") or {}
     si = senal_intradia(df15, tuple(hi["horario"])) if hi.get("usa") and hi.get("horario") else None
@@ -2688,6 +2689,14 @@ def ronda_jefa(mem, mandar=True, ahora=None):
     return enviados
 
 
+def _frenada_panel(mem, nombre, tf, motivo):
+    """La señal llegó pero una regla de riesgo la paró: que el panel lo diga en vez de 'falta la vela'."""
+    f = (mem.d.get("panel_tf") or {}).get(nombre, {}).get(tf)
+    if f is not None:
+        f["frenada"], f["paso"] = True, 2
+        f["falta"] = f"🚫 la vela rompió pero la frené: {motivo}"
+
+
 def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
     """La decision de la jefa en UNA temporalidad (5M, 15M o 1H) con el examen de esa temporalidad.
     Devuelve (mensajes enviados, abrio operacion)."""
@@ -2746,10 +2755,12 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
             (pd.Timestamp(ahora) if ahora is not None else pd.Timestamp.now(tz="UTC")) - pd.Timestamp(perd) < \
             pd.Timedelta(minutes=16 * tfm):
         print(f"  {nombre} {NTF}: 🧘 sin revancha, hubo un stop hace poco (el examen dice que esperar gana)", flush=True)
+        _frenada_panel(mem, nombre, tf, "sin revancha tras un stop")
         return 0, False
     juntos = riesgo_correlado(mem.d.get("abiertas"), nombre, dec["dir"])
     if len(juntos) >= 2:
         print(f"  {nombre} {NTF}: ya hay {len(juntos)} operaciones que son la misma apuesta ({', '.join(juntos)})", flush=True)
+        _frenada_panel(mem, nombre, tf, f"misma apuesta que {', '.join(juntos)}")
         return 0, False
     if juntos:
         dec["riesgo_x"] = round(dec.get("riesgo_x", 1.0) * 0.5, 3)
@@ -2764,6 +2775,7 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
         if dec.get("estrellas", 1) < 3 or tmy != dec["dir"]:
             print(f"  {nombre} {NTF}: modo alineado · necesita ⭐⭐⭐ y {bd.NOMBRE_TF[MAYOR[tf]]} a favor "
                   f"(tiene {'⭐' * dec.get('estrellas', 1)}, mayor {tmy:+d})", flush=True)
+            _frenada_panel(mem, nombre, tf, "modo alineado: falta ⭐⭐⭐ o TF mayor a favor")
             return 0, False
         dec.setdefault("pro", []).append(f"{bd.NOMBRE_TF[MAYOR[tf]]} a favor (modo alineado, aprobado por el examen)")
     if tf != "15m":
@@ -2775,6 +2787,7 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
     tarde = llega_tarde(p, dec["dir"], precio_actual(clave))
     if tarde:
         print(f"  {nombre} {NTF}: {tarde}", flush=True)
+        _frenada_panel(mem, nombre, tf, f"llegó tarde: {tarde}")
         return 0, False
     bloqueo_capital = motivo_sin_capital(mem, nombre, abs(p["entrada"] - p["sl"]) * v)
     if bloqueo_capital:
@@ -2931,6 +2944,9 @@ def ficha_mercado(nombre, dec, L, df15, votos=(), bloqueo=None):
         else:
             f["falta"] = (f"retroceso {contra}/2 velas en contra; luego {accion.lower()} si una vela de 15M "
                           f"cierra {lado} la anterior")
+    if dec.get("frenada"):                                     # la vela SI rompio, pero un filtro la paro
+        f["paso"], f["frenada"] = 2, True
+        f["falta"] = f"🚫 la vela rompió pero la frené: {f['motivo']}"
     if bloqueo:
         f["falta"] += f" · ⛔ noticia {bloqueo['titulo']} a las {bloqueo['hora'].tz_convert(NY):%H:%M} NY"
     return f
@@ -2961,9 +2977,24 @@ def preparacion_pct(f):
     return round(p)
 
 
+def FRENOS_CORTOS(t):
+    for clave, corto in (("enjambre", "el enjambre no la aprueba"), ("física", "física (mercado con ruido)"),
+                         ("segundo cerebro", "segundo cerebro la ve floja"), ("Transformer", "el Transformer no la ve"),
+                         ("flujo", "flujo de órdenes en contra"), ("vela de giro", "sin vela de giro"),
+                         ("Squeeze", "sin squeeze"), ("revancha", "sin revancha tras un stop"),
+                         ("misma apuesta", "ya hay operaciones correlacionadas"), ("alineado", "falta ⭐⭐⭐ o TF mayor"),
+                         ("tarde", "el precio ya se fue"), ("capital", "riesgo muy alto para el capital"),
+                         ("contra la tendencia", "va contra la tendencia de 15M")):
+        if clave in t:
+            return corto
+    return t.replace("🚫 la vela rompió pero la frené: ", "")[:40]
+
+
 def falta_corto(f):
     """Lo que le falta a un mercado, en pocas palabras."""
     t = f.get("falta", "")
+    if f.get("frenada") or t.startswith("🚫"):
+        return "🚫 frenada: " + FRENOS_CORTOS(t)
     if "LISTA" in t:
         return "⚡ falta la vela que rompe"
     if "retroceso" in t and "/2" in t:

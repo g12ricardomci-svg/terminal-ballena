@@ -814,3 +814,12 @@ def test_examen_impulsor_y_cerebro(monkeypatch):
     cm = ba.cerebro_mercado("Oro (XAU)")
     assert cm["titulo"].startswith("🥇") and len(cm["impulsores"]) == 3
     assert all(k in ba.ESPECIALISTAS for k in ba.MERCADOS)
+
+
+def test_panel_dice_cuando_la_vela_rompio_y_se_freno():
+    f = {"falta": "🚫 la vela rompió pero la frené: 🐝 el enjambre no la aprueba (40% < 63%)", "frenada": True}
+    assert ba.falta_corto(f) == "🚫 frenada: el enjambre no la aprueba"
+    df = velas15()
+    fi = ba.ficha_mercado("NASDAQ 100", {"tipo": "descartada", "dir": 1, "score": 70, "paso": 2, "frenada": True,
+                                         "motivo": "física: orden 0.04 bajo su umbral"}, None, df)
+    assert fi["frenada"] and "frené" in fi["falta"] and "física" in ba.falta_corto(fi)
