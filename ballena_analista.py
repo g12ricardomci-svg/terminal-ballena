@@ -64,13 +64,27 @@ MERCADOS = {
     "DAX (GER40)": (None, "^GDAXI", None, "indice"),
     "Bitcoin": ("BTC/USD", "BTC-USD", "BTC/USDT", "cripto"),
     "EUR/USD": (None, "EURUSD=X", None, "forex"),
+    "GBP/USD": (None, "GBPUSD=X", None, "forex"),
+    "USD/JPY": (None, "JPY=X", None, "forex"),
+    "USD/CAD": (None, "CAD=X", None, "forex"),
+    "AUD/USD": (None, "AUDUSD=X", None, "forex"),
+    "Plata (XAG)": (None, "SI=F", None, "oro"),
+    "Petróleo WTI": (None, "CL=F", None, "energia"),
 }
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
 EXTRA_DORADA = {"S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
                 "DAX (GER40)": {"tipo": "indice", "yf": "^GDAXI", "spread": 1.2, "valor": 0.011},
                 # 0,01 lotes = 1.000 EUR: 1 pip (0,0001) = $0,10 · spread Vantage Standard ~1,3 pips
-                "EUR/USD": {"tipo": "forex", "yf": "EURUSD=X", "spread": 0.00013, "valor": 1000.0}}
-EXTERNOS = {"VIX": "^VIX", "DXY": "DX-Y.NYB", "BONO10": "^TNX", "NAS": "NQ=F"}
+                "EUR/USD": {"tipo": "forex", "yf": "EURUSD=X", "spread": 0.00013, "valor": 1000.0},
+                # 0,01 lotes = 1.000 unidades de la primera moneda; "valor" = $ por 1,0 de movimiento del precio
+                "GBP/USD": {"tipo": "forex", "yf": "GBPUSD=X", "spread": 0.00015, "valor": 1000.0},
+                "AUD/USD": {"tipo": "forex", "yf": "AUDUSD=X", "spread": 0.00015, "valor": 1000.0},
+                "USD/JPY": {"tipo": "forex", "yf": "JPY=X", "spread": 0.015, "valor": 6.7},      # 1.000 JPY ≈ $6,7
+                "USD/CAD": {"tipo": "forex", "yf": "CAD=X", "spread": 0.0002, "valor": 730.0},   # 1.000 CAD ≈ $730
+                # plata: 0,01 lotes = 50 onzas (Vantage 1 lote = 5.000 oz) · petroleo: 0,01 lotes = 10 barriles
+                "Plata (XAG)": {"tipo": "oro", "yf": "SI=F", "spread": 0.03, "valor": 50.0},
+                "Petróleo WTI": {"tipo": "energia", "yf": "CL=F", "spread": 0.03, "valor": 10.0}}
+EXTERNOS = {"VIX": "^VIX", "DXY": "DX-Y.NYB", "BONO10": "^TNX", "NAS": "NQ=F", "CRUDO": "CL=F"}
 FRED_BONO2 = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2"
 FRED_REAL10 = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFII10"   # rendimiento REAL a 10 anos (TIPS)
 TESORO_URL = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
@@ -86,6 +100,13 @@ IMPULSORES = {
               ("NAS", +1, "NASDAQ (apetito por riesgo)")],
     "cripto": [("NAS", +1, "NASDAQ"), ("DXY", -1, "Dólar (DXY)"), ("VIX", -1, "VIX (miedo)"),
                ("BONO2", -1, "Bono 2 años (Fed)")],
+    "energia": [("DXY", -1, "Dólar (DXY)"), ("NAS", +1, "NASDAQ (apetito por riesgo)"), ("VIX", -1, "VIX (miedo)")],
+    # pares con impulsores propios (si el mercado tiene los suyos, mandan sobre los de su familia)
+    "GBP/USD": [("DXY", -1, "Dólar (DXY)"), ("BONO2", -1, "Bono 2 años (Fed)"), ("VIX", -1, "VIX (miedo)")],
+    "AUD/USD": [("DXY", -1, "Dólar (DXY)"), ("NAS", +1, "NASDAQ (apetito por riesgo)"), ("VIX", -1, "VIX (miedo)")],
+    "USD/JPY": [("BONO10", +1, "Bono 10 años"), ("BONO2", +1, "Bono 2 años (Fed)"),
+                ("VIX", -1, "VIX (miedo: el yen es refugio)"), ("NAS", +1, "NASDAQ (apetito por riesgo)")],
+    "USD/CAD": [("DXY", +1, "Dólar (DXY)"), ("CRUDO", -1, "Petróleo (el CAD sube con él)"), ("VIX", +1, "VIX (miedo)")],
 }
 OHLCV = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
 
@@ -410,7 +431,7 @@ def escenarios(niv, s):
 def leer(nombre, h1, diario, ext, familia, noticias=None, eventos=None, analistas=None, extras=None):
     reg, vol = regimen(h1), volatilidad(h1)
     tend = tendencias(h1, diario)
-    inter = intermercado(familia, diario, ext)
+    inter = intermercado(nombre if nombre in IMPULSORES else familia, diario, ext)
     mod = modelo(h1)
     s = sesgo(tend, inter, mod, reg, noticias, analistas, extras)
     niv = niveles(h1)
@@ -577,10 +598,25 @@ def cargar(nombre):
 CALENDARIO_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 BUSQUEDAS = {"Oro (XAU)": "gold price", "NASDAQ 100": "Nasdaq stocks", "Dow Jones (US30)": "Dow Jones",
              "S&P 500": "S&P 500 stocks", "DAX (GER40)": "DAX German stocks", "Bitcoin": "bitcoin price",
-             "EUR/USD": "EUR/USD euro dollar"}
+             "EUR/USD": "EUR/USD euro dollar", "GBP/USD": "GBP/USD pound sterling",
+             "USD/JPY": "USD/JPY yen dollar", "USD/CAD": "USD/CAD canadian dollar loonie",
+             "AUD/USD": "AUD/USD australian dollar", "Plata (XAG)": "silver price", "Petróleo WTI": "crude oil price WTI"}
 YAHOO = {"Oro (XAU)": "GC=F", "NASDAQ 100": "^NDX", "Dow Jones (US30)": "^DJI", "S&P 500": "^GSPC",
-         "DAX (GER40)": "^GDAXI", "Bitcoin": "BTC-USD", "EUR/USD": "EURUSD=X"}
-PAISES = {"DAX (GER40)": ("USD", "EUR"), "EUR/USD": ("USD", "EUR")}
+         "DAX (GER40)": "^GDAXI", "Bitcoin": "BTC-USD", "EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X",
+         "USD/JPY": "JPY=X", "USD/CAD": "CAD=X", "AUD/USD": "AUDUSD=X", "Plata (XAG)": "SI=F", "Petróleo WTI": "CL=F"}
+PAISES = {"DAX (GER40)": ("USD", "EUR"), "EUR/USD": ("USD", "EUR"), "GBP/USD": ("USD", "GBP"),
+          "USD/JPY": ("USD", "JPY"), "USD/CAD": ("USD", "CAD"), "AUD/USD": ("USD", "AUD", "CNY")}
+# la otra moneda de cada par (regex) y si sube el par cuando sube ella (+1) o al reves (-1)
+MONEDA_PAR = {"EUR/USD": (r"\b(euro|eur|ecb|eurozone|lagarde)\b", 1),
+              "GBP/USD": (r"\b(pound|sterling|gbp|boe|bank of england|cable)\b", 1),
+              "AUD/USD": (r"\b(aussie|australian|aud|rba)\b", 1),
+              "USD/JPY": (r"\b(yen|jpy|boj|bank of japan)\b", -1),
+              "USD/CAD": (r"\b(loonie|canadian dollar|cad|boc|bank of canada)\b", -1)}
+METAL = {"Oro (XAU)": r"\b(gold|bullion|xau)\b", "Plata (XAG)": r"\b(silver|xag)\b"}
+P_CRUDO_ALC = re.compile(r"opec\+? .*(cut|curb|reduce)|supply (cut|disruption)|(inventor(y|ies)|stockpiles?) "
+                         r"(draw|fall|drop|decline)|sanctions? on .*oil|pipeline (attack|outage)", re.I)
+P_CRUDO_BAJ = re.compile(r"opec\+? .*(raise|boost|increase|hike) (output|production)|(inventor(y|ies)|stockpiles?) "
+                         r"(build|rise|jump|swell)|demand (worries|concerns|slump)", re.I)
 ALCISTAS = ["surge", "soar", "rally", "rallies", "jump", "gain", "record high", "all-time high", "beat", "rate cut",
             "cuts rates", "dovish", "easing", "stimulus", "approve", "approval", "inflow", "upgrade", "rebound",
             "bullish", "climb", "rise", "rose", "higher", "optimism", "deal reached", "ceasefire", "boom",
@@ -666,20 +702,27 @@ P_RECORTE = re.compile(r"\b(cuts? (interest )?rates?|rate cuts?|lowers? (interes
 P_SUBIDA = re.compile(r"\b(hikes? (interest )?rates?|rate hikes?|raises? (interest )?rates?)\b", re.I)
 
 
-def puntuar(titulo, familia):
+def puntuar(titulo, familia, mercado=None):
     """Sentimiento de un titular para ESE mercado: +1 alcista, -1 bajista, 0 neutro (lexico financiero)."""
+    usd = -MONEDA_PAR[mercado][1] if mercado in MONEDA_PAR else -1      # signo del par cuando sube el dolar
     if P_RECORTE.search(titulo):
-        return 1                                     # recorte de tasas: dolar abajo, activos (y EUR/USD) arriba
+        return -usd                                  # recorte de tasas: dolar abajo, activos (y EUR/USD) arriba
     if P_SUBIDA.search(titulo):
-        return -1
+        return usd
+    if familia == "energia":
+        if P_CRUDO_ALC.search(titulo):
+            return 1
+        if P_CRUDO_BAJ.search(titulo):
+            return -1
     a, b = len(P_ALC.findall(titulo)), len(P_BAJ.findall(titulo))
     if familia == "oro" and P_REF.search(titulo):
         return 1                                     # el miedo y los recortes de tasas empujan al oro
     t = titulo.lower()
     if familia == "oro" and re.search(r"\b(dollar|greenback|usd)\b", t) and not re.search(r"\b(gold|bullion|xau)\b", t):
         return -int(np.sign(a - b))                  # "el dolar sube" = el oro baja
-    if familia == "forex" and re.search(r"\b(dollar|greenback|usd)\b", t) and not re.search(r"\b(euro|eur)\b", t):
-        return -int(np.sign(a - b))                  # "el dolar sube" = EUR/USD baja
+    if familia == "forex" and re.search(r"\b(dollar|greenback|usd)\b", t) and \
+            not re.search(MONEDA_PAR.get(mercado, MONEDA_PAR["EUR/USD"])[0], t):
+        return usd * int(np.sign(a - b))             # "el dolar sube" = EUR/USD baja (USD/JPY sube)
     return int(np.sign(a - b))
 
 
@@ -720,21 +763,22 @@ def polaridad_ia(titulo, minimo=0.7):
     return c.get(titulo, 0)
 
 
-def puntuar_ia(titulo, familia):
+def puntuar_ia(titulo, familia, mercado=None):
     """El lexico manda; si no encuentra nada, la IA da la polaridad, traducida a la direccion de ESE mercado."""
-    p = puntuar(titulo, familia)
+    p = puntuar(titulo, familia, mercado)
     if p:
         return p
     q = polaridad_ia(titulo)
     if not q:
         return 0
     t = titulo.lower()
-    if familia == "oro":
-        return q if re.search(r"\b(gold|bullion|xau)\b", t) else 0      # el oro es refugio: solo si habla del oro
+    if familia == "oro":                                       # el oro es refugio: solo si habla del metal
+        return q if re.search(METAL.get(mercado, METAL["Oro (XAU)"]), t) else 0
     if familia == "forex":
-        if re.search(r"\b(euro|eur|ecb|eurozone)\b", t):
-            return q
-        return -q if re.search(r"\b(dollar|greenback|usd)\b", t) else 0
+        rx, sg = MONEDA_PAR.get(mercado, MONEDA_PAR["EUR/USD"])
+        if re.search(rx, t):
+            return sg * q
+        return -sg * q if re.search(r"\b(dollar|greenback|usd)\b", t) else 0
     return q
 
 
@@ -763,7 +807,12 @@ FEEDS_TRADING = ["https://www.fxstreet.com/rss/news", "https://www.investing.com
 CLAVES = {"Oro (XAU)": ["gold", "xau", "bullion"], "NASDAQ 100": ["nasdaq", "tech stocks", "ndx", "us100"],
           "Dow Jones (US30)": ["dow", "us30", "djia", "blue chip"], "S&P 500": ["s&p", "sp500", "spx", "wall street"],
           "DAX (GER40)": ["dax", "german stocks", "ger40", "european stocks"], "Bitcoin": ["bitcoin", "btc", "crypto"],
-          "EUR/USD": ["eur/usd", "eurusd", "euro", "ecb", "lagarde"]}
+          "EUR/USD": ["eur/usd", "eurusd", "euro", "ecb", "lagarde"],
+          "GBP/USD": ["gbp/usd", "gbpusd", "pound", "sterling", "boe", "bank of england"],
+          "USD/JPY": ["usd/jpy", "usdjpy", "yen", "boj", "bank of japan"],
+          "USD/CAD": ["usd/cad", "usdcad", "loonie", "canadian dollar", "bank of canada"],
+          "AUD/USD": ["aud/usd", "audusd", "aussie", "australian dollar", "rba"],
+          "Plata (XAG)": ["silver", "xag"], "Petróleo WTI": ["crude", "oil", "wti", "opec", "brent"]}
 FEEDS_ALGORITMOS = ["https://export.arxiv.org/rss/q-fin.TR", "https://export.arxiv.org/rss/q-fin.ST",
                     "https://export.arxiv.org/rss/q-fin.PM", "https://quantocracy.com/feed/", "https://quantpedia.com/feed/", "https://blog.quantinsti.com/rss/",
                     "https://alphaarchitect.com/feed/", "https://robotwealth.com/feed/", "https://hudsonthames.org/feed/"]
@@ -810,7 +859,7 @@ def investigacion_algoritmos(horas=24 * 7):
 
 def sentimiento(nombre, familia, lista=None):
     lista = titulares(nombre) if lista is None else lista
-    pts = [puntuar_ia(n["titulo"], familia) for n in lista]
+    pts = [puntuar_ia(n["titulo"], familia, nombre) for n in lista]
     con = [p for p in pts if p]
     score = float(np.mean(con)) if con else 0.0
     destacados = [(p, n["titulo"]) for p, n in zip(pts, lista) if p][:3]
@@ -846,7 +895,9 @@ NAVEGADOR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKi
                            "Chrome/124.0 Safari/537.36", "Accept": "application/json,text/plain,*/*"}
 GIGANTES = {"NVDA": "NVIDIA", "AAPL": "Apple", "MSFT": "Microsoft", "AMZN": "Amazon", "META": "Meta", "GOOGL": "Google"}
 COT_CODIGOS = {"Oro (XAU)": "088691", "NASDAQ 100": "209742", "S&P 500": "13874A", "Dow Jones (US30)": "124603",
-               "Bitcoin": "133741", "EUR/USD": "099741"}
+               "Bitcoin": "133741", "EUR/USD": "099741", "GBP/USD": "096742", "USD/JPY": "097741",
+               "USD/CAD": "090741", "AUD/USD": "232741", "Plata (XAG)": "084691", "Petróleo WTI": "067651"}
+COT_INVERSO = {"USD/JPY", "USD/CAD"}       # el COT es de la otra moneda: su extremo se lee al reves en el par
 COT_URL = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
 
 
@@ -1018,7 +1069,7 @@ def cot(codigo):
 
 
 STOCKTWITS = {"Bitcoin": "BTC.X", "NASDAQ 100": "QQQ", "S&P 500": "SPY", "Dow Jones (US30)": "DIA",
-              "DAX (GER40)": "EWG", "Oro (XAU)": "GLD", "EUR/USD": "FXE"}
+              "DAX (GER40)": "EWG", "Oro (XAU)": "GLD", "EUR/USD": "FXE", "Plata (XAG)": "SLV", "Petróleo WTI": "USO"}
 
 
 def masa_stocktwits(simbolo):
@@ -1056,6 +1107,19 @@ ESPECIALISTAS = {
                                           ("euro", "EURUSD=X", None, 0.7)]),
     "Bitcoin": ("₿ Cerebro de Bitcoin", [("Ethereum vs BTC", "ETH-USD", "BTC-USD", 2.0), ("ETF IBIT", "IBIT", None, 3.0),
                                        ("mineras de BTC (WGMI)", "WGMI", None, 4.0)]),
+    "GBP/USD": ("💷 Cerebro de la libra", [("FTSE 100", "^FTSE", None, 1.0), ("euro", "EURUSD=X", None, 0.5),
+                                         ("oro", "GC=F", None, 1.0)]),
+    "USD/JPY": ("💴 Cerebro del yen", [("Nikkei 225", "^N225", None, 1.5), ("bono 10 años EE. UU.", "^TNX", None, 2.0),
+                                     ("S&P futuros", "ES=F", None, 1.0)]),
+    "USD/CAD": ("🍁 Cerebro del dólar canadiense", [("petróleo", "CL=F", None, 2.0),
+                                                  ("Canadá vs EE. UU. (EWC vs SPY)", "EWC", "SPY", 1.0),
+                                                  ("dólar (UUP)", "UUP", None, 0.5)]),
+    "AUD/USD": ("🦘 Cerebro del dólar australiano", [("cobre", "HG=F", None, 1.5), ("mineras (BHP)", "BHP", None, 2.0),
+                                                   ("China (FXI)", "FXI", None, 2.0)]),
+    "Plata (XAG)": ("🥈 Cerebro de la plata", [("oro", "GC=F", None, 1.0), ("cobre", "HG=F", None, 1.5),
+                                             ("mineras de plata (SIL)", "SIL", None, 2.0)]),
+    "Petróleo WTI": ("🛢 Cerebro del petróleo", [("Brent", "BZ=F", None, 1.5), ("petroleras (XLE)", "XLE", None, 1.5),
+                                               ("gasolina", "RB=F", None, 2.0)]),
     "EUR/USD": ("💶 Cerebro del EUR/USD", [("Europa vs EE. UU. (EWG vs SPY)", "EWG", "SPY", 1.0),
                                          ("libra (GBP/USD)", "GBPUSD=X", None, 0.5), ("oro", "GC=F", None, 1.0)]),
 }
@@ -1096,8 +1160,10 @@ def cerebro_mercado(nombre):
             print(f"  ! {titulo} · {etiqueta}: {e}", flush=True)
             continue
         d = int(np.sign(cambio)) if abs(cambio) >= umbral else 0
-        out.append({"etiqueta": etiqueta, "cambio": cambio, "dir": d, "n": ex["n"], "acierto": ex["acierto"],
-                    "vota": ex["n"] >= 20 and ex["acierto"] >= 0.55})
+        signo = 1 if ex["acierto"] >= 0.55 else -1 if ex["acierto"] <= 0.45 else 0   # tambien vale si va al reves
+        out.append({"etiqueta": etiqueta, "cambio": cambio, "dir": d * signo, "n": ex["n"],
+                    "acierto": ex["acierto"] if signo >= 0 else 1 - ex["acierto"], "inverso": signo < 0,
+                    "vota": ex["n"] >= 20 and signo != 0})
     return {"titulo": titulo, "impulsores": out}
 
 
@@ -1113,6 +1179,7 @@ def lecturas_extra(nombre, familia):
                         "texto": f"{cm['titulo']} · {x['etiqueta']} {flecha}{abs(x['cambio']):.1f}% en 5d"
                                  + (f" → {'a favor de subir' if x['dir'] > 0 else 'a favor de bajar'}" if x["dir"] and x["vota"] else "")
                                  + f" (acierto {100 * x['acierto']:.0f}% en {x['n']} casos"
+                                 + (", relación inversa" if x.get("inverso") else "")
                                  + (")" if x["vota"] else ", solo informa)")})
     v = _cache("vix", 30, vix_estructura) if familia in ("indice", "cripto", "oro", "forex") else None
     if v:
@@ -1213,6 +1280,7 @@ def lecturas_extra(nombre, familia):
         c = _cache(f"cot_{nombre}", 12 * 60, lambda: cot(COT_CODIGOS[nombre]))
         if c:
             d = -1 if c["indice"] >= 90 else 1 if c["indice"] <= 10 else 0
+            d = -d if nombre in COT_INVERSO else d
             out.append({"fuente": "COT", "dir": d, "peso": 0.75,
                         "texto": f"COT ({c['fecha']}): grandes especuladores en el percentil {c['indice']:.0f} de 3 años, "
                                  f"cambio semanal {c['cambio']:+,.0f} contratos"
@@ -2518,7 +2586,7 @@ def noticias_importantes(mem, mandar=True):
             if k in vistos or not es_importante(n["titulo"]):
                 continue
             vistos.append(k)
-            p = puntuar_ia(n["titulo"], MERCADOS[nombre][3])
+            p = puntuar_ia(n["titulo"], MERCADOS[nombre][3], nombre)
             efecto = "posible impulso ▲" if p > 0 else "posible caída ▼" if p < 0 else "volatilidad: espera a que se calme"
             enviar(f"📰 {nombre} · {n['hora'].tz_convert(NY):%H:%M} NY · {efecto}\n{traducir(n['titulo'])[:160]}"
                    + aviso_operacion(mem.d.get("abiertas", {}).get(nombre), p), mandar)
@@ -2815,7 +2883,9 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
 # Mercados que se mueven juntos (signo: +1 igual, -1 al reves). Dos ventas en NASDAQ y S&P son casi la misma
 # apuesta: la segunda va a la mitad y la tercera no se abre.
 GRUPOS_CORR = [{"NASDAQ 100": 1, "S&P 500": 1, "Dow Jones (US30)": 1, "DAX (GER40)": 1},
-               {"Oro (XAU)": 1, "EUR/USD": 1}]
+               # todo lo que se mueve CONTRA el dolar (USD/JPY y USD/CAD van al reves)
+               {"Oro (XAU)": 1, "Plata (XAG)": 1, "EUR/USD": 1, "GBP/USD": 1, "AUD/USD": 1, "USD/CAD": -1,
+                "USD/JPY": -1}]
 
 
 def riesgo_correlado(abiertas, nombre, d):
