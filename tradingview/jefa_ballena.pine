@@ -56,6 +56,11 @@ usarRev    = input.bool(true, "Modo REVERSIÓN a la media (riesgo a la mitad)", 
 usarIntra  = input.bool(false, "Momentum de cierre (15:30 NY sigue a la mañana)", group = G5)
 verPanel   = input.bool(true, "Ver panel", group = G5)
 
+G6 = "Fórmula F (cuánto sube y cuánto retrocede)"
+horizF     = input.int(8, "Mirar hacia adelante (velas de 15M; 8 = 2 horas)", minval = 2, maxval = 48, group = G6)
+corteF     = input.int(20, "F fuerte desde (±)", minval = 5, maxval = 80, group = G6)
+verNiveles = input.bool(true, "Dibujar niveles esperados de subida y retroceso", group = G6)
+
 // ───────────────────────────── FAMILIA
 esOro = str.contains(syminfo.ticker, "XAU") or str.contains(syminfo.ticker, "GOLD") or str.contains(syminfo.ticker, "GC1")
 familia = familiaIn != "auto" ? familiaIn : syminfo.type == "crypto" ? "cripto" : esOro ? "oro" :
@@ -292,6 +297,41 @@ if tNY == 16 * 60
     cierreSes := close
     r1 := na
 
+// ───────────────────────────── FÓRMULA F: enjambre + reversión → cuánto sube y cuánto retrocede
+// F = ((enjambre▲ − enjambre▼) + (reversión▲ − reversión▼)) / 2   →   de −100 (todo bajista) a +100 (todo alcista)
+// Luego el propio gráfico mide qué pasó en las siguientes N velas cada vez que F estuvo en esa zona:
+//   subida = (máximo de las N velas − cierre) / ATR     retroceso = (cierre − mínimo de las N velas) / ATR
+fF = (enjAlc - enjBaj + revAlc - revBaj) / 2
+zonaF(float f) => f >= corteF ? 2 : f <= -corteF ? 0 : 1
+hhF = ta.highest(high, horizF)
+llF = ta.lowest(low, horizF)
+var array<float> sumSube = array.new_float(3, 0.0)
+var array<float> sumBaja = array.new_float(3, 0.0)
+var array<int> nZona = array.new_int(3, 0)
+var array<int> nArriba = array.new_int(3, 0)
+if barstate.isconfirmed and bar_index > horizF and not na(atr[horizF]) and atr[horizF] > 0
+    zp = zonaF(fF[horizF])
+    sube = (hhF - close[horizF]) / atr[horizF]
+    baja = (close[horizF] - llF) / atr[horizF]
+    array.set(sumSube, zp, array.get(sumSube, zp) + sube)
+    array.set(sumBaja, zp, array.get(sumBaja, zp) + baja)
+    array.set(nZona, zp, array.get(nZona, zp) + 1)
+    array.set(nArriba, zp, array.get(nArriba, zp) + (close > close[horizF] ? 1 : 0))
+zF = zonaF(fF)
+nF = array.get(nZona, zF)
+subeF = nF > 0 ? array.get(sumSube, zF) / nF : na
+bajaF = nF > 0 ? array.get(sumBaja, zF) / nF : na
+pArribaF = nF > 0 ? 100.0 * array.get(nArriba, zF) / nF : na
+nivSube = close + nz(subeF) * atr
+nivBaja = close - nz(bajaF) * atr
+var line lnSube = na
+var line lnBaja = na
+if barstate.islast and verNiveles and nF >= 30
+    line.delete(lnSube)
+    line.delete(lnBaja)
+    lnSube := line.new(bar_index, nivSube, bar_index + horizF, nivSube, color = color.new(color.lime, 30), style = line.style_dashed)
+    lnBaja := line.new(bar_index, nivBaja, bar_index + horizF, nivBaja, color = color.new(color.red, 30), style = line.style_dashed)
+
 // ───────────────────────────── 4) DECISIÓN
 d = score >= umbral ? 1 : score <= -umbral ? -1 : 0
 estirado = d != 0 and nz(z4h) * d >= estirMax
@@ -419,7 +459,7 @@ plot(e200, "EMA 200", color.new(color.purple, 40))
 plotshape(barrAlc, "Barrido alcista", shape.triangleup, location.belowbar, color.new(color.teal, 30), size = size.tiny)
 plotshape(barrBaj, "Barrido bajista", shape.triangledown, location.abovebar, color.new(color.maroon, 30), size = size.tiny)
 
-var table tb = table.new(position.top_right, 2, 11, bgcolor = color.new(color.black, 15), border_width = 1)
+var table tb = table.new(position.top_right, 2, 13, bgcolor = color.new(color.black, 15), border_width = 1)
 fila(int i, string a, string b, color c) =>
     table.cell(tb, 0, i, a, text_color = color.silver, text_size = size.small, text_halign = text.align_left)
     table.cell(tb, 1, i, b, text_color = c, text_size = size.small, text_halign = text.align_left)
@@ -443,6 +483,13 @@ if barstate.islast and verPanel
     n = nGana + nPierde
     fila(10, "📊 En este gráfico", n == 0 ? "sin operaciones" : str.tostring(n) + " ops · acierto " +
          str.tostring(100.0 * nGana / n, "#") + "% · " + str.tostring(sumR / n, "+#.00;-#.00") + "R/op", sumR >= 0 ? color.lime : color.red)
+    fTxt = str.tostring(fF, "+#;-#") + (zF == 2 ? " alcista" : zF == 0 ? " bajista" : " mixta")
+    fila(11, "🧮 Fórmula F", fTxt, zF == 2 ? color.lime : zF == 0 ? color.red : color.gray)
+    fila(12, "📏 Próx. " + str.tostring(horizF * 15 / 60.0, "#.#") + "h",
+         nF < 30 ? "midiendo (" + str.tostring(nF) + " casos)" :
+         "sube ~" + str.tostring(nivSube, format.mintick) + " (" + str.tostring(subeF, "#.0") + " ATR) · retrocede ~" +
+         str.tostring(nivBaja, format.mintick) + " (" + str.tostring(bajaF, "#.0") + " ATR) · cierra arriba " +
+         str.tostring(pArribaF, "#") + "% · " + str.tostring(nF) + " casos", color.white)
 
 var label aviso15 = na
 if timeframe.period != "15" and barstate.islast
