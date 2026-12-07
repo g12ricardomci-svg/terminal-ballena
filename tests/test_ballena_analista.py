@@ -494,3 +494,37 @@ def test_examen_fisica_y_filtro_vivo():
     finally:
         ba.gatillo = ba_g
     assert dec["tipo"] == "descartada" and "física" in dec["motivo"]
+
+
+def test_enjambre_consenso_y_examen():
+    assert ba.consenso({"rsi": True, "media": False}, {"rsi": 3.0, "media": 1.0}) == 0.75
+    assert ba.consenso({"rsi": True}, {"rsi": 0.0}) == 0.0
+    df = _sesiones(10)
+    ctx = ba.contexto_enjambre(df)
+    v = ba.votos_agentes(ctx, 300, 1, {"eficiencia": 0.0}, {int(ctx["hora"][300])})
+    assert set(v) == set(ba.AGENTES) and v["ritmo"] is True
+    # examen: el agente rsi separa ganadoras -> peso > 0 y el filtro se usa
+    n = 100
+    t = list(range(200, 200 + n))
+    ctx["rsi"] = np.array([60.0 if i % 2 else 40.0 for i in range(len(ctx["c"]))])
+    base = [1.0 if i % 2 else -1.0 for i in t]
+    out = ba.examen_enjambre(ctx, t, [1] * n, [i - 4 for i in t], base, 260, base[:60], base[60:], {})
+    assert out["pesos"]["rsi"] > 0 and out["usa"]
+
+
+def test_examen_piezas_trae_enjambre():
+    ex = ba.examen_piezas(_sesiones(12), 0.0)
+    assert ex and "enjambre" in ex and set(ex["enjambre"]["pesos"]) == set(ba.AGENTES)
+
+
+def test_enjambre_bloquea_en_vivo():
+    df = _sesiones(10)
+    todo = {x: {"usa": False} for x in ("barrido", "estructura", "parcial", "reversion")}
+    todo["enjambre"] = {"usa": True, "umbral": 1.01, "pesos": {"rsi": 1.0}, "horas": [], "umbrales": {}}
+    g0 = ba.gatillo
+    try:
+        ba.gatillo = lambda df, d: (float(df["close"].iloc[-1]), float(df["close"].iloc[-1]) - d)
+        dec = ba.decidir(lectura_falsa(60), [], df, examen=todo)
+    finally:
+        ba.gatillo = g0
+    assert dec["tipo"] == "descartada" and "enjambre" in dec["motivo"]
