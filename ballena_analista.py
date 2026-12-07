@@ -72,6 +72,7 @@ EXTRA_DORADA = {"S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valo
                 "EUR/USD": {"tipo": "forex", "yf": "EURUSD=X", "spread": 0.00013, "valor": 1000.0}}
 EXTERNOS = {"VIX": "^VIX", "DXY": "DX-Y.NYB", "BONO10": "^TNX", "NAS": "NQ=F"}
 FRED_BONO2 = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2"
+FRED_REAL10 = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFII10"   # rendimiento REAL a 10 anos (TIPS)
 TESORO_URL = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
               "{anio}/all?type=daily_treasury_yield_curve&field_tdr_date_value={anio}&page&_format=csv")
 # cada impulsor: (clave, signo esperado: +1 el mercado sube cuando sube el impulsor, -1 al reves, nombre)
@@ -523,6 +524,27 @@ def bono2():
     d["close"] = pd.to_numeric(d["close"], errors="coerce")
     d.index = pd.to_datetime(d["fecha"]).dt.tz_localize("UTC")
     return d.dropna(subset=["close"]).sort_index().tail(800)[["close"]]
+
+
+def rendimiento_real():
+    """Bono a 10 anos protegido contra la inflacion (TIPS): el impulsor clasico del oro (World Gold Council).
+    Si el rendimiento real baja, guardar oro cuesta menos y el oro tiende a subir."""
+    import io
+    try:
+        d = pd.read_csv(io.StringIO(_get(FRED_REAL10, timeout=10).text))
+        d.columns = ["fecha", "v"]
+    except Exception:                                          # FRED no responde: tabla oficial del Tesoro
+        partes = []
+        for anio in (datetime.now().year - 1, datetime.now().year):
+            x = pd.read_csv(io.StringIO(_get(TESORO_URL.format(anio=anio).replace(
+                "daily_treasury_yield_curve", "daily_treasury_real_yield_curve"), timeout=20).text))
+            col = next(c for c in x.columns if c.strip().upper() == "10 YR")
+            partes.append(x[["Date", col]].rename(columns={"Date": "fecha", col: "v"}))
+        d = pd.concat(partes)
+    d["v"] = pd.to_numeric(d["v"], errors="coerce")
+    d = d.dropna().assign(t=lambda x: pd.to_datetime(x["fecha"])).sort_values("t")
+    v = d["v"]
+    return {"nivel": float(v.iloc[-1]), "cambio5d": float(v.iloc[-1] - v.iloc[-6]), "fecha": str(d["fecha"].iloc[-1])}
 
 
 def cargar_externos():
@@ -1080,6 +1102,13 @@ def lecturas_extra(nombre, familia):
             out.append({"fuente": "liquidez stablecoins", "dir": d, "peso": 0.75,
                         "texto": f"Stablecoins: ${st['total'] / 1e9:.0f} mil millones · 7d {st['cambio7d']:+.2f}%"
                                  + (" → entra dinero a cripto" if d > 0 else " → sale dinero de cripto" if d < 0 else "")})
+    if familia == "oro":
+        rr = _cache("real10", 6 * 60, rendimiento_real)
+        if rr and "cambio5d" in rr:
+            d = 1 if rr["cambio5d"] <= -0.05 else -1 if rr["cambio5d"] >= 0.05 else 0
+            out.append({"fuente": "rendimiento real (TIPS)", "dir": d, "peso": 0.75,
+                        "texto": f"Rendimiento real 10 años {rr['nivel']:.2f}% · 5d {rr['cambio5d']:+.2f}"
+                                 + (" → baja: favorece al oro" if d > 0 else " → sube: frena al oro" if d < 0 else "")})
     if nombre in ("NASDAQ 100", "S&P 500", "Dow Jones (US30)"):
         dg = _cache("dix_gex", 6 * 60, dix_gex)
         if dg and "dix" in dg:
@@ -2118,8 +2147,9 @@ def decidir(L, votos, df15, pesos=None, examen=None):
         if not vela_giro(ov, hv, lv, cv, 2, d):
             return por_reversion("🕯 sin vela de giro (envolvente o martillo) a favor", 2)
         pro_extra.append("🕯 vela de giro a favor (Nison)")
-    if usa("estacional") and int(df15.index[-1].dayofweek) not in ex["estacional"]["dias"]:
-        return por_reversion(f"📅 hoy ({DIAS_ES[int(df15.index[-1].dayofweek)]}) no es día bueno en este mercado", 2)
+    dia_flojo = usa("estacional") and int(df15.index[-1].dayofweek) not in ex["estacional"]["dias"]
+    if dia_flojo:                                              # opera todos los dias: el dia flojo va a la mitad
+        contra_extra.append(f"📅 hoy ({DIAS_ES[int(df15.index[-1].dayofweek)]}) es día flojo en este mercado: riesgo a la mitad")
     if usa("meta") and ex["meta"].get("modelo"):
         try:
             dfm = df15.iloc[-400:]
@@ -2158,7 +2188,7 @@ def decidir(L, votos, df15, pesos=None, examen=None):
     pro, contra = razones(L, d)
     pro += pro_extra
     contra += contra_extra
-    mitad = estrellas == 1
+    mitad = estrellas == 1 or dia_flojo
     for x in L.get("extras", []):
         if x.get("dir"):
             (pro if x["dir"] == d else contra).append(x["fuente"])
