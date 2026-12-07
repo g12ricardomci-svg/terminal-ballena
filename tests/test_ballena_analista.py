@@ -682,3 +682,21 @@ def test_tasas_y_dolar_bien_traducidos():
     assert ba.puntuar("ECB hikes rates again", "indice") == -1
     assert ba.puntuar("Dollar rallies on strong payrolls", "oro") == -1
     assert ba.puntuar("Gold rallies to record", "oro") == 1
+
+
+def test_flujo_ordenes_btc(monkeypatch):
+    class R:
+        def __init__(self, d):
+            self.d = d
+
+        def json(self):
+            return {"data": self.d}
+
+    def falso(url, timeout=15, headers=None):
+        if "books" in url:
+            return R([{"bids": [["100", "5", "0", "1"], ["99.9", "5", "0", "1"]],
+                       "asks": [["100.1", "2", "0", "1"], ["120", "50", "0", "1"]]}])
+        return R([["t", "40", "60"]] * 12)                                       # [ts, venta, compra]
+    monkeypatch.setattr(ba.bd.requests, "get", falso)
+    f = ba.flujo_ordenes_btc()
+    assert abs(f["delta"] - 0.2) < 1e-9 and f["libro"] > 0.6                   # el muro de 120 no cuenta (> 0,5 %)

@@ -872,6 +872,25 @@ def derivados_btc():
             "oi_cambio": 100 * (oi_hoy / oi_ayer - 1) if oi_ayer else 0.0}
 
 
+def flujo_ordenes_btc():
+    """FLUJO DE ORDENES de Bitcoin, gratis (OKX publico), lo que ven Bookmap/ATAS/Sierra Chart:
+    - desequilibrio del libro (Cont, Kukanov y Stoikov 2014): compras vs ventas apoyadas a +-0,5 % del precio
+    - delta de agresores (CVD) de la ultima hora: compras a mercado vs ventas a mercado."""
+    base = "https://www.okx.com/api/v5"
+    g = lambda url: bd.requests.get(base + url, timeout=15, headers=NAVEGADOR).json()["data"]
+    libro = g("/market/books?instId=BTC-USDT&sz=400")[0]
+    bids = [(float(p), float(q)) for p, q, *_ in libro["bids"]]
+    asks = [(float(p), float(q)) for p, q, *_ in libro["asks"]]
+    medio = (bids[0][0] + asks[0][0]) / 2
+    cb = sum(q for p, q in bids if p >= medio * 0.995)
+    ca = sum(q for p, q in asks if p <= medio * 1.005)
+    tk = g("/rubik/stat/taker-volume?ccy=BTC&instType=CONTRACTS&period=5m")[:12]       # ultima hora
+    venta = sum(float(x[1]) for x in tk)
+    compra = sum(float(x[2]) for x in tk)
+    return {"libro": (cb - ca) / (cb + ca) if cb + ca else 0.0,
+            "delta": (compra - venta) / (compra + venta) if compra + venta else 0.0}
+
+
 # ----------------------------------------------------------------- 14) LO QUE CASI NADIE MIRA (fuentes publicas)
 def opciones_btc():
     """Opciones de BTC en Deribit: DVOL (el 'VIX' de Bitcoin) y su percentil de 1 ano, y el put/call del interes
@@ -1035,6 +1054,15 @@ def lecturas_extra(nombre, familia):
                                  f"put/call {op['put_call']:.2f}" + (" → mucha protección comprada: suele marcar suelos"
                                  if d > 0 else " → demasiada confianza" if d < 0 else "")
                                  + (" · ⚠ volatilidad extrema: riesgo a la mitad" if op["pct"] >= 90 else "")})
+        fo = _cache("flujo_btc", 5, flujo_ordenes_btc)
+        if fo and "libro" in fo and "delta" in fo:
+            lb, dl = fo["libro"], fo["delta"]
+            d = 1 if dl >= 0.1 and lb >= 0 else -1 if dl <= -0.1 and lb <= 0 else 0
+            out.append({"fuente": "flujo de órdenes BTC", "dir": d, "peso": 0.75,
+                        "texto": f"Flujo de órdenes: delta de agresores 1h {100 * dl:+.0f}% · libro ±0,5% "
+                                 f"{100 * lb:+.0f}% " + ("→ compradores agresivos y libro a favor" if d > 0 else
+                                                         "→ vendedores agresivos y libro en contra" if d < 0 else
+                                                         "→ equilibrado")})
         st = _cache("stablecoins", 60, liquidez_stablecoins)
         if st:
             d = 1 if st["cambio7d"] >= 0.5 else -1 if st["cambio7d"] <= -0.5 else 0

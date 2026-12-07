@@ -73,6 +73,7 @@ jobs:
           print("CHRONOS:", a.pronostico_ia([np.linspace(100, 110, 200), np.linspace(110, 100, 200)]))
           for t in ("Fed cuts rates as inflation cools", "Bitcoin plunges after exchange hack", "Gold steadies ahead of jobs data", "Dollar rallies on strong payrolls"):
               print("FINBERT:", t, "->", a.polaridad_ia(t), "| oro", a.puntuar_ia(t, "oro"), "| eurusd", a.puntuar_ia(t, "forex"))
+          print("FLUJO BTC:", a.flujo_ordenes_btc())
           print("STOCKTWITS:", a.masa_stocktwits("SPY"), a.masa_stocktwits("BTC.X"))
           print("TRADUCCION:", a.traducir("Fed signals rate cut as inflation cools; gold jumps to record high"))
           for nombre, fn in (("POLYMARKET", a.fed_polymarket), ("OPCIONES BTC", a.opciones_btc),
