@@ -530,9 +530,20 @@ def rendimiento_real():
     """Bono a 10 anos protegido contra la inflacion (TIPS): el impulsor clasico del oro (World Gold Council).
     Si el rendimiento real baja, guardar oro cuesta menos y el oro tiende a subir."""
     import io
-    d = pd.read_csv(io.StringIO(_get(FRED_REAL10, timeout=10).text))
-    d.columns = ["fecha", "v"]
-    v = pd.to_numeric(d["v"], errors="coerce").dropna()
+    try:
+        d = pd.read_csv(io.StringIO(_get(FRED_REAL10, timeout=10).text))
+        d.columns = ["fecha", "v"]
+    except Exception:                                          # FRED no responde: tabla oficial del Tesoro
+        partes = []
+        for anio in (datetime.now().year - 1, datetime.now().year):
+            x = pd.read_csv(io.StringIO(_get(TESORO_URL.format(anio=anio).replace(
+                "daily_treasury_yield_curve", "daily_treasury_real_yield_curve"), timeout=20).text))
+            col = next(c for c in x.columns if c.strip().upper() == "10 YR")
+            partes.append(x[["Date", col]].rename(columns={"Date": "fecha", col: "v"}))
+        d = pd.concat(partes)
+    d["v"] = pd.to_numeric(d["v"], errors="coerce")
+    d = d.dropna().assign(t=lambda x: pd.to_datetime(x["fecha"])).sort_values("t")
+    v = d["v"]
     return {"nivel": float(v.iloc[-1]), "cambio5d": float(v.iloc[-1] - v.iloc[-6]), "fecha": str(d["fecha"].iloc[-1])}
 
 
