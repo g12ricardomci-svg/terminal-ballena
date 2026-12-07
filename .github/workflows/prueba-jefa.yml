@@ -74,6 +74,7 @@ jobs:
           for t in ("Fed cuts rates as inflation cools", "Bitcoin plunges after exchange hack", "Gold steadies ahead of jobs data", "Dollar rallies on strong payrolls"):
               print("FINBERT:", t, "->", a.polaridad_ia(t), "| oro", a.puntuar_ia(t, "oro"), "| eurusd", a.puntuar_ia(t, "forex"))
           print("FLUJO BTC:", a.flujo_ordenes_btc())
+          print("REAL10:", a.rendimiento_real())
           try:
               print("DIX:", a.dix_gex())
           except Exception as e:

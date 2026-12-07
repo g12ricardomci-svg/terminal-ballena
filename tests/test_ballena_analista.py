@@ -790,3 +790,11 @@ def test_vela_giro_y_squeeze():
     c[-30:] = c[-31] + rng.normal(0, 0.01, 30)                           # se queda quieto: squeeze
     df = pd.DataFrame({"open": c, "high": c + 0.6, "low": c - 0.6, "close": c}, index=idx)
     assert ba.squeeze_ttm(df)[-1]
+
+
+def test_rendimiento_real(monkeypatch):
+    class R:
+        text = "DATE,DFII10\n" + "\n".join(f"2026-11-{d:02d},{1.9 - 0.02 * d:.2f}" for d in range(1, 11))
+    monkeypatch.setattr(ba, "_get", lambda *a, **k: R())
+    rr = ba.rendimiento_real()
+    assert rr["cambio5d"] == pytest.approx(-0.10) and rr["nivel"] == pytest.approx(1.70)
