@@ -580,3 +580,55 @@ def test_la_jefa_opera_en_1h_si_aprueba(tmp_path, monkeypatch):
     ab = mem.d["abiertas"]["NASDAQ 100"]
     assert ab["tf"] == "1H" and ab["expira_min"] == 96 * 60
     assert mem.d["panel"]["NASDAQ 100"]["tf"] == "1h"
+
+
+def test_tendencia_mayor_sin_futuro():
+    idx = pd.date_range("2026-11-01", periods=24 * 12 * 10, freq="5min", tz="UTC")
+    c = pd.Series(np.linspace(100, 200, len(idx)), index=idx)
+    df = pd.DataFrame({"open": c, "high": c + 1, "low": c - 1, "close": c, "volume": 1.0})
+    tm = ba.tendencia_mayor(df)
+    assert tm[-1] == 1 and set(np.unique(tm)) <= {-1, 0, 1}
+    # cambiar el futuro no cambia lo de antes
+    df2 = df.copy()
+    df2.iloc[-50:, :4] = 1.0
+    assert (ba.tendencia_mayor(df2)[:-60] == tm[:-60]).all()
+
+
+def test_tf_modo_alineado():
+    assert ba.tf_aprobada({"n": 40, "gestion": {"r": 0.2, "r_reciente": 0.1}}) == "todo"
+    assert ba.tf_aprobada({"n": 40, "gestion": {"r": -0.1, "r_reciente": -0.1}, "alineado": {"usa": True}}) == "alineado"
+    assert ba.tf_aprobada({"n": 40, "gestion": {"r": -0.1, "r_reciente": -0.1}, "alineado": {"usa": False}}) == ""
+
+
+def test_alineado_pide_tres_estrellas(tmp_path, monkeypatch):
+    enviados = []
+    monkeypatch.setattr(ba, "enviar", lambda m, mandar=True, encabezado=None: enviados.append((encabezado or "") + m))
+    monkeypatch.setattr(ba, "calendario", lambda: [])
+    monkeypatch.setattr(ba.bd, "mercado_abierto", lambda tipo, ahora=None: True)
+    monkeypatch.setattr(ba, "MERCADOS", {"NASDAQ 100": ba.MERCADOS["NASDAQ 100"]})
+    monkeypatch.setattr(ba, "recolectar", lambda n, ahora=None: ([voto()], {}))
+    monkeypatch.setattr(ba, "examen_cacheado", lambda *a, **k: None)
+    alineado = {"n": 40, "gestion": {"r": -0.1, "r_reciente": -0.1}, "alineado": {"usa": True}}
+    monkeypatch.setattr(ba, "examen_tf", lambda mem, n, c, tf, horas=12: alineado if tf == "5m" else None)
+    v = velas15()
+    v5 = v.copy()
+    v5.index = pd.date_range(end=v.index[-1], periods=len(v), freq="5min")
+    sube = pd.DataFrame({"close": np.linspace(50, 200, 80)},
+                        index=pd.date_range(end=v.index[-1], periods=80, freq="1h"))
+    monkeypatch.setattr(ba.bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    monkeypatch.setattr(ba.bd, "obtener", lambda c, tf: v5 if tf == "5m" else sube if tf == "1h" else v.iloc[:0])
+    monkeypatch.setattr(ba, "datos_atrasados", lambda *a, **k: 0)
+    monkeypatch.setattr(ba, "lectura_cacheada", lambda n, max_min=60: lectura_falsa(30))      # solo 1 estrella
+    mem = ba.Memoria(str(tmp_path / "e.json"))
+    assert ba.ronda_jefa(mem) == 0 and "NASDAQ 100" not in mem.d["abiertas"]
+    mem.d["usados"] = []
+    monkeypatch.setattr(ba, "lectura_cacheada", lambda n, max_min=60: lectura_falsa(70))      # 3 estrellas
+    assert ba.ronda_jefa(mem) == 1 and "· 5M" in enviados[-1] and "⭐⭐⭐" in enviados[-1]
+
+
+def test_medio_kelly():
+    assert ba.kelly_x(None) == 1.0
+    assert ba.kelly_x({"gestion": {"acierto": 0.6, "tp_r": 2.0}}) == 1.0          # ventaja grande: 2 % completo
+    assert abs(ba.kelly_x({"gestion": {"acierto": 0.42, "tp_r": 1.5}}) - 0.833) < 0.01   # f* = 0,033 -> x0,83
+    assert ba.kelly_x({"gestion": {"acierto": 0.40, "tp_r": 1.5}}) == 0.25        # f* = 0: lo minimo
+    assert ba.kelly_x({"gestion": {"acierto": 0.2, "tp_r": 1.5}}) == 0.25         # sin ventaja: lo minimo

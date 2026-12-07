@@ -1012,6 +1012,17 @@ CAPITAL = {"inicial": float(os.environ.get("CAPITAL_INICIAL", "50")), "riesgo_pc
            "max_abiertas": 3, "max_por_familia": 2}    # sin amontonar riesgo en mercados que se mueven juntos
 
 
+def kelly_x(ex):
+    """Medio Kelly (Ernest Chan, Quantitative Trading) con el acierto y el TP del examen: f* = p - (1-p)/b.
+    Devuelve el multiplicador del riesgo (0,25 a 1): nunca sube del 2 %, solo lo baja si la ventaja es pequeña."""
+    g = (ex or {}).get("gestion") or {}
+    p, b = g.get("acierto"), g.get("tp_r")
+    if not p or not b:
+        return 1.0
+    f = p - (1 - p) / b
+    return float(np.clip(0.5 * f / (CAPITAL["riesgo_pct"] / 100), 0.25, 1.0))
+
+
 def lotes_para(capital, riesgo_usd_001):
     """Lotes para arriesgar el 2 % del capital (minimo 0,01). Interes compuesto: crece la cuenta, crecen los lotes."""
     if riesgo_usd_001 <= 0:
@@ -1339,6 +1350,20 @@ def examen_enjambre(ctx, t_base, d_base, k_base, base, corte, b1, b2, fis_ex):
             "horas": sorted(buenas), "umbrales": u}
 
 
+MAYOR = {"5m": "1h", "15m": "1h", "1h": "4h"}
+
+
+def tendencia_mayor(df):
+    """La tendencia de la temporalidad MAYOR (1H para 5M/15M, 4H para 1H) vela a vela, sin mirar el futuro:
+    +1 si el cierre de la ultima vela mayor YA cerrada esta sobre su EMA 50, -1 si esta debajo."""
+    paso = (df.index[1:] - df.index[:-1]).median() if len(df) > 2 else pd.Timedelta(minutes=15)
+    regla = "4h" if paso >= pd.Timedelta(hours=1) else "1h"
+    c = df["close"].resample(regla, label="right", closed="left").last().dropna()
+    t = np.sign(c - c.ewm(span=50, adjust=False).mean())
+    t = t.reindex(df.index + paso, method="ffill")           # la vela mayor cuenta solo cuando ya cerro
+    return np.nan_to_num(t.to_numpy())
+
+
 def examen_piezas(df, coste):
     """EXAMEN EN LINEA con el historial real de 15M: ¿cada pieza nueva mejora a la jefa en este mercado?
     La direccion de fondo se aproxima con la EMA 50/200 de 15M (la lectura completa no existe hacia atras)."""
@@ -1403,7 +1428,10 @@ def examen_piezas(df, coste):
     # VALIDACION FUERA DE MUESTRA: se elige con el 60 % mas antiguo y solo se usa si tambien gana en el 40 % reciente
     corte = t_base[int(len(t_base) * 0.6)] if len(t_base) >= 10 else len(c)
     base_t = list(zip(t_base, base))
-    partes = lambda xs: ([r for t, r in xs if t < corte], [r for t, r in xs if t >= corte])
+    # EMBARGO (Lopez de Prado, Advances in Financial ML): las operaciones abiertas justo antes del corte siguen vivas
+    # despues; se deja un hueco de 24 velas para que lo "reciente" no comparta informacion con lo antiguo
+    emb = 24
+    partes = lambda xs: ([r for t, r in xs if t < corte], [r for t, r in xs if t >= corte + emb])
     b1, b2 = partes(base_t)
 
     def mejora(sub):
@@ -1433,6 +1461,14 @@ def examen_piezas(df, coste):
     res["reversion"]["usa"] = len(rev) >= 10 and len(r2_) >= 3 and med(r1_) > 0.05 and med(r2_) > 0.05
     fis = fisica(df)
     res["fisica"] = examen_fisica(fis, t_base, base, corte, b1, b2)
+    try:                                                         # entradas A FAVOR de la temporalidad mayor
+        tm = tendencia_mayor(df)
+        ali = [(t, r) for t, d_, r in zip(t_base, d_base, base) if tm[t] == d_]
+        a1, a2 = partes(ali)
+        res["alineado"] = {"n": len(ali), "r": med(vals(ali)), "r_reciente": med(a2),
+                           "usa": len(a1) >= 10 and len(a2) >= 5 and med(a1) > 0.05 and med(a2) > 0.05}
+    except Exception:
+        res["alineado"] = {"n": 0, "r": 0.0, "r_reciente": 0.0, "usa": False}
     res["enjambre"] = examen_enjambre(contexto_enjambre(df, est, fis), t_base, d_base, k_base, base, corte, b1, b2,
                                       res["fisica"])
     return res
@@ -1733,7 +1769,8 @@ def texto_decision(nombre, dec, L, capital=None):
     r_usd = riesgo * valor_001(nombre)
     cap = capital or CAPITAL["inicial"]
     lot = lotes_para(cap * dec.get("riesgo_x", 1.0), r_usd)
-    li = [f"{'⭐' * dec['estrellas']} {dec['titulo']} · {nombre} · 15M · score {dec['score']:+.0f}",
+    li = [f"{'⭐' * dec['estrellas']} {dec['titulo']} · {nombre} · {bd.NOMBRE_TF.get(dec['plan'].get('tf', '15m'), '15M')} · "
+          f"score {dec['score']:+.0f}",
           f"🎯 Entrada {f(p['entrada'])} · TP {f(p['tp'])} · SL {f(p['sl'])} (1:{premio / riesgo:.1f})",
           f"💵 {lot:.2f} lotes · arriesgas ${r_usd * lot / 0.01:.2f} → ganas ${premio * valor_001(nombre) * lot / 0.01:.2f}",
           f"⏱ Válida entre {f(p['entrada'] - d * 0.5 * riesgo)} y {f(p['entrada'] + d * 0.3 * riesgo)}"]
@@ -2139,6 +2176,22 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
         return 0, False
     p = dec["plan"]
     p["tf"] = tf
+    kx = kelly_x(ex)
+    if kx < 1.0:
+        dec["riesgo_x"] = round(dec.get("riesgo_x", 1.0) * kx, 3)
+        dec.setdefault("contra", []).append(f"medio Kelly del examen: riesgo x{kx:.2f}")
+    if tf != "15m" and (mem.d.get("tf_modo", {}).get(nombre, {}).get(tf) == "alineado"):
+        try:
+            mayor = bd.solo_cerradas(bd.obtener(clave, MAYOR[tf]), MAYOR[tf], ahora)
+            cm = mayor["close"]
+            tmy = int(np.sign(cm.iloc[-1] - cm.ewm(span=50, adjust=False).mean().iloc[-1]))
+        except Exception:
+            tmy = 0
+        if dec.get("estrellas", 1) < 3 or tmy != dec["dir"]:
+            print(f"  {nombre} {NTF}: modo alineado · necesita ⭐⭐⭐ y {bd.NOMBRE_TF[MAYOR[tf]]} a favor "
+                  f"(tiene {'⭐' * dec.get('estrellas', 1)}, mayor {tmy:+d})", flush=True)
+            return 0, False
+        dec.setdefault("pro", []).append(f"{bd.NOMBRE_TF[MAYOR[tf]]} a favor (modo alineado, aprobado por el examen)")
     if tf != "15m":
         if dec.get("modo") == "REVERSIÓN":
             p["expira_min"] = 5 * tfm
@@ -2190,21 +2243,30 @@ def examen_tf(mem, nombre, clave, tf, horas=12):
 
 
 def tf_aprobada(res):
-    """Una temporalidad se opera solo si gana en el examen, también en lo más reciente."""
+    """Una temporalidad se opera entera si gana en el examen (también en lo más reciente). Si no, pero las entradas
+    A FAVOR de la temporalidad mayor sí ganan, se opera en modo "alineado": solo ⭐⭐⭐ y a favor de la mayor.
+    Devuelve "todo", "alineado" o "" (no se opera)."""
     g = (res or {}).get("gestion") or {}
-    return bool(res) and res.get("n", 0) >= 20 and g.get("r", 0) > 0.05 and g.get("r_reciente", 0) > 0
+    if bool(res) and res.get("n", 0) >= 20 and g.get("r", 0) > 0.05 and g.get("r_reciente", 0) > 0:
+        return "todo"
+    if (res or {}).get("alineado", {}).get("usa"):
+        return "alineado"
+    return ""
 
 
 def tfs_activos(mem, nombre, clave, mandar=True):
     """15M siempre; 5M y 1H solo si aprueban su examen. Avisa cuando una temporalidad entra o sale."""
     activas = ["15m"]
+    modos = mem.d.setdefault("tf_modo", {}).setdefault(nombre, {})
     for tf in TFS_JEFA:
-        if tf != "15m" and tf_aprobada(examen_tf(mem, nombre, clave, tf)):
-            activas.append(tf)
+        if tf != "15m":
+            modos[tf] = tf_aprobada(examen_tf(mem, nombre, clave, tf))
+            if modos[tf]:
+                activas.append(tf)
     previas = mem.d.setdefault("tfs", {}).get(nombre)
     if previas is None or sorted(previas) != sorted(activas):
         res = {tf: (mem.d.get("examen_tf", {}).get(nombre, {}).get(tf) or {}).get("res") for tf in TFS_JEFA if tf != "15m"}
-        partes = [f"{bd.NOMBRE_TF[tf]} {'✅' if tf in activas else '❌'}"
+        partes = [f"{bd.NOMBRE_TF[tf]} {'✅' if modos.get(tf) == 'todo' else '⭐⭐⭐ alineado' if modos.get(tf) else '❌'}"
                   + (f" ({res[tf]['gestion']['r']:+.2f}R/op)" if res.get(tf) and res[tf].get("gestion") else "")
                   for tf in TFS_JEFA if tf != "15m"]
         enviar(f"⏱ {nombre}: opero en {', '.join(bd.NOMBRE_TF[t] for t in activas)} · " + " · ".join(partes), mandar)
