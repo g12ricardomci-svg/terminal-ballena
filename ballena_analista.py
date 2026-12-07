@@ -1995,6 +1995,24 @@ def motivo_sin_capital(mem, nombre, riesgo_001):
     return ""
 
 
+def velas_15m_frescas(clave, ahora=None, intentos=12, espera=3.0):
+    """Las velas cerradas de 15M, esperando unos segundos a que el proveedor publique la que ACABA de cerrar
+    (asi la senal sale al instante del cierre y no 15 minutos tarde)."""
+    df = bd.solo_cerradas(bd.obtener(clave, "15m"), "15m", ahora)
+    if ahora is not None:
+        return df
+    for _ in range(intentos):
+        fin = pd.Timestamp.now(tz="UTC").floor("15min") - pd.Timedelta(minutes=15)
+        if df is None or df.empty or df.index[-1] >= fin:
+            return df
+        if (pd.Timestamp.now(tz="UTC") - fin).total_seconds() > 15 * 60 + 60:
+            return df                                         # ya no es el cierre recien hecho: no esperes
+        time.sleep(espera)
+        bd._CACHE.pop((clave, "15m"), None)
+        df = bd.solo_cerradas(bd.obtener(clave, "15m"), "15m", ahora)
+    return df
+
+
 def ronda_jefa(mem, mandar=True, ahora=None):
     """Una pasada: sigue las operaciones abiertas y busca la mejor decision en cada mercado abierto."""
     enviados = 0
@@ -2055,7 +2073,7 @@ def ronda_jefa(mem, mandar=True, ahora=None):
         if stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"]:
             continue                                         # protege el capital: no mas entradas hoy
         try:
-            df15 = bd.solo_cerradas(bd.obtener(clave, "15m"), "15m", ahora)
+            df15 = velas_15m_frescas(clave, ahora)
         except Exception:
             df15 = None
         if df15 is None or len(df15) < 30:
@@ -2103,6 +2121,10 @@ def ronda_jefa(mem, mandar=True, ahora=None):
             enviados += 1
             continue
         enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar, encabezado=franja(dec["dir"]))
+        if ahora is None:
+            cierre = df15.index[-1] + pd.Timedelta(minutes=15)
+            print(f"  ⏱ señal de {nombre} enviada {(pd.Timestamp.now(tz='UTC') - cierre).total_seconds():.0f} s "
+                  f"después del cierre de la vela", flush=True)
         mem.d["abiertas"][nombre] = {"dir": dec["dir"], "entrada": p["entrada"], "tp": p["tp"], "sl": p["sl"],
                                      "valor": v, "lotes": lotes_para(mem.d["capital"] * dec.get("riesgo_x", 1.0),
                                                                      abs(p["entrada"] - p["sl"]) * v),
@@ -2328,10 +2350,10 @@ def correr_jefa(a):
     while True:
         print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa {len(MERCADOS)} mercados", flush=True)
         try:
+            print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)     # primero las entradas: sin demora
             lecturas_programadas(mem, a.enviar)
             noticias_importantes(mem, a.enviar)
             resumen_algoritmos(mem, a.enviar)
-            print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)
             panel_periodico(mem, a.enviar, cada=a.panel)
         except Exception as e:
             print(f"  ! Error en la ronda: {e}", flush=True)
@@ -2347,7 +2369,7 @@ def correr_jefa(a):
         if time.time() - mem.d.get("riki_t", 0) > 24 * 3600:
             preparar_riki(a.estado_riki)
             mem.d["riki_t"] = time.time()
-        time.sleep(seg - (time.time() % seg) + 25)
+        time.sleep(seg - (time.time() % seg) + 2)                    # 2 s despues del cierre de la vela
 
 
 def toca_enviar(ahora=None, horas=(2, 8)):
