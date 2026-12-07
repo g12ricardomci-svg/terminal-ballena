@@ -1350,16 +1350,23 @@ def senal_reversion(o, c, alc, baj, m, a, i, minimo=55.0):
     return None
 
 
-def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False, be=False):
+def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False, be=False, trail=None):
     """R neto (con spread) de una operacion abierta al cierre de la vela i. Con `parcial`: 50 % en 1R y SL a la
     entrada. Si una vela toca SL y TP a la vez, cuenta el SL (lo peor)."""
     r = abs(e - sl)
     if r <= 0:
         return None, i
     tp1, banco, resto, stop = e + d * r, 0.0, 1.0, sl
+    mejor = e
     for k in range(i + 1, min(len(c), i + 1 + max_velas)):
         if (l[k] <= stop) if d > 0 else (h[k] >= stop):
             return banco + resto * (stop - e) * d / r - coste / r, k
+        if trail:                                               # STOP DINAMICO: desde +1R sigue al precio a `trail` R
+            mejor = max(mejor, h[k]) if d > 0 else min(mejor, l[k])
+            if (mejor - e) * d >= r:
+                nuevo = mejor - d * trail * r
+                if (nuevo - stop) * d > 0:
+                    stop = nuevo
         if parcial and resto == 1.0 and ((h[k] >= tp1) if d > 0 else (l[k] <= tp1)):
             banco, resto, stop = 0.5, 0.5, e
         elif be and stop != e and ((h[k] >= tp1) if d > 0 else (l[k] <= tp1)):
@@ -1560,6 +1567,82 @@ def flujo_bvc(df, n=4, ventana=100):
     return (neto / tot.replace(0, np.nan)).to_numpy()
 
 
+# ----------------------------------------------------------------- 20) SEGUNDO CEREBRO (META-ETIQUETADO)
+# Lopez de Prado (Advances in Financial ML, cap. 3): un segundo modelo aprende de las senales PASADAS de la jefa
+# cuales acabaron en ganancia, mezclando todo lo que ella mide (fisica, flujo, tendencia, volatilidad, hora,
+# estructura). Solo filtra si, entrenado con lo antiguo, acierta en lo reciente que nunca vio.
+META_RASGOS = ("eficiencia", "orden", "persistencia", "flujo", "dist_ema200", "ema50_200", "volatilidad",
+               "hora_sin", "hora_cos", "impulso_4", "estructura")
+META_DIR = np.array([0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1], bool)      # los que cambian de signo con la direccion
+
+
+def rasgos_meta(df, est=None, fis=None):
+    """Matriz (velas x rasgos) para el segundo cerebro; los direccionales van en signo 'alcista'."""
+    c = df["close"].astype(float)
+    a = bd.atr(df).replace(0, np.nan)
+    e50, e200 = c.ewm(span=50).mean(), c.ewm(span=200).mean()
+    fis = fis if fis is not None else fisica(df)
+    est = est if est is not None else estructura(df)
+    try:
+        fl = flujo_bvc(df)
+    except Exception:
+        fl = np.full(len(df), np.nan)
+    hora = df.index.hour + df.index.minute / 60
+    cols = [fis["eficiencia"], fis["orden"], fis["persistencia"], fl,
+            ((c - e200) / a).to_numpy(), ((e50 - e200) / a).to_numpy(), (a / a.rolling(100, min_periods=20).mean()).to_numpy(),
+            np.sin(2 * np.pi * hora / 24), np.cos(2 * np.pi * hora / 24), ((c - c.shift(4)) / a).to_numpy(),
+            np.asarray(est["estr"], float)]
+    return np.column_stack([np.asarray(x, float) for x in cols])
+
+
+def _x_meta(F, ts, ds):
+    X = F[ts].copy()
+    X[:, META_DIR] *= np.asarray(ds, float)[:, None]
+    return X
+
+
+def modelo_meta(X, y, l2=1.0, iters=400, lr=0.3):
+    """Regresion logistica con L2 (numpy puro). Devuelve el modelo listo para guardar en JSON."""
+    mu = np.nanmean(X, 0)
+    sd = np.nanstd(X, 0)
+    sd[~np.isfinite(sd) | (sd == 0)] = 1.0
+    mu[~np.isfinite(mu)] = 0.0
+    Z = np.nan_to_num((X - mu) / sd)
+    Z = np.clip(Z, -5, 5)
+    w, b = np.zeros(Z.shape[1]), 0.0
+    y = np.asarray(y, float)
+    for _ in range(iters):
+        p = 1 / (1 + np.exp(-(Z @ w + b)))
+        w -= lr * (Z.T @ (p - y) / len(y) + l2 * w / len(y))
+        b -= lr * float(np.mean(p - y))
+    return {"mu": mu.tolist(), "sd": sd.tolist(), "w": w.tolist(), "b": b}
+
+
+def prob_meta(modelo, X):
+    Z = np.clip(np.nan_to_num((np.asarray(X, float) - np.array(modelo["mu"])) / np.array(modelo["sd"])), -5, 5)
+    return 1 / (1 + np.exp(-(Z @ np.array(modelo["w"]) + modelo["b"])))
+
+
+def examen_meta(F, t_base, d_base, base, corte, emb=24):
+    """Entrena con lo ANTIGUO, prueba en lo RECIENTE (con embargo). Si las senales que el modelo aprueba ganan mas
+    que todas en lo reciente, se usa: modelo final con todo el historial y umbral = mediana de sus probabilidades."""
+    t_base, d_base, base = np.asarray(t_base), np.asarray(d_base), np.asarray(base, float)
+    pas, rec = t_base < corte, t_base >= corte + emb
+    if pas.sum() < 40 or rec.sum() < 15:
+        return {"n": 0, "r": 0.0, "usa": False}
+    X = _x_meta(F, t_base, d_base)
+    m1 = modelo_meta(X[pas], base[pas] > 0)
+    p_pas, p_rec = prob_meta(m1, X[pas]), prob_meta(m1, X[rec])
+    u = float(np.median(p_pas))
+    ok = p_rec >= u
+    r_ok = float(np.mean(base[rec][ok])) if ok.sum() else 0.0
+    r_todo = float(np.mean(base[rec]))
+    usa = bool(ok.sum() >= 8 and r_ok > max(r_todo, 0) + 0.03)
+    final = modelo_meta(X, base > 0)
+    return {"n": int(ok.sum()), "r": r_ok, "r_todas": r_todo, "usa": usa, "modelo": final,
+            "umbral": float(np.median(prob_meta(final, X)))}
+
+
 def examen_piezas(df, coste):
     """EXAMEN EN LINEA con el historial real de 15M: ¿cada pieza nueva mejora a la jefa en este mercado?
     La direccion de fondo se aproxima con la EMA 50/200 de 15M (la lectura completa no existe hacia atras)."""
@@ -1573,6 +1656,7 @@ def examen_piezas(df, coste):
     neto, alc, baj, m, _ = reversion_votos(df, est)
     base, parc, con_barrido, con_estr, rev, contra_ema = [], [], [], [], [], []
     t_base, d_base, k_base = [], [], []                         # vela, direccion e inicio del retroceso
+    trail_r = []                                                # la misma entrada con STOP DINAMICO (1R detras)
     GESTIONES = [(t, b) for t in (1.0, 1.5, 2.0, 3.0) for b in (False, True)]
     gest = {g: [] for g in GESTIONES}
     i, libre = 250, 250
@@ -1599,6 +1683,7 @@ def examen_piezas(df, coste):
                 d_base.append(d)
                 k_base.append(k0)
                 parc.append(r2)
+                trail_r.append(simular(o, h, l, c, i, d, e, sl, e + d * 5 * abs(e - sl), coste, trail=1.0)[0])
                 for t_r, b_e in GESTIONES:
                     gest[(t_r, b_e)].append(simular(o, h, l, c, i, d, e, sl, e + d * t_r * abs(e - sl), coste,
                                                     be=b_e)[0])
@@ -1648,6 +1733,12 @@ def examen_piezas(df, coste):
     res["gestion"] = {"tp_r": mejor[0], "be": mejor[1], "r": med(gest[mejor]), "acierto": acierto(gest[mejor]),
                       "r_reciente": med(partes(g_t[mejor])[1]),
                       "tabla": {f"{t:g}R{' +BE' if b else ''}": round(med(gest[(t, b)]), 3) for t, b in GESTIONES}}
+    tr_t = list(zip(t_base, trail_r))
+    s1, s2 = partes(tr_t)
+    g1, g2 = partes(g_t[mejor])
+    res["trailing"] = {"n": len(trail_r), "r": med(trail_r), "r_reciente": med(s2),
+                       "usa": len(s1) >= 10 and len(s2) >= 5 and med(s1) > max(med(g1), 0) + 0.02
+                       and med(s2) > max(med(g2), 0) + 0.02}
     res["barrido"]["usa"] = res["barrido"]["n"] >= 8 and mejora(con_barrido)
     res["estructura"]["usa"] = res["estructura"]["n"] >= 8 and mejora(con_estr)
     res["contra_ema"]["bloquea"] = len(contra_ema) >= 10 and med(contra_ema) < min(b, 0.0)
@@ -1682,6 +1773,11 @@ def examen_piezas(df, coste):
         res["alineado"] = {"n": 0, "r": 0.0, "r_reciente": 0.0, "usa": False}
     res["enjambre"] = examen_enjambre(contexto_enjambre(df, est, fis), t_base, d_base, k_base, base, corte, b1, b2,
                                       res["fisica"])
+    try:
+        res["meta"] = examen_meta(rasgos_meta(df, est, fis), t_base, d_base, base, corte, emb)
+    except Exception as e:
+        print(f"  ! examen segundo cerebro: {e}", flush=True)
+        res["meta"] = {"n": 0, "r": 0.0, "usa": False}
     return res
 
 
@@ -1777,6 +1873,9 @@ def texto_examen(nombre, ex):
             + (" · no opera contra la tendencia de 15M" if ex.get("contra_ema", {}).get("bloquea") else "")
             + ("\n🔬 Física: " + ", ".join(FISICA[k] for k, v in ex["fisica"].items() if v["usa"])
                if any(v["usa"] for v in (ex.get("fisica") or {}).values()) else "")
+            + (f"\n🧩 Segundo cerebro: {ex['meta']['n']} ops · {ex['meta']['r']:+.2f}R (vs {ex['meta']['r_todas']:+.2f}R todas)"
+               if (ex.get("meta") or {}).get("usa") else "")
+            + (f"\n📈 Stop dinámico: {ex['trailing']['r']:+.2f}R/op" if (ex.get("trailing") or {}).get("usa") else "")
             + (f"\n📊 Flujo de órdenes: {ex['flujo']['n']} ops · {ex['flujo']['r']:+.2f}R"
                if (ex.get("flujo") or {}).get("usa") else "")
             + (f"\n🧠 Transformer: {ex['transformer']['n']} ops · {ex['transformer']['r']:+.2f}R"
@@ -1941,6 +2040,16 @@ def decidir(L, votos, df15, pesos=None, examen=None):
         if not np.isfinite(fl) or fl * d < 0.1:
             return por_reversion(f"📊 flujo de órdenes sin fuerza a favor ({100 * (fl if np.isfinite(fl) else 0):+.0f}%)", 2)
         pro_extra.append(f"📊 flujo de órdenes {100 * fl:+.0f}% a favor (compras/ventas agresivas)")
+    if usa("meta") and ex["meta"].get("modelo"):
+        try:
+            dfm = df15.iloc[-400:]
+            pm = float(prob_meta(ex["meta"]["modelo"], _x_meta(rasgos_meta(dfm), [len(dfm) - 1], [d]))[0])
+        except Exception:
+            pm = None
+        if pm is not None:
+            if pm < ex["meta"]["umbral"]:
+                return por_reversion(f"🧩 el segundo cerebro la ve floja ({100 * pm:.0f}% < {100 * ex['meta']['umbral']:.0f}%)", 2)
+            pro_extra.append(f"🧩 segundo cerebro: {100 * pm:.0f}% de probabilidad de ganar")
     if usa("transformer"):
         try:
             pr = pronostico_ia([df15["close"].to_numpy(float)[-256:]])
@@ -1961,6 +2070,9 @@ def decidir(L, votos, df15, pesos=None, examen=None):
         tope = e + d * g_ex["tp_r"] * abs(e - sl)
         if (tp - tope) * d > 0 or abs(tp - e) < abs(tope - e) * 0.8:
             tp, donde = float(tope), f"{g_ex['tp_r']:g}R (examen)"
+    trail = None
+    if usa("trailing"):                                         # el examen prefirio dejar correr con stop dinamico
+        tp, donde, trail = e + d * 5 * abs(e - sl), "5R con stop dinámico (examen)", 1.0
     a = abs(score)
     estrellas = 3 if a >= 60 else 2 if a >= 45 else 1
     pro, contra = razones(L, d)
@@ -1981,7 +2093,8 @@ def decidir(L, votos, df15, pesos=None, examen=None):
             "titulo": {3: "DECISIÓN FUERTE", 2: "DECISIÓN", 1: "OPORTUNIDAD (riesgo a la mitad)"}[estrellas],
             "plan": {"entrada": e, "tp": tp, "sl": sl, "tf": "15m", "donde": donde,
                      "tp1": e + d * abs(e - sl) if usa("parcial") and abs(tp - e) > abs(e - sl) * 1.05 else None,
-                     "be": bool(g_ex.get("be")) and abs(tp - e) > abs(e - sl) * 1.05},
+                     "be": bool(g_ex.get("be")) and abs(tp - e) > abs(e - sl) * 1.05 and not trail,
+                     "trail": trail},
             "a_favor": [v for v in votos if v["dir"] == d], "en_contra": [v for v in votos if v["dir"] == -d],
             "pro": pro, "contra": contra, "riesgo_x": 0.5 if mitad else 1.0}
 
@@ -2005,6 +2118,8 @@ def texto_decision(nombre, dec, L, capital=None):
           f"⏱ Válida entre {f(p['entrada'] - d * 0.5 * riesgo)} y {f(p['entrada'] + d * 0.3 * riesgo)}"]
     if p.get("tp1"):
         li.append(f"🎯 TP1 {f(p['tp1'])}: cierra 50% y SL a la entrada")
+    if p.get("trail"):
+        li.append(f"📈 Stop dinámico: desde {f(p['entrada'] + d * riesgo)} (+1R) el SL sigue al precio a 1R de distancia")
     if p.get("be"):
         li.append(f"🛡 En {f(p['entrada'] + d * riesgo)}: SL a la entrada")
     if dec.get("modo") == "REVERSIÓN":
@@ -2035,6 +2150,15 @@ def seguir(abierta, velas):
             return "sl"
         if (x["high"] >= tp) if d > 0 else (x["low"] <= tp):
             return "tp"
+        if abierta.get("trail"):
+            r0 = abierta.get("r0") or abs(abierta["entrada"] - sl)
+            mejor = abierta.get("mejor", abierta["entrada"])
+            mejor = max(mejor, x["high"]) if d > 0 else min(mejor, x["low"])
+            abierta["mejor"] = float(mejor)
+            nuevo = mejor - d * abierta["trail"] * r0
+            if (mejor - abierta["entrada"]) * d >= r0 and (nuevo - sl) * d >= 0.5 * r0:
+                abierta["sl_nuevo"], abierta["t_evento"] = float(nuevo), str(t)
+                return "trail"
         if tp1 is not None and ((x["high"] >= tp1) if d > 0 else (x["low"] <= tp1)):
             abierta["t_evento"] = str(t)
             return "tp1"
@@ -2310,6 +2434,14 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                 enviados += 1
                 mem.guardar()
                 continue
+            if res == "trail":
+                ab["sl"], ab["t"] = ab.pop("sl_nuevo"), ab.pop("t_evento", ab["t"])
+                asegura = (ab["sl"] - ab["entrada"]) * ab["dir"] / (ab.get("r0") or 1)
+                enviar(f"📈 STOP DINÁMICO · {'COMPRA' if ab['dir'] > 0 else 'VENTA'} {nombre}: sube el SL a "
+                       f"{bd.fmt(ab['sl'])} (aseguras {asegura:+.1f}R).\nSigue corriendo hacia {bd.fmt(ab['tp'])}.", mandar)
+                enviados += 1
+                mem.guardar()
+                continue
             if res == "tp1":
                 ab["tp1_ok"], ab["sl"], ab["t"] = True, ab["entrada"], ab.pop("t_evento", ab["t"])
                 banco = 0.5 * abs(ab["tp1"] - ab["entrada"]) * ab.get("valor", 0.01) * ab.get("lotes", 0.01) / 0.01
@@ -2328,7 +2460,8 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                     dia = f"{bd._ny(ahora):%Y-%m-%d}"
                     stops = mem.d.setdefault("stops", {})
                     stops[dia] = stops.get(dia, 0) + 1
-                txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛡 BREAK-EVEN: salió en la entrada" if ab.get("tp1_ok") or ab.get("be_ok")
+                txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🔒 STOP DINÁMICO: salió con ganancia asegurada" if ab.get("trail") and usd > 0
+                       else "🛡 BREAK-EVEN: salió en la entrada" if ab.get("tp1_ok") or ab.get("be_ok")
                        else "🛑 TOCÓ EL SL", "expira": "⌛ tiempo cumplido sin llegar: ciérrala a mano"}[res]
                 cap = mem.d["capital"]
                 enviar(f"{txt} · {'COMPRA' if ab['dir'] > 0 else 'VENTA'} {nombre} ({ab['tf']}) · entrada "
@@ -2409,6 +2542,13 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
     if kx < 1.0:
         dec["riesgo_x"] = round(dec.get("riesgo_x", 1.0) * kx, 3)
         dec.setdefault("contra", []).append(f"medio Kelly del examen: riesgo x{kx:.2f}")
+    juntos = riesgo_correlado(mem.d.get("abiertas"), nombre, dec["dir"])
+    if len(juntos) >= 2:
+        print(f"  {nombre} {NTF}: ya hay {len(juntos)} operaciones que son la misma apuesta ({', '.join(juntos)})", flush=True)
+        return 0, False
+    if juntos:
+        dec["riesgo_x"] = round(dec.get("riesgo_x", 1.0) * 0.5, 3)
+        dec.setdefault("contra", []).insert(0, f"ya tienes {juntos[0]} en la misma dirección (se mueven juntos): riesgo a la mitad")
     if tf != "15m" and (mem.d.get("tf_modo", {}).get(nombre, {}).get(tf) == "alineado"):
         try:
             mayor = bd.solo_cerradas(bd.obtener(clave, MAYOR[tf]), MAYOR[tf], ahora)
@@ -2447,10 +2587,28 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
                                  "tf": NTF,
                                  "fuentes": dec.get("fuentes", {}), "modo": dec.get("modo", "TENDENCIA"),
                                  "tp1": p.get("tp1"), "be": p.get("be", False),
+                                 "trail": p.get("trail"), "r0": abs(p["entrada"] - p["sl"]),
                                  "expira_min": p.get("expira_min", 24 * 60),
                                  "t": str(df15.index[-1] + pd.Timedelta(minutes=tfm - 1)),   # desde el cierre de la vela
                                  "t0": str(df15.index[-1] + pd.Timedelta(minutes=tfm - 1))}
     return 1, True
+
+
+# Mercados que se mueven juntos (signo: +1 igual, -1 al reves). Dos ventas en NASDAQ y S&P son casi la misma
+# apuesta: la segunda va a la mitad y la tercera no se abre.
+GRUPOS_CORR = [{"NASDAQ 100": 1, "S&P 500": 1, "Dow Jones (US30)": 1, "DAX (GER40)": 1},
+               {"Oro (XAU)": 1, "EUR/USD": 1}]
+
+
+def riesgo_correlado(abiertas, nombre, d):
+    """Operaciones abiertas en mercados del mismo grupo que equivalen a la misma direccion."""
+    out = []
+    for g in GRUPOS_CORR:
+        if nombre in g:
+            for otro, ab in (abiertas or {}).items():
+                if otro != nombre and otro in g and ab.get("dir") * g[otro] == d * g[nombre]:
+                    out.append(otro)
+    return out
 
 
 TFS_JEFA = ("15m", "1h", "5m")          # la jefa busca oportunidades en todas; opera solo en las que aprueban
@@ -2460,14 +2618,14 @@ def examen_tf(mem, nombre, clave, tf, horas=12):
     """El examen en linea de la jefa en otra temporalidad (5M o 1H), con su propio historial real."""
     exs = mem.d.setdefault("examen_tf", {}).setdefault(nombre, {})
     x = exs.get(tf)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and x.get("v") == 3:
+    if x and time.time() - x.get("t", 0) < horas * 3600 and x.get("v") == 4:
         return x.get("res")
     try:
         res = examen_piezas(bd.historial(clave, tf), float(bd.MERCADOS[clave].get("spread", 0.0)))
     except Exception as e:
         print(f"  ! examen {nombre} {tf}: {e}", flush=True)
         res = None
-    exs[tf] = {"t": time.time(), "res": res, "v": 3}
+    exs[tf] = {"t": time.time(), "res": res, "v": 4}
     return res
 
 
@@ -2508,7 +2666,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 3):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 4):
         return x.get("res")
     try:
         hist = bd.historial(clave, "15m")
@@ -2517,13 +2675,13 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
         if res is not None:
             res["intradia"] = examen_intradia(hist, coste, horario_intradia(nombre))
             res["en_5m"] = examen_5m(clave, coste)
-            res["v"] = 3
+            res["v"] = 4
     except Exception as e:
         print(f"  ! examen {nombre}: {e}", flush=True)
         res = None
     usa = lambda r: sorted([k for k in ("barrido", "estructura", "parcial", "reversion") if r and r[k]["usa"]]
                            + [f"física {k}" for k, v in ((r or {}).get("fisica") or {}).items() if v.get("usa")]
-                           + [k for k in ("enjambre", "intradia", "transformer", "flujo") if ((r or {}).get(k) or {}).get("usa")])
+                           + [k for k in ("enjambre", "intradia", "transformer", "flujo", "meta", "trailing") if ((r or {}).get(k) or {}).get("usa")])
     if res and (not x or usa(x.get("res")) != usa(res)):
         enviar(texto_examen(nombre, res), mandar)
     exs[nombre] = {"t": time.time(), "res": res}
