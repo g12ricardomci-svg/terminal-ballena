@@ -61,12 +61,12 @@ jobs:
               c = a.registrar(n)
               try:
                   h = bd.historial(c, "15m"); k = float(bd.MERCADOS[c].get("spread", 0)); ex = a.examen_piezas(h, k)
-                  if ex is not None: ex["intradia"] = a.examen_intradia(h, k, a.horario_intradia(n)); ex["en_5m"] = a.examen_5m(c, k); print("FISICA", n, ex["fisica"]); print("TRANSFORMER", n, ex.get("transformer"), "base", ex["base"]); print("ENJAMBRE", n, {k: ex["enjambre"][k] for k in ("usa", "n", "r", "pesos", "horas")}, "base", ex["base"])
+                  if ex is not None: ex["intradia"] = a.examen_intradia(h, k, a.horario_intradia(n)); ex["en_5m"] = a.examen_5m(c, k); print("FISICA", n, ex["fisica"]); print("TRANSFORMER", n, ex.get("transformer"), "base", ex["base"]); print("FLUJO", n, ex.get("flujo")); print("ENJAMBRE", n, {k: ex["enjambre"][k] for k in ("usa", "n", "r", "pesos", "horas")}, "base", ex["base"])
                   print("\n" + a.texto_examen(n, ex))
                   for tf in ("1h", "5m"):
                       r = a.examen_piezas(bd.historial(c, tf), k)
                       g = (r or {}).get("gestion") or {}
-                      print("TF", n, tf, "ops", (r or {}).get("n"), "r", round(g.get("r", 0), 3), "reciente", round(g.get("r_reciente", 0), 3), a.tf_aprobada(r) or "no", "alineado", (r or {}).get("alineado"))
+                      print("TF", n, tf, "ops", (r or {}).get("n"), "r", round(g.get("r", 0), 3), "reciente", round(g.get("r_reciente", 0), 3), a.tf_aprobada(r) or "no", "alineado", (r or {}).get("alineado"), "flujo", (r or {}).get("flujo"))
               except Exception as e:
                   print("examen", n, "ERROR", e)
           import numpy as np
@@ -74,6 +74,10 @@ jobs:
           for t in ("Fed cuts rates as inflation cools", "Bitcoin plunges after exchange hack", "Gold steadies ahead of jobs data", "Dollar rallies on strong payrolls"):
               print("FINBERT:", t, "->", a.polaridad_ia(t), "| oro", a.puntuar_ia(t, "oro"), "| eurusd", a.puntuar_ia(t, "forex"))
           print("FLUJO BTC:", a.flujo_ordenes_btc())
+          try:
+              print("DIX:", a.dix_gex())
+          except Exception as e:
+              print("DIX ERROR", e)
           print("STOCKTWITS:", a.masa_stocktwits("SPY"), a.masa_stocktwits("BTC.X"))
           print("TRADUCCION:", a.traducir("Fed signals rate cut as inflation cools; gold jumps to record high"))
           for nombre, fn in (("POLYMARKET", a.fed_polymarket), ("OPCIONES BTC", a.opciones_btc),

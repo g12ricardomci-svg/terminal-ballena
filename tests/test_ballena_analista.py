@@ -700,3 +700,17 @@ def test_flujo_ordenes_btc(monkeypatch):
     monkeypatch.setattr(ba.bd.requests, "get", falso)
     f = ba.flujo_ordenes_btc()
     assert abs(f["delta"] - 0.2) < 1e-9 and f["libro"] > 0.6                   # el muro de 120 no cuenta (> 0,5 %)
+
+
+def test_flujo_bvc():
+    n = 300
+    idx = pd.date_range("2026-11-01", periods=n, freq="15min", tz="UTC")
+    rng = np.random.default_rng(5)
+    dp = rng.normal(0, 1, n)
+    dp[-4:] = 3.0                                                       # 4 velas subiendo fuerte con volumen
+    c = 100 + np.cumsum(dp)
+    df = pd.DataFrame({"open": c - dp, "high": c + 1, "low": c - 1, "close": c, "volume": 100.0}, index=idx)
+    fl = ba.flujo_bvc(df)
+    assert fl[-1] > 0.8 and np.isnan(fl[0])
+    df["volume"] = 0.0
+    assert np.isnan(ba.flujo_bvc(df)[-1])                                # sin volumen (forex): no opina

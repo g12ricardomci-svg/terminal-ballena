@@ -872,6 +872,17 @@ def derivados_btc():
             "oi_cambio": 100 * (oi_hoy / oi_ayer - 1) if oi_ayer else 0.0}
 
 
+def dix_gex():
+    """DIX (compras en dark pools) y GEX (gamma de los creadores de mercado) del S&P 500, SqueezeMetrics, gratis."""
+    r = _get("https://squeezemetrics.com/monitor/static/DIX.csv")
+    filas = [x.split(",") for x in r.text.strip().splitlines()]
+    cab = filas[0]
+    u = dict(zip(cab, filas[-1]))
+    dix = [float(f[cab.index("dix")]) for f in filas[-252:] if len(f) == len(cab)]
+    return {"fecha": u["date"], "dix": float(u["dix"]), "gex": float(u["gex"]),
+            "dix_pct": percentil(pd.Series(dix[:-1]), dix[-1])}
+
+
 def flujo_ordenes_btc():
     """FLUJO DE ORDENES de Bitcoin, gratis (OKX publico), lo que ven Bookmap/ATAS/Sierra Chart:
     - desequilibrio del libro (Cont, Kukanov y Stoikov 2014): compras vs ventas apoyadas a +-0,5 % del precio
@@ -1070,6 +1081,14 @@ def lecturas_extra(nombre, familia):
                         "texto": f"Stablecoins: ${st['total'] / 1e9:.0f} mil millones · 7d {st['cambio7d']:+.2f}%"
                                  + (" → entra dinero a cripto" if d > 0 else " → sale dinero de cripto" if d < 0 else "")})
     if nombre in ("NASDAQ 100", "S&P 500", "Dow Jones (US30)"):
+        dg = _cache("dix_gex", 6 * 60, dix_gex)
+        if dg and "dix" in dg:
+            d = 1 if dg["dix_pct"] >= 80 else -1 if dg["dix_pct"] <= 10 else 0
+            out.append({"fuente": "dark pools (DIX)", "dir": d, "peso": 0.75, "riesgo_mitad": dg["gex"] < 0,
+                        "texto": f"Dark pools: DIX {100 * dg['dix']:.1f}% (percentil {dg['dix_pct']:.0f} del año) · "
+                                 f"GEX {dg['gex'] / 1e9:+.1f} mil M" + (" → los grandes compran en la sombra" if d > 0 else
+                                 " → los grandes no compran" if d < 0 else "")
+                                 + (" · ⚠ gamma negativa: movimientos bruscos, riesgo a la mitad" if dg["gex"] < 0 else "")})
         g = _cache("gigantes", 60, gigantes)
         if g and g["total"]:
             d = 1 if g["arriba"] >= 5 else -1 if g["arriba"] <= 1 else 0
@@ -1523,6 +1542,24 @@ def pronostico_ia(contextos, h=4, lote=64):
     return out
 
 
+# ----------------------------------------------------------------- 19) FLUJO DE ORDENES GRATIS PARA TODOS (BVC)
+# Clasificacion por volumen en bloque (Easley, Lopez de Prado y O'Hara): con solo la vela y su volumen estima que
+# parte fue compra agresiva (91 % de acierto en e-mini S&P, 87 % en oro, segun sus autores). Sirve para indices,
+# oro y BTC con los datos gratis de Yahoo/exchanges. El examen decide si ayuda en cada mercado.
+def flujo_bvc(df, n=4, ventana=100):
+    """Desequilibrio de compras-ventas (-1..+1) de las ultimas n velas, vela a vela (sin mirar el futuro)."""
+    c = df["close"].astype(float)
+    v = df["volume"].astype(float).fillna(0)
+    dp = c.diff()
+    sd = dp.rolling(ventana, min_periods=20).std()
+    from math import erf, sqrt
+    z = (dp / sd.replace(0, np.nan)).fillna(0).clip(-6, 6).to_numpy()
+    phi = 0.5 * (1 + np.vectorize(erf)(z / sqrt(2)))
+    neto = pd.Series((2 * phi - 1) * v.to_numpy(), index=df.index).rolling(n).sum()
+    tot = v.rolling(n).sum()
+    return (neto / tot.replace(0, np.nan)).to_numpy()
+
+
 def examen_piezas(df, coste):
     """EXAMEN EN LINEA con el historial real de 15M: ¿cada pieza nueva mejora a la jefa en este mercado?
     La direccion de fondo se aproxima con la EMA 50/200 de 15M (la lectura completa no existe hacia atras)."""
@@ -1620,6 +1657,12 @@ def examen_piezas(df, coste):
     res["reversion"]["usa"] = len(rev) >= 10 and len(r2_) >= 3 and med(r1_) > 0.05 and med(r2_) > 0.05
     fis = fisica(df)
     res["fisica"] = examen_fisica(fis, t_base, base, corte, b1, b2)
+    try:
+        fl = flujo_bvc(df)
+        con_fl = [(t, r) for t, d_, r in zip(t_base, d_base, base) if np.isfinite(fl[t]) and fl[t] * d_ >= 0.1]
+        res["flujo"] = {"n": len(con_fl), "r": med(vals(con_fl)), "usa": len(con_fl) >= 8 and mejora(con_fl)}
+    except Exception:
+        res["flujo"] = {"n": 0, "r": 0.0, "usa": False}
     try:
         pr = pronostico_ia([c[max(0, t - 255):t + 1] for t in t_base])
     except Exception as e:
@@ -1734,6 +1777,8 @@ def texto_examen(nombre, ex):
             + (" · no opera contra la tendencia de 15M" if ex.get("contra_ema", {}).get("bloquea") else "")
             + ("\n🔬 Física: " + ", ".join(FISICA[k] for k, v in ex["fisica"].items() if v["usa"])
                if any(v["usa"] for v in (ex.get("fisica") or {}).values()) else "")
+            + (f"\n📊 Flujo de órdenes: {ex['flujo']['n']} ops · {ex['flujo']['r']:+.2f}R"
+               if (ex.get("flujo") or {}).get("usa") else "")
             + (f"\n🧠 Transformer: {ex['transformer']['n']} ops · {ex['transformer']['r']:+.2f}R"
                if (ex.get("transformer") or {}).get("usa") else "")
             + (f"\n🐝 Enjambre: {ex['enjambre']['n']} ops · {ex['enjambre']['r']:+.2f}R"
@@ -1891,6 +1936,11 @@ def decidir(L, votos, df15, pesos=None, examen=None):
         if x < enj["umbral"]:
             return por_reversion(f"🐝 el enjambre no la aprueba ({100 * x:.0f}% < {100 * enj['umbral']:.0f}%)", 2)
         pro_extra.append(f"🐝 enjambre {100 * x:.0f}% a favor")
+    if usa("flujo") and "volume" in df15:
+        fl = flujo_bvc(df15.iloc[-200:])[-1]
+        if not np.isfinite(fl) or fl * d < 0.1:
+            return por_reversion(f"📊 flujo de órdenes sin fuerza a favor ({100 * (fl if np.isfinite(fl) else 0):+.0f}%)", 2)
+        pro_extra.append(f"📊 flujo de órdenes {100 * fl:+.0f}% a favor (compras/ventas agresivas)")
     if usa("transformer"):
         try:
             pr = pronostico_ia([df15["close"].to_numpy(float)[-256:]])
@@ -2473,7 +2523,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
         res = None
     usa = lambda r: sorted([k for k in ("barrido", "estructura", "parcial", "reversion") if r and r[k]["usa"]]
                            + [f"física {k}" for k, v in ((r or {}).get("fisica") or {}).items() if v.get("usa")]
-                           + [k for k in ("enjambre", "intradia", "transformer") if ((r or {}).get(k) or {}).get("usa")])
+                           + [k for k in ("enjambre", "intradia", "transformer", "flujo") if ((r or {}).get(k) or {}).get("usa")])
     if res and (not x or usa(x.get("res")) != usa(res)):
         enviar(texto_examen(nombre, res), mandar)
     exs[nombre] = {"t": time.time(), "res": res}
