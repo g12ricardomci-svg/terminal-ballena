@@ -50,3 +50,13 @@ de los 5 días siguientes; si no, solo informa.
 | 🇩🇪 DAX | Euro Stoxx 50, futuros del S&P, euro |
 | ₿ Bitcoin | Ethereum vs BTC, ETF IBIT, mineras WGMI (+ funding, stablecoins, flujo de órdenes) |
 | 💶 EUR/USD | Europa vs EE. UU. (EWG vs SPY), libra, oro (+ bonos 2 años, VIX) |
+| 💷 GBP/USD | FTSE 100, euro, oro |
+| 💴 USD/JPY | Nikkei 225, bono 10 años EE. UU., S&P futuros |
+| 🍁 USD/CAD | petróleo, Canadá vs EE. UU. (EWC vs SPY), dólar (UUP) |
+| 🦘 AUD/USD | cobre, BHP, China (FXI) |
+| 🥈 Plata | oro, cobre, mineras de plata (SIL) |
+| 🛢 Petróleo WTI | Brent, petroleras (XLE), gasolina |
+
+Los impulsores que aciertan al revés (≤ 45 %) también votan, con el signo invertido. Un mercado nuevo solo opera
+en 15M si gana su examen o si un filtro aprobado deja un grupo de entradas ganador (`quince_aprobada`); si no, la
+jefa lo vigila sin operar.

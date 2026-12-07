@@ -836,3 +836,11 @@ def test_mercados_nuevos_noticias_y_config():
         assert n in ba.MERCADOS and n in ba.BUSQUEDAS and n in ba.CLAVES and n in ba.YAHOO and n in ba.ESPECIALISTAS
         assert ba.MERCADOS[n][3] in ba.IMPULSORES or n in ba.IMPULSORES
     assert ba.riesgo_correlado({"EUR/USD": {"dir": 1}}, "USD/JPY", -1) == ["EUR/USD"]
+
+
+def test_quince_aprobada():
+    assert ba.quince_aprobada(None)
+    assert ba.quince_aprobada({"gestion": {"r": 0.1}})
+    assert not ba.quince_aprobada({"gestion": {"r": -0.2}, "meta": {"usa": False}})
+    assert ba.quince_aprobada({"gestion": {"r": -0.07}, "meta": {"usa": True, "r": 0.19}})
+    assert ba.quince_aprobada({"gestion": {"r": -0.02}, "fisica": {"eficiencia": {"usa": True, "r": 0.1}}})

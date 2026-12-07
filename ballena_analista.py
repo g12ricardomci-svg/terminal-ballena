@@ -2929,9 +2929,23 @@ def tf_aprobada(res):
     return ""
 
 
+def quince_aprobada(ex):
+    """15M se opera si gana en el examen o si algun filtro aprobado deja un grupo de entradas que gana.
+    Si no, la jefa vigila ese mercado sin operar (protege el capital en mercados nuevos que aun no demuestran ventaja)."""
+    if not ex:
+        return True
+    if ((ex.get("gestion") or {}).get("r", ex.get("base", 0))) > 0:
+        return True
+    for k in ("meta", "enjambre", "transformer", "flujo", "squeeze", "velas", "calma"):
+        x = ex.get(k) or {}
+        if x.get("usa") and x.get("r", 0) > 0:
+            return True
+    return any(v.get("usa") and v.get("r", 0) > 0 for v in (ex.get("fisica") or {}).values())
+
+
 def tfs_activos(mem, nombre, clave, mandar=True):
-    """15M siempre; 5M y 1H solo si aprueban su examen. Avisa cuando una temporalidad entra o sale."""
-    activas = ["15m"]
+    """15M si gana su examen (o un filtro aprobado gana); 5M y 1H solo si aprueban el suyo. Avisa cuando cambia."""
+    activas = ["15m"] if quince_aprobada(examen_cacheado(mem, nombre, clave, mandar)) else []
     modos = mem.d.setdefault("tf_modo", {}).setdefault(nombre, {})
     for tf in TFS_JEFA:
         if tf != "15m":
@@ -2944,7 +2958,9 @@ def tfs_activos(mem, nombre, clave, mandar=True):
         partes = [f"{bd.NOMBRE_TF[tf]} {'✅' if modos.get(tf) == 'todo' else '⭐⭐⭐ alineado' if modos.get(tf) else '❌'}"
                   + (f" ({res[tf]['gestion']['r']:+.2f}R/op)" if res.get(tf) and res[tf].get("gestion") else "")
                   for tf in TFS_JEFA if tf != "15m"]
-        enviar(f"⏱ {nombre}: opero en {', '.join(bd.NOMBRE_TF[t] for t in activas)} · " + " · ".join(partes), mandar)
+        enviar((f"⏱ {nombre}: opero en {', '.join(bd.NOMBRE_TF[t] for t in activas)} · " if activas else
+                f"👀 {nombre}: lo vigilo sin operar (aún no gana en su examen) · ")
+               + ("" if "15m" in activas else "15M ❌ · ") + " · ".join(partes), mandar)
     mem.d["tfs"][nombre] = activas
     return activas
 
