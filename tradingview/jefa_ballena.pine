@@ -1,0 +1,450 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0
+// LA JEFA · Ballena Analista en TradingView (para gráfico de 15 minutos)
+// Lo mismo que hace la jefa en Python, dentro del gráfico:
+//   1) LECTURA (score -100..+100): tendencia 1D/4H/1H, momentum 20d/60d, intermercado (DXY, bonos 2 y 10 años,
+//      VIX, NASDAQ) y estiramiento 4H. Opera con |score| >= 25.
+//   2) FILTROS: precio estirado (z 4H >= 2.5), tendencia 15M (EMA 50/200), física del precio (eficiencia fractal,
+//      orden = 1 - entropía de permutación, persistencia tipo Hurst) y el ENJAMBRE de 10 agentes.
+//   3) GATILLO 15M: retroceso (2 de las 4 velas anteriores en contra) + vela con cuerpo >= 40 % que rompe la anterior.
+//   4) REVERSIÓN a la media cuando no hay entrada de tendencia, y MOMENTUM DE CIERRE (opcional).
+//   5) Seguimiento: SL, TP, break-even en 1R, estadística de resultados y ALERTAS para el móvil.
+// Lo que NO puede hacer TradingView (y sí la jefa en Python): noticias, Polymarket, opciones, ballenas, el modelo
+// y el EXAMEN que elige solo las piezas que ganan en cada mercado. Aquí esas piezas se encienden a mano.
+//@version=6
+indicator("La Jefa · Ballena Analista (15M)", shorttitle = "Jefa", overlay = true, max_labels_count = 300,
+     max_lines_count = 300)
+
+// ───────────────────────────── AJUSTES
+G1 = "Lectura"
+familiaIn  = input.string("auto", "Familia del mercado", options = ["auto", "oro", "indice", "forex", "cripto"], group = G1)
+umbral     = input.int(25, "Score mínimo para operar", minval = 5, maxval = 100, group = G1)
+estirMax   = input.float(2.5, "No entrar si el z 4H a favor supera", step = 0.1, group = G1)
+
+G2 = "Gestión"
+tpR        = input.float(1.5, "TP en R (el examen: Oro 3 · NAS 2 · resto 1.5)", step = 0.5, group = G2)
+usarBE     = input.bool(false, "SL a la entrada al llegar a +1R", group = G2)
+capital    = input.float(50, "Capital ($)", group = G2)
+riesgoPct  = input.float(2, "Riesgo por operación (%)", step = 0.5, group = G2)
+
+G3 = "Filtros (enciende lo que aprobó el examen en tu mercado)"
+filtroEMA  = input.bool(true, "No operar contra la tendencia 15M (EMA 50/200)", group = G3)
+bloqMixta  = input.bool(true, "Bloquear con EMA 50/200 cruzadas (sin definir)", group = G3)
+usarEf     = input.bool(false, "Física: eficiencia fractal", inline = "ef", group = G3)
+umbEf      = input.float(0.18, "≥", step = 0.01, inline = "ef", group = G3)
+usarOrd    = input.bool(false, "Física: orden (entropía baja)", inline = "or", group = G3)
+umbOrd     = input.float(0.075, "≥", step = 0.005, inline = "or", group = G3)
+usarPer    = input.bool(false, "Física: persistencia (Hurst)", inline = "pe", group = G3)
+umbPer     = input.float(0.92, "≥", step = 0.01, inline = "pe", group = G3)
+
+G4 = "Enjambre de agentes"
+usarEnj    = input.bool(true, "Usar el enjambre como filtro", group = G4)
+umbEnj     = input.int(50, "Consenso mínimo (%)", minval = 0, maxval = 100, group = G4)
+horasTxt   = input.string("", "Horas que pagan (UTC, ej: 7,11,15) para el agente RITMO", group = G4)
+wEst = input.float(1, "Peso estructura", step = 0.1, inline = "w1", group = G4)
+wBar = input.float(1, "barrido", step = 0.1, inline = "w1", group = G4)
+wEf  = input.float(1, "Peso eficiencia", step = 0.1, inline = "w2", group = G4)
+wOr  = input.float(1, "orden", step = 0.1, inline = "w2", group = G4)
+wPe  = input.float(1, "Peso persistencia", step = 0.1, inline = "w3", group = G4)
+wPd  = input.float(1, "pendiente", step = 0.1, inline = "w3", group = G4)
+wRsi = input.float(1, "Peso RSI", step = 0.1, inline = "w4", group = G4)
+wMe  = input.float(1, "media", step = 0.1, inline = "w4", group = G4)
+wVo  = input.float(1, "Peso volatilidad", step = 0.1, inline = "w5", group = G4)
+wRi  = input.float(2, "ritmo", step = 0.1, inline = "w5", group = G4)
+
+G5 = "Modos extra"
+usarRev    = input.bool(true, "Modo REVERSIÓN a la media (riesgo a la mitad)", group = G5)
+usarIntra  = input.bool(false, "Momentum de cierre (15:30 NY sigue a la mañana)", group = G5)
+verPanel   = input.bool(true, "Ver panel", group = G5)
+
+// ───────────────────────────── FAMILIA
+esOro = str.contains(syminfo.ticker, "XAU") or str.contains(syminfo.ticker, "GOLD") or str.contains(syminfo.ticker, "GC1")
+familia = familiaIn != "auto" ? familiaIn : syminfo.type == "crypto" ? "cripto" : esOro ? "oro" :
+     syminfo.type == "forex" ? "forex" : "indice"
+
+// ───────────────────────────── 1) LECTURA (velas cerradas, sin repintar)
+tend(tf) => request.security(syminfo.tickerid, tf, math.sign(close - ta.ema(close, 50))[1], lookahead = barmerge.lookahead_on)
+t1D = tend("D")
+t4H = tend("240")
+t1H = tend("60")
+
+momZ(n) =>
+    lr = math.log(close / close[1])
+    vol = ta.stdev(lr, 120) * math.sqrt(n)
+    vol > 0 ? math.log(close / close[n]) / vol : 0.0
+m20 = request.security(syminfo.tickerid, "D", momZ(20)[1], lookahead = barmerge.lookahead_on)
+m60 = request.security(syminfo.tickerid, "D", momZ(60)[1], lookahead = barmerge.lookahead_on)
+z4h = request.security(syminfo.tickerid, "240", ((close - ta.sma(close, 20)) / ta.stdev(close, 20))[1], lookahead = barmerge.lookahead_on)
+
+pct5(sym) => request.security(sym, "D", (100 * (close / close[5] - 1))[1], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+abs5(sym) => request.security(sym, "D", (close - close[5])[1], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+cDXY = pct5("TVC:DXY")
+cVIX = pct5("TVC:VIX")
+cNQ  = pct5("CME_MINI:NQ1!")
+cB10 = abs5("TVC:US10Y")
+cB02 = abs5("TVC:US02Y")
+
+favor(cambio, signo, esBono) =>
+    u = esBono ? 0.03 : 0.5
+    na(cambio) ? 0 : math.abs(cambio) >= u ? int(math.sign(cambio) * signo) : 0
+
+// impulsores por familia (igual que en Python): [DXY, B10, B02, VIX, NQ]
+sDXY = -1
+sB10 = -1
+sB02 = -1
+sVIX = familia == "oro" ? 1 : -1
+sNQ  = 1
+usaDXY = familia != "forex"
+usaNQ  = familia == "forex" or familia == "cripto"
+usaB10 = familia != "cripto"
+
+float num = 0.0
+float den = 0.0
+num += 2.0 * nz(t1D) + 1.5 * nz(t4H) + 1.0 * nz(t1H)
+den += 4.5
+num += (math.abs(nz(m20)) >= 0.5 ? math.sign(m20) : 0) + (math.abs(nz(m60)) >= 0.5 ? math.sign(m60) : 0)
+den += 2.0
+if usaDXY
+    num += 0.75 * favor(cDXY, sDXY, false)
+    den += 0.75
+if usaB10
+    num += 0.75 * favor(cB10, sB10, true)
+    den += 0.75
+num += 0.75 * favor(cB02, sB02, true)
+den += 0.75
+num += 0.75 * favor(cVIX, sVIX, false)
+den += 0.75
+if usaNQ
+    num += 0.75 * favor(cNQ, sNQ, false)
+    den += 0.75
+if nz(z4h) >= 2
+    num -= 1.0
+    den += 1.0
+else if nz(z4h) <= -2
+    num += 1.0
+    den += 1.0
+score = den > 0 ? 100 * num / den : 0.0
+
+// ───────────────────────────── 2) PIEZAS DEL GRÁFICO 15M
+atr = ta.atr(14)
+e20  = ta.ema(close, 20)
+e50  = ta.ema(close, 50)
+e200 = ta.ema(close, 200)
+fondo = e50 > e200 and close > e200 ? 1 : e50 < e200 and close < e200 ? -1 : 0
+
+// estructura: swings 3/2, barridos y BOS/ChoCH de las últimas 35 velas
+var float alto = na
+var float bajo = na
+var int eAlto = 0
+var int eBajo = 0
+var int ult = 0
+var int eUlt = 1000000
+ph = ta.pivothigh(high, 3, 2)
+pl = ta.pivotlow(low, 3, 2)
+if not na(ph)
+    alto := ph
+    eAlto := 0
+if not na(pl)
+    bajo := pl
+    eBajo := 0
+eAlto += 1
+eBajo += 1
+eUlt += 1
+if eAlto > 35
+    alto := na
+if eBajo > 35
+    bajo := na
+barrAlc = not na(bajo) and low < bajo and close > bajo
+barrBaj = not na(alto) and high > alto and close < alto
+if not na(alto) and close > alto and close[1] <= alto
+    ult := 1
+    eUlt := 0
+    alto := na
+if not na(bajo) and close < bajo and close[1] >= bajo
+    ult := -1
+    eUlt := 0
+    bajo := na
+estr = eUlt <= 35 ? ult : 0
+
+// física del precio
+ef = math.abs(close - close[20]) / math.sum(math.abs(close - close[1]), 20)
+ordenCalc() =>
+    array<float> cnt = array.new_float(6, 0.0)
+    float tot = 0.0
+    for j = 0 to 29
+        a = close[j + 2]
+        b = close[j + 1]
+        c0 = close[j]
+        int p = a < b and b < c0 ? 0 : a < c0 and c0 < b ? 1 : c0 < a and a < b ? 2 : b < a and a < c0 ? 3 : b < c0 and c0 < a ? 4 : c0 < b and b < a ? 5 : -1
+        if p >= 0
+            array.set(cnt, p, array.get(cnt, p) + 1)
+            tot += 1
+    float ent = 0.0
+    if tot > 0
+        for k = 0 to 5
+            pr = array.get(cnt, k) / tot
+            if pr > 0
+                ent -= pr * math.log(pr)
+    tot >= 15 ? 1 - ent / math.log(6) : na
+orden = ordenCalc()
+lr15 = math.log(close / close[1])
+vr = ta.variance(math.sum(lr15, 4), 64) / (4 * ta.variance(lr15, 64))
+
+// osciladores para el enjambre y la reversión
+rsi14 = ta.rsi(close, 14)
+rsi2  = ta.rsi(close, 2)
+sma20 = ta.sma(close, 20)
+sd20  = ta.stdev(close, 20)
+z20   = sd20 > 0 ? (close - sma20) / sd20 : 0.0
+atrMed = ta.percentile_nearest_rank(atr, 100, 50)
+barrAlc5 = math.sum(barrAlc ? 1 : 0, 5) > 0
+barrBaj5 = math.sum(barrBaj ? 1 : 0, 5) > 0
+
+// horas del agente RITMO
+var array<int> horas = array.new_int()
+if barstate.isfirst and str.length(horasTxt) > 0
+    for s in str.split(horasTxt, ",")
+        v = str.tonumber(str.trim(s))
+        if not na(v)
+            array.push(horas, int(v))
+horaUTC = hour(time, "UTC")
+enHora = array.includes(horas, horaUTC)
+
+enjambre(int dr) =>
+    float si = 0.0
+    float tot = 0.0
+    si  += estr == dr ? wEst : 0
+    tot += wEst
+    si  += (dr > 0 ? barrAlc5 : barrBaj5) ? wBar : 0
+    tot += wBar
+    si  += nz(ef) >= umbEf ? wEf : 0
+    tot += wEf
+    si  += nz(orden) >= umbOrd ? wOr : 0
+    tot += wOr
+    si  += nz(vr) >= umbPer ? wPe : 0
+    tot += wPe
+    si  += (e20 - e20[4]) * dr > 0 ? wPd : 0
+    tot += wPd
+    si  += (rsi14 - 50) * dr > 0 ? wRsi : 0
+    tot += wRsi
+    si  += (close - sma20) * dr > 0 ? wMe : 0
+    tot += wMe
+    si  += atr >= atrMed ? wVo : 0
+    tot += wVo
+    if array.size(horas) > 0
+        si  += enHora ? wRi : 0
+        tot += wRi
+    tot > 0 ? 100 * si / tot : 0.0
+enjAlc = enjambre(1)
+enjBaj = enjambre(-1)
+
+// ───────────────────────────── 3) GATILLO 15M
+gatillo(int dr) =>
+    rango = high - low
+    ok = atr > 0 and rango > 0 and math.abs(close - open) >= 0.4 * rango and (close - open) * dr > 0
+    int contra = 0
+    int kmax = 0
+    for k = 1 to 4
+        if (close[k] - open[k]) * dr < 0
+            contra += 1
+            kmax := k
+    rompe = dr > 0 ? close > high[1] : close < low[1]
+    float sl = na
+    if ok and contra >= 2 and rompe
+        float ext = dr > 0 ? low : high
+        for k = 1 to kmax
+            ext := dr > 0 ? math.min(ext, low[k]) : math.max(ext, high[k])
+        float s = ext - dr * 0.2 * atr
+        if math.abs(close - s) < 0.5 * atr
+            s := close - dr * 0.5 * atr
+        if math.abs(close - s) <= 3 * atr
+            sl := s
+    [sl, contra]
+[slAlc, contraAlc] = gatillo(1)
+[slBaj, contraBaj] = gatillo(-1)
+
+// reversión (Z-Score/RSI(2), rango, barrido, divergencia)
+hi48 = ta.highest(high, 48)
+lo48 = ta.lowest(low, 48)
+pos = hi48 - lo48 > 0 ? (close - lo48) / (hi48 - lo48) * 100 : 50
+prevL = ta.lowest(low, 8)[1]
+prevH = ta.highest(high, 8)[1]
+prevZL = ta.lowest(z20, 8)[1]
+prevZH = ta.highest(z20, 8)[1]
+arriba = z20 <= -1.5 or rsi2 <= 30
+abajo  = z20 >= 1.5 or rsi2 >= 70
+v1 = arriba and not abajo ? 1 : abajo and not arriba ? -1 : 0
+v2 = pos <= 35 ? 1 : pos >= 65 ? -1 : 0
+v3 = barrAlc ? 1 : barrBaj ? -1 : 0
+v4 = low < prevL and z20 > prevZL and z20 < -0.8 ? 1 : high > prevH and z20 < prevZH and z20 > 0.8 ? -1 : 0
+revAlc = (1.5 * (v1 == 1 ? 1 : 0) + (v2 == 1 ? 1 : 0) + 2 * (v3 == 1 ? 1 : 0) + 1.5 * (v4 == 1 ? 1 : 0)) / 6 * 100
+revBaj = (1.5 * (v1 == -1 ? 1 : 0) + (v2 == -1 ? 1 : 0) + 2 * (v3 == -1 ? 1 : 0) + 1.5 * (v4 == -1 ? 1 : 0)) / 6 * 100
+revDir = revAlc >= 55 and close > open and sma20 - close >= 1.2 * atr ? 1 :
+     revBaj >= 55 and close < open and close - sma20 >= 1.2 * atr ? -1 : 0
+
+// momentum de cierre (sesión de EE. UU.)
+tNY = hour(time_close, "America/New_York") * 60 + minute(time_close, "America/New_York")
+var float cierreSes = na
+var float r1 = na
+if tNY == 10 * 60 and not na(cierreSes)
+    r1 := close / cierreSes - 1
+intraDir = usarIntra and tNY == 15 * 60 + 30 and not na(r1) ? int(math.sign(r1)) : 0
+if tNY == 16 * 60
+    cierreSes := close
+    r1 := na
+
+// ───────────────────────────── 4) DECISIÓN
+d = score >= umbral ? 1 : score <= -umbral ? -1 : 0
+estirado = d != 0 and nz(z4h) * d >= estirMax
+contraEMA = filtroEMA and d != 0 and (fondo == -d or (bloqMixta and fondo == 0))
+fisOK = d == 0 or ((not usarEf or nz(ef) >= umbEf) and (not usarOrd or nz(orden) >= umbOrd) and (not usarPer or nz(vr) >= umbPer))
+enjD = d > 0 ? enjAlc : d < 0 ? enjBaj : 0.0
+enjOK = not usarEnj or enjD >= umbEnj
+slD = d > 0 ? slAlc : d < 0 ? slBaj : na
+contraD = d > 0 ? contraAlc : d < 0 ? contraBaj : 0
+
+paso = d == 0 ? 0 : estirado or contraEMA ? 1 : 2
+prep = 40 * math.min(1.0, math.abs(score) / umbral) + (paso >= 2 ? 20 + 20 * math.min(2, contraD) : 0)
+falta = d == 0 ? "lectura floja (" + str.tostring(score, "+#;-#") + ")" :
+     estirado ? "precio muy estirado" :
+     contraEMA ? (fondo == -d ? "tendencia 15M en contra" : "tendencia 15M sin definir") :
+     not fisOK ? "física: mercado con ruido" :
+     not enjOK ? "enjambre " + str.tostring(enjD, "#") + "% < " + str.tostring(umbEnj) + "%" :
+     contraD >= 2 ? "⚡ falta la vela que rompe" : "retroceso " + str.tostring(contraD) + "/2"
+
+// operación abierta (una a la vez)
+var int abDir = 0
+var float abE = na
+var float abSL = na
+var float abTP = na
+var float abR = na
+var bool abBE = false
+var string abModo = ""
+var int abVence = 0
+var line lnSL = na
+var line lnTP = na
+var line lnE = na
+var int nGana = 0
+var int nPierde = 0
+var float sumR = 0.0
+
+cerrar(float rRes, string txt) =>
+    alert("🐋 Jefa · " + syminfo.ticker + " · " + txt + " · " + str.tostring(rRes, "+#.##;-#.##") + "R", alert.freq_once_per_bar_close)
+    label.new(bar_index, abDir > 0 ? high : low, txt + "\n" + str.tostring(rRes, "+#.##;-#.##") + "R",
+         style = abDir > 0 ? label.style_label_down : label.style_label_up, color = rRes > 0 ? color.new(color.green, 20) : color.new(color.red, 20),
+         textcolor = color.white, size = size.small)
+
+if barstate.isconfirmed and abDir != 0
+    tocaSL = abDir > 0 ? low <= abSL : high >= abSL
+    tocaTP = abDir > 0 ? high >= abTP : low <= abTP
+    float res = na
+    if tocaSL
+        res := (abSL - abE) * abDir / abR
+        cerrar(res, res >= -0.01 ? "🛡 salió en la entrada" : "🛑 SL")
+    else if tocaTP
+        res := (abTP - abE) * abDir / abR
+        cerrar(res, "✅ TP")
+    else if abVence > 0 and bar_index >= abVence
+        res := (close - abE) * abDir / abR
+        cerrar(res, "⌛ tiempo cumplido")
+    else if usarBE and not abBE and (abDir > 0 ? high >= abE + abR : low <= abE - abR)
+        abBE := true
+        abSL := abE
+        alert("🐋 Jefa · " + syminfo.ticker + " · 🛡 +1R: mueve el SL a la entrada " + str.tostring(abE, format.mintick), alert.freq_once_per_bar_close)
+    if not na(res)
+        nGana += res > 0 ? 1 : 0
+        nPierde += res <= 0 ? 1 : 0
+        sumR += res
+        abDir := 0
+    else
+        line.set_x2(lnSL, bar_index)
+        line.set_y1(lnSL, abSL)
+        line.set_y2(lnSL, abSL)
+        line.set_x2(lnTP, bar_index)
+        line.set_x2(lnE, bar_index)
+
+abrir(int dir, float e, float sl, float tp, string modo, float riesgoX, int velas) =>
+    riesgoUSD = capital * riesgoPct / 100 * riesgoX
+    txt = (dir > 0 ? "🟩 COMPRA" : "🟥 VENTA") + " · " + modo + "\nEntrada " + str.tostring(e, format.mintick) +
+         "\nSL " + str.tostring(sl, format.mintick) + " · TP " + str.tostring(tp, format.mintick) +
+         "\nRiesgo $" + str.tostring(riesgoUSD, "#.##") + " · score " + str.tostring(score, "+#;-#")
+    label.new(bar_index, dir > 0 ? low : high, txt, style = dir > 0 ? label.style_label_up : label.style_label_down,
+         color = dir > 0 ? color.new(color.green, 0) : color.new(color.red, 0), textcolor = color.white, size = size.small)
+    alert("🐋 Jefa · ¡OPERA AHORA! " + syminfo.ticker + " · " + str.replace_all(txt, "\n", " · "), alert.freq_once_per_bar_close)
+
+if barstate.isconfirmed and abDir == 0
+    int nd = 0
+    float ne = close
+    float nsl = na
+    float ntp = na
+    string modo = ""
+    float rx = 1.0
+    int velas = 0
+    if intraDir != 0
+        nd := intraDir
+        nsl := close - nd * atr
+        ntp := close + nd * 3 * atr
+        modo := "MOMENTUM DE CIERRE"
+        rx := 0.5
+        velas := 2
+    else if paso == 2 and fisOK and enjOK and not na(slD)
+        nd := d
+        nsl := slD
+        ntp := close + d * tpR * math.abs(close - slD)
+        modo := math.abs(score) >= 60 ? "⭐⭐⭐ FUERTE" : math.abs(score) >= 45 ? "⭐⭐ DECISIÓN" : "⭐ riesgo a la mitad"
+        rx := math.abs(score) >= 45 ? 1.0 : 0.5
+    else if usarRev and revDir != 0 and score * revDir > -45
+        nd := revDir
+        nsl := close - revDir * 1.5 * atr
+        ntp := sma20
+        modo := "REVERSIÓN (riesgo a la mitad)"
+        rx := 0.5
+        velas := 5
+    if nd != 0
+        abDir := nd
+        abE := ne
+        abSL := nsl
+        abTP := ntp
+        abR := math.abs(ne - nsl)
+        abBE := false
+        abModo := modo
+        abVence := velas > 0 ? bar_index + velas : 0
+        lnE := line.new(bar_index, ne, bar_index + 1, ne, color = color.gray, style = line.style_dotted)
+        lnSL := line.new(bar_index, nsl, bar_index + 1, nsl, color = color.red)
+        lnTP := line.new(bar_index, ntp, bar_index + 1, ntp, color = color.green)
+        abrir(nd, ne, nsl, ntp, modo, rx, velas)
+
+// ───────────────────────────── 5) GRÁFICO Y PANEL
+plot(e50, "EMA 50", color.new(color.orange, 40))
+plot(e200, "EMA 200", color.new(color.purple, 40))
+plotshape(barrAlc, "Barrido alcista", shape.triangleup, location.belowbar, color.new(color.teal, 30), size = size.tiny)
+plotshape(barrBaj, "Barrido bajista", shape.triangledown, location.abovebar, color.new(color.maroon, 30), size = size.tiny)
+
+var table tb = table.new(position.top_right, 2, 11, bgcolor = color.new(color.black, 15), border_width = 1)
+fila(int i, string a, string b, color c) =>
+    table.cell(tb, 0, i, a, text_color = color.silver, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, i, b, text_color = c, text_size = size.small, text_halign = text.align_left)
+if barstate.islast and verPanel
+    dirTxt = d > 0 ? "COMPRA ▲" : d < 0 ? "VENTA ▼" : "neutral"
+    cDir = d > 0 ? color.lime : d < 0 ? color.red : color.gray
+    fila(0, "🐋 La Jefa", syminfo.ticker + " · " + familia, color.white)
+    fila(1, "Lectura", dirTxt + " (" + str.tostring(score, "+#;-#") + ")", cDir)
+    fila(2, "Preparación", str.tostring(math.min(prep, 100), "#") + "%", prep >= 80 ? color.lime : prep >= 60 ? color.yellow : color.gray)
+    fila(3, "Falta", falta, color.white)
+    fila(4, "Tendencia", "1D " + (t1D > 0 ? "▲" : t1D < 0 ? "▼" : "·") + " 4H " + (t4H > 0 ? "▲" : t4H < 0 ? "▼" : "·") +
+         " 1H " + (t1H > 0 ? "▲" : t1H < 0 ? "▼" : "·") + " · 15M " + (fondo > 0 ? "▲" : fondo < 0 ? "▼" : "mezcla"), color.white)
+    fila(5, "Estiramiento 4H", str.tostring(nz(z4h), "+#.0;-#.0") + "σ", math.abs(nz(z4h)) >= 2 ? color.orange : color.white)
+    fila(6, "🔬 Física", "ef " + str.tostring(nz(ef), "#.00") + " · orden " + str.tostring(nz(orden), "#.000") +
+         " · Hurst " + str.tostring(nz(vr), "#.00"), color.white)
+    fila(7, "🐝 Enjambre", "▲ " + str.tostring(enjAlc, "#") + "% · ▼ " + str.tostring(enjBaj, "#") + "%", color.white)
+    fila(8, "↩️ Reversión", "▲ " + str.tostring(revAlc, "#") + "% · ▼ " + str.tostring(revBaj, "#") + "%", color.white)
+    abTxt = abDir == 0 ? "ninguna" : (abDir > 0 ? "COMPRA " : "VENTA ") + abModo + " · " +
+         str.tostring((close - abE) * abDir / abR, "+#.00;-#.00") + "R"
+    fila(9, "💼 Abierta", abTxt, abDir == 0 ? color.gray : (close - abE) * abDir >= 0 ? color.lime : color.red)
+    n = nGana + nPierde
+    fila(10, "📊 En este gráfico", n == 0 ? "sin operaciones" : str.tostring(n) + " ops · acierto " +
+         str.tostring(100.0 * nGana / n, "#") + "% · " + str.tostring(sumR / n, "+#.00;-#.00") + "R/op", sumR >= 0 ? color.lime : color.red)
+
+var label aviso15 = na
+if timeframe.period != "15" and barstate.islast
+    label.delete(aviso15)
+    aviso15 := label.new(bar_index, high, "⚠ La jefa está hecha para 15 minutos", color = color.orange, textcolor = color.black)
