@@ -1152,6 +1152,7 @@ def texto_aprendizaje(mem):
 
 # ----------------------------------------------------------------- 11) CRECER EL CAPITAL
 CAPITAL = {"inicial": float(os.environ.get("CAPITAL_INICIAL", "50")), "riesgo_pct": 2.0, "max_stops_dia": 3,
+           "max_perdida_dia_pct": 5.0,     # limite de perdida diaria de las cuentas de fondeo (prop firms)
            "riesgo_max_pct": 5.0,          # si 0,01 lotes arriesga mas que esto, la senal es solo para mirar
            "max_abiertas": 3, "max_por_familia": 2}    # sin amontonar riesgo en mercados que se mueven juntos
 
@@ -1385,7 +1386,8 @@ def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False, be=
 #  - entropia de permutacion (Bandt y Pompe 2002): desorden de los patrones de 3 velas (baja = mercado ordenado)
 #  - persistencia (razon de varianzas de Lo y MacKinlay, pariente del exponente de Hurst): >1 los movimientos
 #    se continuan, <1 se devuelven
-FISICA = {"eficiencia": "eficiencia fractal", "orden": "orden (entropía baja)", "persistencia": "persistencia (Hurst)"}
+FISICA = {"eficiencia": "eficiencia fractal", "orden": "orden (entropía baja)", "persistencia": "persistencia (Hurst)",
+          "contraccion": "contracción de volatilidad (VCP de Minervini)"}
 
 
 def fisica(df, n_er=20, n_pe=30, n_vr=64, q=4):
@@ -1409,7 +1411,14 @@ def fisica(df, n_er=20, n_pe=30, n_vr=64, q=4):
     v1 = r.rolling(n_vr).var()
     vq = r.rolling(q).sum().rolling(n_vr).var()
     vr = (vq / (q * v1.replace(0, np.nan))).to_numpy()
-    return {"eficiencia": er, "orden": orden, "persistencia": vr}
+    # VCP (Minervini, Trade Like a Stock Market Wizard): el rango se comprime antes de la ruptura buena.
+    # 1 - (rango de las ultimas 10 velas / rango de las ultimas 40): alto = muy comprimido
+    hi = (df["high"] if "high" in df else df["close"]).astype(float)
+    lo = (df["low"] if "low" in df else df["close"]).astype(float)
+    r10 = (hi.rolling(10).max() - lo.rolling(10).min()).to_numpy()
+    r40 = (hi.rolling(40).max() - lo.rolling(40).min()).to_numpy()
+    contr = 1 - np.divide(r10, r40, out=np.full(len(c), np.nan), where=r40 > 0)
+    return {"eficiencia": er, "orden": orden, "persistencia": vr, "contraccion": contr}
 
 
 def examen_fisica(fis, t_base, base, corte, b1, b2):
@@ -1656,6 +1665,7 @@ def examen_piezas(df, coste):
     neto, alc, baj, m, _ = reversion_votos(df, est)
     base, parc, con_barrido, con_estr, rev, contra_ema = [], [], [], [], [], []
     t_base, d_base, k_base = [], [], []                         # vela, direccion e inicio del retroceso
+    fin_base = []                                               # vela en que termino cada operacion
     trail_r = []                                                # la misma entrada con STOP DINAMICO (1R detras)
     GESTIONES = [(t, b) for t in (1.0, 1.5, 2.0, 3.0) for b in (False, True)]
     gest = {g: [] for g in GESTIONES}
@@ -1682,6 +1692,7 @@ def examen_piezas(df, coste):
                 t_base.append(i)
                 d_base.append(d)
                 k_base.append(k0)
+                fin_base.append(fin)
                 parc.append(r2)
                 trail_r.append(simular(o, h, l, c, i, d, e, sl, e + d * 5 * abs(e - sl), coste, trail=1.0)[0])
                 for t_r, b_e in GESTIONES:
@@ -1739,6 +1750,11 @@ def examen_piezas(df, coste):
     res["trailing"] = {"n": len(trail_r), "r": med(trail_r), "r_reciente": med(s2),
                        "usa": len(s1) >= 10 and len(s2) >= 5 and med(s1) > max(med(g1), 0) + 0.02
                        and med(s2) > max(med(g2), 0) + 0.02}
+    # SIN REVANCHA (Livermore, Mark Douglas): tras una perdida, esperar 16 velas antes de volver a entrar
+    calma = [(t, r) for j, (t, r) in enumerate(base_t)
+             if not (j and base[j - 1] < 0 and t - fin_base[j - 1] < 16)]
+    res["calma"] = {"n": len(calma), "r": med(vals(calma)), "quita": len(base_t) - len(calma),
+                    "usa": len(base_t) - len(calma) >= 8 and mejora(calma)}
     res["barrido"]["usa"] = res["barrido"]["n"] >= 8 and mejora(con_barrido)
     res["estructura"]["usa"] = res["estructura"]["n"] >= 8 and mejora(con_estr)
     res["contra_ema"]["bloquea"] = len(contra_ema) >= 10 and med(contra_ema) < min(b, 0.0)
@@ -1875,6 +1891,8 @@ def texto_examen(nombre, ex):
                if any(v["usa"] for v in (ex.get("fisica") or {}).values()) else "")
             + (f"\n🧩 Segundo cerebro: {ex['meta']['n']} ops · {ex['meta']['r']:+.2f}R (vs {ex['meta']['r_todas']:+.2f}R todas)"
                if (ex.get("meta") or {}).get("usa") else "")
+            + (f"\n🧘 Sin revancha: tras un stop espera 16 velas ({ex['calma']['r']:+.2f}R/op)"
+               if (ex.get("calma") or {}).get("usa") else "")
             + (f"\n📈 Stop dinámico: {ex['trailing']['r']:+.2f}R/op" if (ex.get("trailing") or {}).get("usa") else "")
             + (f"\n📊 Flujo de órdenes: {ex['flujo']['n']} ops · {ex['flujo']['r']:+.2f}R"
                if (ex.get("flujo") or {}).get("usa") else "")
@@ -2261,6 +2279,13 @@ def resultado_usd(ab, res, velas):
     return (banco + resto * mov) * v * lot / 0.01
 
 
+def limite_diario(mem, ahora=None):
+    """Regla de cuenta de fondeo: si hoy ya se perdio el max_perdida_dia_pct del capital, no hay mas entradas."""
+    perdida = -(mem.d.get("pnl_dia") or {}).get(f"{bd._ny(ahora):%Y-%m-%d}", 0.0)
+    cap0 = mem.d.get("capital", CAPITAL["inicial"]) + perdida          # capital al empezar el dia
+    return perdida > 0 and perdida >= cap0 * CAPITAL["max_perdida_dia_pct"] / 100
+
+
 def stops_hoy(mem, ahora=None):
     return mem.d.get("stops", {}).get(f"{bd._ny(ahora):%Y-%m-%d}", 0)
 
@@ -2456,6 +2481,14 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                 mem.d["capital"] = round(mem.d["capital"] + usd, 2)
                 aprender(mem, ab.get("fuentes"), ab["dir"] if res == "tp" else -ab["dir"] if res == "sl"
                          else int(np.sign(usd)))
+                dia_pnl = f"{bd._ny(ahora):%Y-%m-%d}"
+                pnl = mem.d.setdefault("pnl_dia", {})
+                pnl[dia_pnl] = round(pnl.get(dia_pnl, 0.0) + usd, 2)
+                for k in sorted(pnl)[:-7]:
+                    pnl.pop(k, None)
+                if usd < 0:
+                    mem.d.setdefault("ultima_perdida", {})[nombre] = str(pd.Timestamp(ahora) if ahora is not None
+                                                                        else pd.Timestamp.now(tz="UTC"))
                 if res == "sl" and usd < 0:
                     dia = f"{bd._ny(ahora):%Y-%m-%d}"
                     stops = mem.d.setdefault("stops", {})
@@ -2469,12 +2502,14 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                        f"💵 {usd:+.2f} $ con {ab.get('lotes', 0.01):.2f} lotes · 📈 Capital ${cap:.2f} "
                        f"({100 * (cap / CAPITAL['inicial'] - 1):+.1f}% desde ${CAPITAL['inicial']:g})"
                        + (f"\n⛔ {CAPITAL['max_stops_dia']} stops hoy: paro hasta mañana para proteger tu capital."
-                          if res == "sl" and stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"] else ""), mandar)
+                          if res == "sl" and stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"] else "")
+                       + (f"\n⛔ Perdí hoy el {CAPITAL['max_perdida_dia_pct']:g}% del capital (regla de cuentas de fondeo): "
+                          f"no abro más hasta mañana." if usd < 0 and limite_diario(mem, ahora) else ""), mandar)
                 mem.d["abiertas"].pop(nombre, None)
                 enviados += 1
             else:
                 continue                                         # una operacion a la vez por mercado
-        if stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"]:
+        if stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"] or limite_diario(mem, ahora):
             continue                                         # protege el capital: no mas entradas hoy
         comun = {}
         for tf in tfs_activos(mem, nombre, clave, mandar):
@@ -2542,6 +2577,12 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
     if kx < 1.0:
         dec["riesgo_x"] = round(dec.get("riesgo_x", 1.0) * kx, 3)
         dec.setdefault("contra", []).append(f"medio Kelly del examen: riesgo x{kx:.2f}")
+    perd = (mem.d.get("ultima_perdida") or {}).get(nombre)
+    if ((ex or {}).get("calma") or {}).get("usa") and perd and \
+            (pd.Timestamp(ahora) if ahora is not None else pd.Timestamp.now(tz="UTC")) - pd.Timestamp(perd) < \
+            pd.Timedelta(minutes=16 * tfm):
+        print(f"  {nombre} {NTF}: 🧘 sin revancha, hubo un stop hace poco (el examen dice que esperar gana)", flush=True)
+        return 0, False
     juntos = riesgo_correlado(mem.d.get("abiertas"), nombre, dec["dir"])
     if len(juntos) >= 2:
         print(f"  {nombre} {NTF}: ya hay {len(juntos)} operaciones que son la misma apuesta ({', '.join(juntos)})", flush=True)
@@ -2618,14 +2659,14 @@ def examen_tf(mem, nombre, clave, tf, horas=12):
     """El examen en linea de la jefa en otra temporalidad (5M o 1H), con su propio historial real."""
     exs = mem.d.setdefault("examen_tf", {}).setdefault(nombre, {})
     x = exs.get(tf)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and x.get("v") == 4:
+    if x and time.time() - x.get("t", 0) < horas * 3600 and x.get("v") == 5:
         return x.get("res")
     try:
         res = examen_piezas(bd.historial(clave, tf), float(bd.MERCADOS[clave].get("spread", 0.0)))
     except Exception as e:
         print(f"  ! examen {nombre} {tf}: {e}", flush=True)
         res = None
-    exs[tf] = {"t": time.time(), "res": res, "v": 4}
+    exs[tf] = {"t": time.time(), "res": res, "v": 5}
     return res
 
 
@@ -2666,7 +2707,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 4):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 5):
         return x.get("res")
     try:
         hist = bd.historial(clave, "15m")
@@ -2675,13 +2716,13 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
         if res is not None:
             res["intradia"] = examen_intradia(hist, coste, horario_intradia(nombre))
             res["en_5m"] = examen_5m(clave, coste)
-            res["v"] = 4
+            res["v"] = 5
     except Exception as e:
         print(f"  ! examen {nombre}: {e}", flush=True)
         res = None
     usa = lambda r: sorted([k for k in ("barrido", "estructura", "parcial", "reversion") if r and r[k]["usa"]]
                            + [f"física {k}" for k, v in ((r or {}).get("fisica") or {}).items() if v.get("usa")]
-                           + [k for k in ("enjambre", "intradia", "transformer", "flujo", "meta", "trailing") if ((r or {}).get(k) or {}).get("usa")])
+                           + [k for k in ("enjambre", "intradia", "transformer", "flujo", "meta", "trailing", "calma") if ((r or {}).get(k) or {}).get("usa")])
     if res and (not x or usa(x.get("res")) != usa(res)):
         enviar(texto_examen(nombre, res), mandar)
     exs[nombre] = {"t": time.time(), "res": res}

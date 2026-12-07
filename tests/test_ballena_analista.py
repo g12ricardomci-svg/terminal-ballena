@@ -756,3 +756,23 @@ def test_seguir_stop_dinamico():
     ab = {"dir": 1, "entrada": 100.0, "sl": 99.0, "tp": 105.0, "trail": 1.0, "r0": 1.0,
           "t": str(idx[0] - pd.Timedelta(minutes=1))}
     assert ba.seguir(ab, velas) == "trail" and ab["sl_nuevo"] == pytest.approx(101.2)
+
+
+def test_vcp_contraccion():
+    n = 120
+    idx = pd.date_range("2026-11-01", periods=n, freq="15min", tz="UTC")
+    amp = np.r_[np.full(n - 10, 5.0), np.full(10, 0.5)]                 # las ultimas 10 velas casi quietas
+    c = 100 + np.sin(np.arange(n)) * amp
+    df = pd.DataFrame({"open": c, "high": c + amp / 5, "low": c - amp / 5, "close": c, "volume": 1.0}, index=idx)
+    f = ba.fisica(df)
+    assert f["contraccion"][-1] > 0.7 and f["contraccion"][60] < 0.3
+
+
+def test_limite_diario_fondeo():
+    class M:
+        d = {"capital": 95.0, "pnl_dia": {}}
+    hoy = f"{ba.bd._ny(None):%Y-%m-%d}"
+    M.d["pnl_dia"][hoy] = -5.0                                            # 5 % de 100
+    assert ba.limite_diario(M)
+    M.d["pnl_dia"][hoy] = -2.0
+    assert not ba.limite_diario(M)
