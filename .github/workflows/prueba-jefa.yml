@@ -66,7 +66,7 @@ jobs:
                   for tf in ("1h", "5m"):
                       r = a.examen_piezas(bd.historial(c, tf), k)
                       g = (r or {}).get("gestion") or {}
-                      print("TF", n, tf, "ops", (r or {}).get("n"), "r", round(g.get("r", 0), 3), "reciente", round(g.get("r_reciente", 0), 3), "APRUEBA" if a.tf_aprobada(r) else "no")
+                      print("TF", n, tf, "ops", (r or {}).get("n"), "r", round(g.get("r", 0), 3), "reciente", round(g.get("r_reciente", 0), 3), a.tf_aprobada(r) or "no", "alineado", (r or {}).get("alineado"))
               except Exception as e:
                   print("examen", n, "ERROR", e)
           print("TRADUCCION:", a.traducir("Fed signals rate cut as inflation cools; gold jumps to record high"))
