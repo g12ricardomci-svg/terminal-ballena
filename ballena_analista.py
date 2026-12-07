@@ -1831,10 +1831,14 @@ def lectura_cacheada(nombre, max_min=60):
     return L
 
 
+JEFA_CHATS_EXTRA = ["5880373359"]                 # mas ids que reciben a la jefa (pedido del usuario)
+
+
 def chats_jefa():
     """La jefa manda a sus DOS chats: el de la Ballena Riki/Dorada y el otro id (secreto TELEGRAM_CHAT_IDS, que el
     flujo le pasa como JEFA_CHAT_IDS). Sin repetir."""
-    ids = bd._chats() + [i.strip() for i in os.environ.get("JEFA_CHAT_IDS", "").replace(";", ",").split(",")]
+    ids = (bd._chats() + [i.strip() for i in os.environ.get("JEFA_CHAT_IDS", "").replace(";", ",").split(",")]
+           + JEFA_CHATS_EXTRA)
     return list(dict.fromkeys(i for i in ids if i))
 
 

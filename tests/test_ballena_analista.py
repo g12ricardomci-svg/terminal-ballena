@@ -347,9 +347,9 @@ def test_eurusd_integrado(monkeypatch):
 def test_la_jefa_manda_a_sus_dos_chats(monkeypatch):
     monkeypatch.delenv("RIKI_CHAT_IDS", raising=False)
     monkeypatch.setenv("JEFA_CHAT_IDS", "777, 1496321437")
-    assert ba.chats_jefa() == ["1496321437", "777"]
+    assert ba.chats_jefa() == ["1496321437", "777", "5880373359"]
     monkeypatch.delenv("JEFA_CHAT_IDS")
-    assert ba.chats_jefa() == ["1496321437"]
+    assert ba.chats_jefa() == ["1496321437", "5880373359"]
 
 
 def test_panel_dice_como_va_la_operacion():
