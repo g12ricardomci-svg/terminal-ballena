@@ -36,3 +36,17 @@ libros y estudios, y cada uno pasa por su examen fuera de muestra antes de tocar
 | The Best Loser Wins (Hougaard) | Perder poco cuando te equivocas | SL siempre fijo, sin promediar, stop dinámico en examen |
 | The Art and Science of Technical Analysis (Grimes) / A Random Walk (Malkiel) | El mercado es casi todo ruido: probar todo | Ninguna pieza se usa sin ganar fuera de muestra |
 | The Man Who Solved the Market (Zuckerman, Simons) | Datos y disciplina sobre intuición | Todo el diseño de la jefa |
+
+## Cerebros especialistas por mercado
+
+Cada mercado tiene su cerebro (`ESPECIALISTAS`) con los impulsores que vigilan los especialistas de ese mercado.
+Cada impulsor se examina con 2 años de datos diarios (`examen_impulsor`): solo vota si acertó ≥ 55 % la dirección
+de los 5 días siguientes; si no, solo informa.
+
+| Cerebro | Impulsores |
+|---|---|
+| 🥇 Oro | plata, mineras GDX vs oro, relación oro/plata (+ rendimiento real TIPS, dólar, COT) |
+| 📈 NASDAQ / S&P / Dow | amplitud RSP vs SPY, crédito HYG, pequeñas IWM, semiconductores / bancos / transportes (+ DIX/GEX, VIX, gigantes) |
+| 🇩🇪 DAX | Euro Stoxx 50, futuros del S&P, euro |
+| ₿ Bitcoin | Ethereum vs BTC, ETF IBIT, mineras WGMI (+ funding, stablecoins, flujo de órdenes) |
+| 💶 EUR/USD | Europa vs EE. UU. (EWG vs SPY), libra, oro (+ bonos 2 años, VIX) |

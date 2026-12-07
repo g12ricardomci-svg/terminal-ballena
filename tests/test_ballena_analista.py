@@ -117,7 +117,8 @@ def lectura_falsa(score=40, z4h=0.5):
 
 def velas15(resume=True):
     """30 velas de 15M que suben, retroceden 3 velas y (si resume) una vela verde rompe el maximo anterior."""
-    idx = pd.date_range("2026-12-07 10:00", periods=30, freq="15min", tz="UTC")
+    fin = pd.Timestamp.now(tz="UTC").floor("15min") - pd.Timedelta(minutes=15)   # siempre velas recientes
+    idx = pd.date_range(end=fin, periods=30, freq="15min")
     o = np.linspace(90, 100, 30)
     c = o + 0.6
     o[-4:-1], c[-4:-1] = [100.6, 100.2, 99.8], [100.2, 99.8, 99.5]
@@ -798,3 +799,27 @@ def test_rendimiento_real(monkeypatch):
     monkeypatch.setattr(ba, "_get", lambda *a, **k: R())
     rr = ba.rendimiento_real()
     assert rr["cambio5d"] == pytest.approx(-0.10) and rr["nivel"] == pytest.approx(1.70)
+
+
+def test_examen_impulsor_y_cerebro(monkeypatch):
+    idx = pd.date_range("2024-01-01", periods=600, freq="D")
+    rng = np.random.default_rng(2)
+    imp = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.02, 600))), idx)
+    precio = imp.shift(5).bfill()                          # el precio repite al impulsor 5 dias despues
+    ex = ba.examen_impulsor(imp, precio, 1.0)
+    assert ex["n"] >= 20 and ex["acierto"] > 0.8
+    ruido = ba.examen_impulsor(imp, pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.02, 600))), idx), 1.0)
+    assert ruido["acierto"] < 0.7
+    monkeypatch.setattr(ba, "_serie_impulsor", lambda tk, base, dias=800: imp if tk != "GC=F" or base else precio)
+    cm = ba.cerebro_mercado("Oro (XAU)")
+    assert cm["titulo"].startswith("🥇") and len(cm["impulsores"]) == 3
+    assert all(k in ba.ESPECIALISTAS for k in ba.MERCADOS)
+
+
+def test_panel_dice_cuando_la_vela_rompio_y_se_freno():
+    f = {"falta": "🚫 la vela rompió pero la frené: 🐝 el enjambre no la aprueba (40% < 63%)", "frenada": True}
+    assert ba.falta_corto(f) == "🚫 frenada: el enjambre no la aprueba"
+    df = velas15()
+    fi = ba.ficha_mercado("NASDAQ 100", {"tipo": "descartada", "dir": 1, "score": 70, "paso": 2, "frenada": True,
+                                         "motivo": "física: orden 0.04 bajo su umbral"}, None, df)
+    assert fi["frenada"] and "frené" in fi["falta"] and "física" in ba.falta_corto(fi)

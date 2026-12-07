@@ -1039,9 +1039,81 @@ def masa_stocktwits(simbolo):
     return {"alc": alc, "baj": baj, "n": n, "pct_alc": 100 * alc / n if n else 50.0} if msgs else None
 
 
+# ----------------------------------------------------------------- 22) CEREBROS ESPECIALISTAS POR MERCADO
+# Cada mercado tiene su propio cerebro con los impulsores que los especialistas de ESE mercado vigilan. Cada impulsor
+# se examina con 2 anos de datos diarios (muestras cada 5 dias, sin solaparse): solo vota si acerto >= 55 % de las
+# veces la direccion de los 5 dias siguientes; si no, solo informa.
+# (nombre, ticker, ticker base para la razon o None, umbral % en 5 dias)
+_IND_EEUU = [("amplitud (RSP vs SPY)", "RSP", "SPY", 0.5), ("crédito (bonos HYG)", "HYG", None, 0.5),
+             ("pequeñas empresas (IWM vs SPY)", "IWM", "SPY", 1.0)]
+ESPECIALISTAS = {
+    "Oro (XAU)": ("🥇 Cerebro del oro", [("plata", "SI=F", None, 1.0), ("mineras (GDX vs oro)", "GDX", "GC=F", 1.0),
+                                       ("relación oro/plata", "GC=F", "SI=F", 1.0)]),
+    "NASDAQ 100": ("📈 Cerebro del NASDAQ", _IND_EEUU + [("semiconductores (SMH vs QQQ)", "SMH", "QQQ", 1.0)]),
+    "S&P 500": ("📈 Cerebro del S&P", _IND_EEUU + [("bancos (KBE vs SPY)", "KBE", "SPY", 1.0)]),
+    "Dow Jones (US30)": ("📈 Cerebro del Dow", _IND_EEUU + [("transportes (IYT vs DIA)", "IYT", "DIA", 1.0)]),
+    "DAX (GER40)": ("🇩🇪 Cerebro del DAX", [("Euro Stoxx 50", "^STOXX50E", None, 1.0), ("S&P futuros", "ES=F", None, 1.0),
+                                          ("euro", "EURUSD=X", None, 0.7)]),
+    "Bitcoin": ("₿ Cerebro de Bitcoin", [("Ethereum vs BTC", "ETH-USD", "BTC-USD", 2.0), ("ETF IBIT", "IBIT", None, 3.0),
+                                       ("mineras de BTC (WGMI)", "WGMI", None, 4.0)]),
+    "EUR/USD": ("💶 Cerebro del EUR/USD", [("Europa vs EE. UU. (EWG vs SPY)", "EWG", "SPY", 1.0),
+                                         ("libra (GBP/USD)", "GBPUSD=X", None, 0.5), ("oro", "GC=F", None, 1.0)]),
+}
+
+
+def _serie_impulsor(tk, base, dias=800):
+    a = _diario(tk, dias)["close"]
+    a.index = a.index.normalize()
+    a = a.groupby(level=0).last()
+    if base:
+        b = _diario(base, dias)["close"]
+        b.index = b.index.normalize()
+        a = (a / b.groupby(level=0).last()).dropna()
+    return a
+
+
+def examen_impulsor(senal, precio, umbral, paso=5):
+    """Acierto de la direccion de los 5 dias siguientes cuando el impulsor se movio mas del umbral."""
+    j = pd.concat([100 * (senal / senal.shift(5) - 1), precio.shift(-5) / precio - 1], axis=1, join="inner").dropna()
+    j = j.iloc[::paso]
+    j = j[j.iloc[:, 0].abs() >= umbral]
+    if len(j) < 20:
+        return {"n": len(j), "acierto": 0.5}
+    return {"n": len(j), "acierto": float((np.sign(j.iloc[:, 0]) == np.sign(j.iloc[:, 1])).mean())}
+
+
+def cerebro_mercado(nombre):
+    """El informe del cerebro especialista: cada impulsor con su lectura de hoy y su acierto historico."""
+    titulo, imp = ESPECIALISTAS[nombre]
+    precio = _serie_impulsor(MERCADOS[nombre][1], None)
+    out = []
+    for etiqueta, tk, base, umbral in imp:
+        try:
+            s = _serie_impulsor(tk, base)
+            ex = examen_impulsor(s, precio, umbral)
+            cambio = float(100 * (s.iloc[-1] / s.iloc[-6] - 1))
+        except Exception as e:
+            print(f"  ! {titulo} · {etiqueta}: {e}", flush=True)
+            continue
+        d = int(np.sign(cambio)) if abs(cambio) >= umbral else 0
+        out.append({"etiqueta": etiqueta, "cambio": cambio, "dir": d, "n": ex["n"], "acierto": ex["acierto"],
+                    "vota": ex["n"] >= 20 and ex["acierto"] >= 0.55})
+    return {"titulo": titulo, "impulsores": out}
+
+
 def lecturas_extra(nombre, familia):
     """Las lecturas nuevas como votos: [{fuente, dir, peso, texto, riesgo_mitad}]."""
     out = []
+    if nombre in ESPECIALISTAS:
+        cm = _cache(f"cerebro {nombre}", 6 * 60, lambda: cerebro_mercado(nombre))
+        for x in (cm or {}).get("impulsores", []):
+            flecha = "↑" if x["cambio"] > 0 else "↓"
+            out.append({"fuente": f"{cm['titulo'][2:]}: {x['etiqueta']}", "dir": x["dir"] if x["vota"] else 0,
+                        "peso": 0.5,
+                        "texto": f"{cm['titulo']} · {x['etiqueta']} {flecha}{abs(x['cambio']):.1f}% en 5d"
+                                 + (f" → {'a favor de subir' if x['dir'] > 0 else 'a favor de bajar'}" if x["dir"] and x["vota"] else "")
+                                 + f" (acierto {100 * x['acierto']:.0f}% en {x['n']} casos"
+                                 + (")" if x["vota"] else ", solo informa)")})
     v = _cache("vix", 30, vix_estructura) if familia in ("indice", "cripto", "oro", "forex") else None
     if v:
         r = v["ratio"]
@@ -2081,7 +2153,8 @@ def decidir(L, votos, df15, pesos=None, examen=None):
                            + (["barrido de liquidez"] if pz["barrido"] else []),
                     "contra": [f"la lectura va {'a favor' if score * d > 0 else 'en contra'} (score {score:+.0f})"],
                     "riesgo_x": 0.5}
-        return {"tipo": "descartada", "motivo": motivo, "dir": int(np.sign(score)), "score": score, "paso": paso}
+        return {"tipo": "descartada", "motivo": motivo, "dir": int(np.sign(score)), "score": score, "paso": paso,
+                "frenada": paso == 2 and bool(gatillo(df15, int(np.sign(score)))) if df15 is not None and score else False}
 
     hi = ex.get("intradia") or {}
     si = senal_intradia(df15, tuple(hi["horario"])) if hi.get("usa") and hi.get("horario") else None
@@ -2616,6 +2689,14 @@ def ronda_jefa(mem, mandar=True, ahora=None):
     return enviados
 
 
+def _frenada_panel(mem, nombre, tf, motivo):
+    """La señal llegó pero una regla de riesgo la paró: que el panel lo diga en vez de 'falta la vela'."""
+    f = (mem.d.get("panel_tf") or {}).get(nombre, {}).get(tf)
+    if f is not None:
+        f["frenada"], f["paso"] = True, 2
+        f["falta"] = f"🚫 la vela rompió pero la frené: {motivo}"
+
+
 def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
     """La decision de la jefa en UNA temporalidad (5M, 15M o 1H) con el examen de esa temporalidad.
     Devuelve (mensajes enviados, abrio operacion)."""
@@ -2674,10 +2755,12 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
             (pd.Timestamp(ahora) if ahora is not None else pd.Timestamp.now(tz="UTC")) - pd.Timestamp(perd) < \
             pd.Timedelta(minutes=16 * tfm):
         print(f"  {nombre} {NTF}: 🧘 sin revancha, hubo un stop hace poco (el examen dice que esperar gana)", flush=True)
+        _frenada_panel(mem, nombre, tf, "sin revancha tras un stop")
         return 0, False
     juntos = riesgo_correlado(mem.d.get("abiertas"), nombre, dec["dir"])
     if len(juntos) >= 2:
         print(f"  {nombre} {NTF}: ya hay {len(juntos)} operaciones que son la misma apuesta ({', '.join(juntos)})", flush=True)
+        _frenada_panel(mem, nombre, tf, f"misma apuesta que {', '.join(juntos)}")
         return 0, False
     if juntos:
         dec["riesgo_x"] = round(dec.get("riesgo_x", 1.0) * 0.5, 3)
@@ -2692,6 +2775,7 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
         if dec.get("estrellas", 1) < 3 or tmy != dec["dir"]:
             print(f"  {nombre} {NTF}: modo alineado · necesita ⭐⭐⭐ y {bd.NOMBRE_TF[MAYOR[tf]]} a favor "
                   f"(tiene {'⭐' * dec.get('estrellas', 1)}, mayor {tmy:+d})", flush=True)
+            _frenada_panel(mem, nombre, tf, "modo alineado: falta ⭐⭐⭐ o TF mayor a favor")
             return 0, False
         dec.setdefault("pro", []).append(f"{bd.NOMBRE_TF[MAYOR[tf]]} a favor (modo alineado, aprobado por el examen)")
     if tf != "15m":
@@ -2703,6 +2787,7 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
     tarde = llega_tarde(p, dec["dir"], precio_actual(clave))
     if tarde:
         print(f"  {nombre} {NTF}: {tarde}", flush=True)
+        _frenada_panel(mem, nombre, tf, f"llegó tarde: {tarde}")
         return 0, False
     bloqueo_capital = motivo_sin_capital(mem, nombre, abs(p["entrada"] - p["sl"]) * v)
     if bloqueo_capital:
@@ -2859,6 +2944,9 @@ def ficha_mercado(nombre, dec, L, df15, votos=(), bloqueo=None):
         else:
             f["falta"] = (f"retroceso {contra}/2 velas en contra; luego {accion.lower()} si una vela de 15M "
                           f"cierra {lado} la anterior")
+    if dec.get("frenada"):                                     # la vela SI rompio, pero un filtro la paro
+        f["paso"], f["frenada"] = 2, True
+        f["falta"] = f"🚫 la vela rompió pero la frené: {f['motivo']}"
     if bloqueo:
         f["falta"] += f" · ⛔ noticia {bloqueo['titulo']} a las {bloqueo['hora'].tz_convert(NY):%H:%M} NY"
     return f
@@ -2889,9 +2977,24 @@ def preparacion_pct(f):
     return round(p)
 
 
+def FRENOS_CORTOS(t):
+    for clave, corto in (("enjambre", "el enjambre no la aprueba"), ("física", "física (mercado con ruido)"),
+                         ("segundo cerebro", "segundo cerebro la ve floja"), ("Transformer", "el Transformer no la ve"),
+                         ("flujo", "flujo de órdenes en contra"), ("vela de giro", "sin vela de giro"),
+                         ("Squeeze", "sin squeeze"), ("revancha", "sin revancha tras un stop"),
+                         ("misma apuesta", "ya hay operaciones correlacionadas"), ("alineado", "falta ⭐⭐⭐ o TF mayor"),
+                         ("tarde", "el precio ya se fue"), ("capital", "riesgo muy alto para el capital"),
+                         ("contra la tendencia", "va contra la tendencia de 15M")):
+        if clave in t:
+            return corto
+    return t.replace("🚫 la vela rompió pero la frené: ", "")[:40]
+
+
 def falta_corto(f):
     """Lo que le falta a un mercado, en pocas palabras."""
     t = f.get("falta", "")
+    if f.get("frenada") or t.startswith("🚫"):
+        return "🚫 frenada: " + FRENOS_CORTOS(t)
     if "LISTA" in t:
         return "⚡ falta la vela que rompe"
     if "retroceso" in t and "/2" in t:
