@@ -647,3 +647,38 @@ def test_masa_stocktwits(monkeypatch):
     monkeypatch.setattr(ba, "_get", lambda url, timeout=12: R())
     m = ba.masa_stocktwits("SPY")
     assert m["n"] == 10 and m["pct_alc"] == 30.0                   # los mensajes viejos no cuentan
+
+
+def test_puntuar_ia_traduce_al_mercado(monkeypatch):
+    monkeypatch.setattr(ba, "polaridad_ia", lambda t, minimo=0.7: 1)          # la IA dice "noticia positiva"
+    assert ba.puntuar_ia("Company reports record quarter", "indice") == 1
+    assert ba.puntuar_ia("Economy shows resilience", "oro") == 0              # no habla del oro: no cuenta
+    assert ba.puntuar_ia("Greenback firms on payrolls data", "forex") == -1   # dolar fuerte = EUR/USD baja
+    assert ba.puntuar_ia("Stocks fell as Nasdaq tumbles", "indice") == -1     # el lexico manda si encuentra algo
+    monkeypatch.setattr(ba, "polaridad_ia", lambda t, minimo=0.7: None)       # sin IA: solo el lexico
+    assert ba.puntuar_ia("Company reports record quarter", "indice") == 0
+
+
+def test_transformer_filtra_en_vivo(monkeypatch):
+    df = _sesiones(10)
+    todo = {x: {"usa": False} for x in ("barrido", "estructura", "parcial", "reversion")}
+    todo["transformer"] = {"usa": True, "n": 30, "r": 0.3}
+    g0 = ba.gatillo
+    try:
+        ba.gatillo = lambda df, d: (float(df["close"].iloc[-1]), float(df["close"].iloc[-1]) - d)
+        monkeypatch.setattr(ba, "pronostico_ia", lambda ctx, h=4, lote=64: [-1])       # pronostica en contra
+        dec = ba.decidir(lectura_falsa(60), [], df, examen=todo)
+        assert dec["tipo"] == "descartada" and "Transformer" in dec["motivo"]
+        monkeypatch.setattr(ba, "pronostico_ia", lambda ctx, h=4, lote=64: [1])        # a favor
+        dec = ba.decidir(lectura_falsa(60), [], df, examen=todo)
+        assert dec["tipo"] == "decision" and any("Chronos" in x for x in dec["pro"])
+    finally:
+        ba.gatillo = g0
+
+
+def test_tasas_y_dolar_bien_traducidos():
+    assert ba.puntuar("Fed cuts rates as inflation cools", "indice") == 1
+    assert ba.puntuar("Fed cuts rates as inflation cools", "forex") == 1
+    assert ba.puntuar("ECB hikes rates again", "indice") == -1
+    assert ba.puntuar("Dollar rallies on strong payrolls", "oro") == -1
+    assert ba.puntuar("Gold rallies to record", "oro") == 1

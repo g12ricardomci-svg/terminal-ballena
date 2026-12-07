@@ -31,6 +31,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
+      - name: IA para noticias (FinBERT, gratis)
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install transformers chronos-forecasting || echo "sin FinBERT"
+      - name: Modelo FinBERT en caché
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ia-modelos-v1
       - name: Restaurar memoria
         uses: actions/cache/restore@v4
         with:
@@ -43,6 +50,7 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           JEFA_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
+          JEFA_FINBERT: "1"
           GH_TOKEN: ${{ github.token }}
         run: python ballena_analista.py --jefa --enviar --minutos 330 ${{ (github.event_name == 'workflow_dispatch' && inputs.ping) && '--ping' || '' }}
       - name: Guardar memoria
