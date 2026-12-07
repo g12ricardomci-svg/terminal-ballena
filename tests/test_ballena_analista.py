@@ -647,3 +647,13 @@ def test_masa_stocktwits(monkeypatch):
     monkeypatch.setattr(ba, "_get", lambda url, timeout=12: R())
     m = ba.masa_stocktwits("SPY")
     assert m["n"] == 10 and m["pct_alc"] == 30.0                   # los mensajes viejos no cuentan
+
+
+def test_puntuar_ia_traduce_al_mercado(monkeypatch):
+    monkeypatch.setattr(ba, "polaridad_ia", lambda t, minimo=0.7: 1)          # la IA dice "noticia positiva"
+    assert ba.puntuar_ia("Company reports record quarter", "indice") == 1
+    assert ba.puntuar_ia("Economy shows resilience", "oro") == 0              # no habla del oro: no cuenta
+    assert ba.puntuar_ia("Greenback firms on payrolls data", "forex") == -1   # dolar fuerte = EUR/USD baja
+    assert ba.puntuar_ia("Stocks fell as Nasdaq tumbles", "indice") == -1     # el lexico manda si encuentra algo
+    monkeypatch.setattr(ba, "polaridad_ia", lambda t, minimo=0.7: None)       # sin IA: solo el lexico
+    assert ba.puntuar_ia("Company reports record quarter", "indice") == 0

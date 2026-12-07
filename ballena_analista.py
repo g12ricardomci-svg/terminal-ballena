@@ -651,6 +651,61 @@ def puntuar(titulo, familia):
     return int(np.sign(a - b))
 
 
+# ----------------------------------------------------------------- IA QUE LEE NOTICIAS (FinBERT, publico y gratis)
+# FinBERT (ProsusAI, Hugging Face) corre DENTRO del servidor de GitHub, sin claves ni costes. En estudios con casi un
+# millon de noticias supera a los diccionarios de palabras (Kirtac y Germano 2024: Sharpe 2,07 frente a 1,23).
+_FINBERT = {"pipe": None, "probado": False, "cache": {}}
+
+
+def _finbert():
+    if not _FINBERT["probado"]:
+        _FINBERT["probado"] = True
+        if os.environ.get("JEFA_FINBERT") == "1":
+            try:
+                from transformers import pipeline
+                _FINBERT["pipe"] = pipeline("text-classification", model="ProsusAI/finbert", truncation=True)
+                print("  🤖 FinBERT cargado: la jefa lee las noticias con IA", flush=True)
+            except Exception as e:
+                print(f"  ! FinBERT no disponible ({type(e).__name__}): sigo con el léxico", flush=True)
+    return _FINBERT["pipe"]
+
+
+def polaridad_ia(titulo, minimo=0.7):
+    """+1 / -1 / 0 segun FinBERT (positivo / negativo / neutro con confianza >= 0,7); None sin IA."""
+    pipe = _finbert()
+    if pipe is None:
+        return None
+    c = _FINBERT["cache"]
+    if titulo not in c:
+        try:
+            r = pipe(titulo[:300])[0]
+            c[titulo] = (1 if r["label"] == "positive" else -1 if r["label"] == "negative" else 0) \
+                if r["score"] >= minimo else 0
+        except Exception:
+            c[titulo] = 0
+        if len(c) > 5000:
+            c.clear()
+    return c.get(titulo, 0)
+
+
+def puntuar_ia(titulo, familia):
+    """El lexico manda; si no encuentra nada, la IA da la polaridad, traducida a la direccion de ESE mercado."""
+    p = puntuar(titulo, familia)
+    if p:
+        return p
+    q = polaridad_ia(titulo)
+    if not q:
+        return 0
+    t = titulo.lower()
+    if familia == "oro":
+        return q if re.search(r"\b(gold|bullion|xau)\b", t) else 0      # el oro es refugio: solo si habla del oro
+    if familia == "forex":
+        if re.search(r"\b(euro|eur|ecb|eurozone)\b", t):
+            return q
+        return -q if re.search(r"\b(dollar|greenback|usd)\b", t) else 0
+    return q
+
+
 def titulares(nombre, horas=12, _c={}):
     """Titulares recientes del mercado (cache 15 min)."""
     x = _c.get(nombre)
@@ -723,7 +778,7 @@ def investigacion_algoritmos(horas=24 * 7):
 
 def sentimiento(nombre, familia, lista=None):
     lista = titulares(nombre) if lista is None else lista
-    pts = [puntuar(n["titulo"], familia) for n in lista]
+    pts = [puntuar_ia(n["titulo"], familia) for n in lista]
     con = [p for p in pts if p]
     score = float(np.mean(con)) if con else 0.0
     destacados = [(p, n["titulo"]) for p, n in zip(pts, lista) if p][:3]
@@ -2007,7 +2062,7 @@ def noticias_importantes(mem, mandar=True):
             if k in vistos or not es_importante(n["titulo"]):
                 continue
             vistos.append(k)
-            p = puntuar(n["titulo"], MERCADOS[nombre][3])
+            p = puntuar_ia(n["titulo"], MERCADOS[nombre][3])
             efecto = "posible impulso ▲" if p > 0 else "posible caída ▼" if p < 0 else "volatilidad: espera a que se calme"
             enviar(f"📰 {nombre} · {n['hora'].tz_convert(NY):%H:%M} NY · {efecto}\n{traducir(n['titulo'])[:160]}"
                    + aviso_operacion(mem.d.get("abiertas", {}).get(nombre), p), mandar)

@@ -17,14 +17,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
-      - name: Prueba de entrega al chat nuevo
-        env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-        run: |
-          python -c "
-          import ballena_dorada as bd
-          print('ENTREGA', bd.enviar_telegram('✅ Prueba: desde ahora recibes los mensajes de la jefa aquí.', chats=['5880373359']))
-          "
+      - name: IA para noticias (FinBERT, gratis)
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install transformers || echo "sin FinBERT"
+      - name: Modelo FinBERT en caché
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: finbert-prosusai-v1
       - name: Estado real de la jefa (solo lectura)
         uses: actions/cache/restore@v4
         with:
@@ -69,6 +68,9 @@ jobs:
                       print("TF", n, tf, "ops", (r or {}).get("n"), "r", round(g.get("r", 0), 3), "reciente", round(g.get("r_reciente", 0), 3), a.tf_aprobada(r) or "no", "alineado", (r or {}).get("alineado"))
               except Exception as e:
                   print("examen", n, "ERROR", e)
+          import os; os.environ["JEFA_FINBERT"] = "1"
+          for t in ("Fed cuts rates as inflation cools", "Bitcoin plunges after exchange hack", "Gold steadies ahead of jobs data", "Dollar rallies on strong payrolls"):
+              print("FINBERT:", t, "->", a.polaridad_ia(t), "| oro", a.puntuar_ia(t, "oro"), "| eurusd", a.puntuar_ia(t, "forex"))
           print("STOCKTWITS:", a.masa_stocktwits("SPY"), a.masa_stocktwits("BTC.X"))
           print("TRADUCCION:", a.traducir("Fed signals rate cut as inflation cools; gold jumps to record high"))
           for nombre, fn in (("POLYMARKET", a.fed_polymarket), ("OPCIONES BTC", a.opciones_btc),
