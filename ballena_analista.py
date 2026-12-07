@@ -2083,7 +2083,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "enjambre" in x["res"]):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or x["res"].get("v") == 2):
         return x.get("res")
     try:
         hist = bd.historial(clave, "15m")
@@ -2092,10 +2092,13 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
         if res is not None:
             res["intradia"] = examen_intradia(hist, coste, horario_intradia(nombre))
             res["en_5m"] = examen_5m(clave, coste)
+            res["v"] = 2
     except Exception as e:
         print(f"  ! examen {nombre}: {e}", flush=True)
         res = None
-    usa = lambda r: sorted(k for k in ("barrido", "estructura", "parcial", "reversion") if r and r[k]["usa"])
+    usa = lambda r: sorted([k for k in ("barrido", "estructura", "parcial", "reversion") if r and r[k]["usa"]]
+                           + [f"física {k}" for k, v in ((r or {}).get("fisica") or {}).items() if v.get("usa")]
+                           + [k for k in ("enjambre", "intradia") if ((r or {}).get(k) or {}).get("usa")])
     if res and (not x or usa(x.get("res")) != usa(res)):
         enviar(texto_examen(nombre, res), mandar)
     exs[nombre] = {"t": time.time(), "res": res}
