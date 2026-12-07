@@ -1039,9 +1039,81 @@ def masa_stocktwits(simbolo):
     return {"alc": alc, "baj": baj, "n": n, "pct_alc": 100 * alc / n if n else 50.0} if msgs else None
 
 
+# ----------------------------------------------------------------- 22) CEREBROS ESPECIALISTAS POR MERCADO
+# Cada mercado tiene su propio cerebro con los impulsores que los especialistas de ESE mercado vigilan. Cada impulsor
+# se examina con 2 anos de datos diarios (muestras cada 5 dias, sin solaparse): solo vota si acerto >= 55 % de las
+# veces la direccion de los 5 dias siguientes; si no, solo informa.
+# (nombre, ticker, ticker base para la razon o None, umbral % en 5 dias)
+_IND_EEUU = [("amplitud (RSP vs SPY)", "RSP", "SPY", 0.5), ("crédito (bonos HYG)", "HYG", None, 0.5),
+             ("pequeñas empresas (IWM vs SPY)", "IWM", "SPY", 1.0)]
+ESPECIALISTAS = {
+    "Oro (XAU)": ("🥇 Cerebro del oro", [("plata", "SI=F", None, 1.0), ("mineras (GDX vs oro)", "GDX", "GC=F", 1.0),
+                                       ("relación oro/plata", "GC=F", "SI=F", 1.0)]),
+    "NASDAQ 100": ("📈 Cerebro del NASDAQ", _IND_EEUU + [("semiconductores (SMH vs QQQ)", "SMH", "QQQ", 1.0)]),
+    "S&P 500": ("📈 Cerebro del S&P", _IND_EEUU + [("bancos (KBE vs SPY)", "KBE", "SPY", 1.0)]),
+    "Dow Jones (US30)": ("📈 Cerebro del Dow", _IND_EEUU + [("transportes (IYT vs DIA)", "IYT", "DIA", 1.0)]),
+    "DAX (GER40)": ("🇩🇪 Cerebro del DAX", [("Euro Stoxx 50", "^STOXX50E", None, 1.0), ("S&P futuros", "ES=F", None, 1.0),
+                                          ("euro", "EURUSD=X", None, 0.7)]),
+    "Bitcoin": ("₿ Cerebro de Bitcoin", [("Ethereum vs BTC", "ETH-USD", "BTC-USD", 2.0), ("ETF IBIT", "IBIT", None, 3.0),
+                                       ("mineras de BTC (WGMI)", "WGMI", None, 4.0)]),
+    "EUR/USD": ("💶 Cerebro del EUR/USD", [("Europa vs EE. UU. (EWG vs SPY)", "EWG", "SPY", 1.0),
+                                         ("libra (GBP/USD)", "GBPUSD=X", None, 0.5), ("oro", "GC=F", None, 1.0)]),
+}
+
+
+def _serie_impulsor(tk, base, dias=800):
+    a = _diario(tk, dias)["close"]
+    a.index = a.index.normalize()
+    a = a.groupby(level=0).last()
+    if base:
+        b = _diario(base, dias)["close"]
+        b.index = b.index.normalize()
+        a = (a / b.groupby(level=0).last()).dropna()
+    return a
+
+
+def examen_impulsor(senal, precio, umbral, paso=5):
+    """Acierto de la direccion de los 5 dias siguientes cuando el impulsor se movio mas del umbral."""
+    j = pd.concat([100 * (senal / senal.shift(5) - 1), precio.shift(-5) / precio - 1], axis=1, join="inner").dropna()
+    j = j.iloc[::paso]
+    j = j[j.iloc[:, 0].abs() >= umbral]
+    if len(j) < 20:
+        return {"n": len(j), "acierto": 0.5}
+    return {"n": len(j), "acierto": float((np.sign(j.iloc[:, 0]) == np.sign(j.iloc[:, 1])).mean())}
+
+
+def cerebro_mercado(nombre):
+    """El informe del cerebro especialista: cada impulsor con su lectura de hoy y su acierto historico."""
+    titulo, imp = ESPECIALISTAS[nombre]
+    precio = _serie_impulsor(MERCADOS[nombre][1], None)
+    out = []
+    for etiqueta, tk, base, umbral in imp:
+        try:
+            s = _serie_impulsor(tk, base)
+            ex = examen_impulsor(s, precio, umbral)
+            cambio = float(100 * (s.iloc[-1] / s.iloc[-6] - 1))
+        except Exception as e:
+            print(f"  ! {titulo} · {etiqueta}: {e}", flush=True)
+            continue
+        d = int(np.sign(cambio)) if abs(cambio) >= umbral else 0
+        out.append({"etiqueta": etiqueta, "cambio": cambio, "dir": d, "n": ex["n"], "acierto": ex["acierto"],
+                    "vota": ex["n"] >= 20 and ex["acierto"] >= 0.55})
+    return {"titulo": titulo, "impulsores": out}
+
+
 def lecturas_extra(nombre, familia):
     """Las lecturas nuevas como votos: [{fuente, dir, peso, texto, riesgo_mitad}]."""
     out = []
+    if nombre in ESPECIALISTAS:
+        cm = _cache(f"cerebro {nombre}", 6 * 60, lambda: cerebro_mercado(nombre))
+        for x in (cm or {}).get("impulsores", []):
+            flecha = "↑" if x["cambio"] > 0 else "↓"
+            out.append({"fuente": f"{cm['titulo'][2:]}: {x['etiqueta']}", "dir": x["dir"] if x["vota"] else 0,
+                        "peso": 0.5,
+                        "texto": f"{cm['titulo']} · {x['etiqueta']} {flecha}{abs(x['cambio']):.1f}% en 5d"
+                                 + (f" → {'a favor de subir' if x['dir'] > 0 else 'a favor de bajar'}" if x["dir"] and x["vota"] else "")
+                                 + f" (acierto {100 * x['acierto']:.0f}% en {x['n']} casos"
+                                 + (")" if x["vota"] else ", solo informa)")})
     v = _cache("vix", 30, vix_estructura) if familia in ("indice", "cripto", "oro", "forex") else None
     if v:
         r = v["ratio"]
