@@ -823,3 +823,24 @@ def test_panel_dice_cuando_la_vela_rompio_y_se_freno():
     fi = ba.ficha_mercado("NASDAQ 100", {"tipo": "descartada", "dir": 1, "score": 70, "paso": 2, "frenada": True,
                                          "motivo": "física: orden 0.04 bajo su umbral"}, None, df)
     assert fi["frenada"] and "frené" in fi["falta"] and "física" in ba.falta_corto(fi)
+
+
+def test_mercados_nuevos_noticias_y_config():
+    assert ba.puntuar("Dollar rallies on strong payrolls", "forex", "USD/JPY") == 1
+    assert ba.puntuar("Dollar rallies on strong payrolls", "forex", "GBP/USD") == -1
+    assert ba.puntuar("Fed cuts rates as inflation cools", "forex", "USD/CAD") == -1
+    assert ba.puntuar("Fed cuts rates as inflation cools", "forex", "AUD/USD") == 1
+    assert ba.puntuar("OPEC+ agrees to cut output again", "energia", "Petróleo WTI") == 1
+    assert ba.puntuar("Crude inventories build for third week", "energia", "Petróleo WTI") == -1
+    for n in ("GBP/USD", "USD/JPY", "USD/CAD", "AUD/USD", "Plata (XAG)", "Petróleo WTI"):
+        assert n in ba.MERCADOS and n in ba.BUSQUEDAS and n in ba.CLAVES and n in ba.YAHOO and n in ba.ESPECIALISTAS
+        assert ba.MERCADOS[n][3] in ba.IMPULSORES or n in ba.IMPULSORES
+    assert ba.riesgo_correlado({"EUR/USD": {"dir": 1}}, "USD/JPY", -1) == ["EUR/USD"]
+
+
+def test_quince_aprobada():
+    assert ba.quince_aprobada(None)
+    assert ba.quince_aprobada({"gestion": {"r": 0.1}})
+    assert not ba.quince_aprobada({"gestion": {"r": -0.2}, "meta": {"usa": False}})
+    assert ba.quince_aprobada({"gestion": {"r": -0.07}, "meta": {"usa": True, "r": 0.19}})
+    assert ba.quince_aprobada({"gestion": {"r": -0.02}, "fisica": {"eficiencia": {"usa": True, "r": 0.1}}})
