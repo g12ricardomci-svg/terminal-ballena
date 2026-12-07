@@ -547,3 +547,36 @@ def test_traducir_titular(monkeypatch):
         raise OSError("sin red")
     monkeypatch.setattr(ba, "_get", falla)
     assert ba.traducir("Gold jumps") == "Gold jumps"                   # sin red: el original, nunca se pierde
+
+
+def test_tf_aprobada():
+    ok = {"n": 40, "gestion": {"r": 0.2, "r_reciente": 0.1}}
+    assert ba.tf_aprobada(ok)
+    assert not ba.tf_aprobada({"n": 40, "gestion": {"r": 0.2, "r_reciente": -0.1}})     # pierde en lo reciente
+    assert not ba.tf_aprobada({"n": 5, "gestion": {"r": 0.5, "r_reciente": 0.5}})      # pocas operaciones
+    assert not ba.tf_aprobada(None)
+
+
+def test_la_jefa_opera_en_1h_si_aprueba(tmp_path, monkeypatch):
+    enviados = []
+    monkeypatch.setattr(ba, "enviar", lambda m, mandar=True, encabezado=None: enviados.append((encabezado or "") + m))
+    monkeypatch.setattr(ba, "calendario", lambda: [])
+    monkeypatch.setattr(ba.bd, "mercado_abierto", lambda tipo, ahora=None: True)
+    monkeypatch.setattr(ba, "MERCADOS", {"NASDAQ 100": ba.MERCADOS["NASDAQ 100"]})
+    monkeypatch.setattr(ba, "recolectar", lambda n, ahora=None: ([voto()], {}))
+    monkeypatch.setattr(ba, "lectura_cacheada", lambda n, max_min=60: lectura_falsa(55))
+    monkeypatch.setattr(ba, "examen_cacheado", lambda *a, **k: None)
+    aprobado = {"n": 40, "gestion": {"r": 0.3, "r_reciente": 0.2, "tp_r": 1.5, "be": False}}
+    monkeypatch.setattr(ba, "examen_tf", lambda mem, n, c, tf, horas=12: aprobado if tf == "1h" else None)
+    v = velas15()
+    v1h = v.copy()
+    v1h.index = pd.date_range(end=v.index[-1], periods=len(v), freq="1h")
+    monkeypatch.setattr(ba.bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    monkeypatch.setattr(ba.bd, "obtener", lambda c, tf: v1h if tf == "1h" else v.iloc[:0])
+    monkeypatch.setattr(ba, "datos_atrasados", lambda *a, **k: 0)
+    mem = ba.Memoria(str(tmp_path / "e.json"))
+    assert ba.tfs_activos(mem, "NASDAQ 100", "x") == ["15m", "1h"]
+    assert ba.ronda_jefa(mem) == 1 and "· 1H" in enviados[-1]
+    ab = mem.d["abiertas"]["NASDAQ 100"]
+    assert ab["tf"] == "1H" and ab["expira_min"] == 96 * 60
+    assert mem.d["panel"]["NASDAQ 100"]["tf"] == "1h"
