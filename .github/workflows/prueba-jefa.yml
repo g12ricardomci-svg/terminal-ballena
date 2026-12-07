@@ -61,7 +61,7 @@ jobs:
               c = a.registrar(n)
               try:
                   h = bd.historial(c, "15m"); k = float(bd.MERCADOS[c].get("spread", 0)); ex = a.examen_piezas(h, k)
-                  if ex is not None: ex["intradia"] = a.examen_intradia(h, k, a.horario_intradia(n)); ex["en_5m"] = a.examen_5m(c, k); print("FISICA", n, ex["fisica"]); print("TRANSFORMER", n, ex.get("transformer"), "base", ex["base"]); print("FLUJO", n, ex.get("flujo")); print("META", n, {k: v for k, v in (ex.get("meta") or {}).items() if k != "modelo"}); print("TRAIL", n, ex.get("trailing"), "gestion", (ex.get("gestion") or {}).get("r")); print("ENJAMBRE", n, {k: ex["enjambre"][k] for k in ("usa", "n", "r", "pesos", "horas")}, "base", ex["base"])
+                  if ex is not None: ex["intradia"] = a.examen_intradia(h, k, a.horario_intradia(n)); ex["en_5m"] = a.examen_5m(c, k); print("FISICA", n, ex["fisica"]); print("TRANSFORMER", n, ex.get("transformer"), "base", ex["base"]); print("FLUJO", n, ex.get("flujo")); print("CALMA", n, ex.get("calma"), "VCP", ex["fisica"].get("contraccion")); print("META", n, {k: v for k, v in (ex.get("meta") or {}).items() if k != "modelo"}); print("TRAIL", n, ex.get("trailing"), "gestion", (ex.get("gestion") or {}).get("r")); print("ENJAMBRE", n, {k: ex["enjambre"][k] for k in ("usa", "n", "r", "pesos", "horas")}, "base", ex["base"])
                   print("\n" + a.texto_examen(n, ex))
                   for tf in ("1h", "5m"):
                       r = a.examen_piezas(bd.historial(c, tf), k)
