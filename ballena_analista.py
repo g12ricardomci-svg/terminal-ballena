@@ -988,7 +988,7 @@ def lecturas_extra(nombre, familia):
                             "texto": f"⚠ Presentan resultados: {', '.join(g['resultados'])} → riesgo a la mitad"})
     sm = STOCKTWITS.get(nombre)
     st_m = _cache(f"stocktwits_{sm}", 15, lambda: masa_stocktwits(sm)) if sm else None
-    if st_m and st_m["n"] >= 8:
+    if st_m and st_m.get("n", 0) >= 8 and "pct_alc" in st_m:
         pa = st_m["pct_alc"]
         d = -1 if pa <= 40 else 0                       # la masa NEGATIVA anticipa caidas en la proxima hora
         extremo = pa >= 90 and st_m["n"] >= 15          # euforia extrema: suele revertir
