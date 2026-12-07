@@ -1,3 +1,4 @@
+import pytest
 # -*- coding: utf-8 -*-
 """Tests de Ballena Analista (sin red ni Telegram)."""
 import os
@@ -714,3 +715,44 @@ def test_flujo_bvc():
     assert fl[-1] > 0.8 and np.isnan(fl[0])
     df["volume"] = 0.0
     assert np.isnan(ba.flujo_bvc(df)[-1])                                # sin volumen (forex): no opina
+
+
+def test_simular_stop_dinamico():
+    # sube 3R y luego cae: con stop dinamico (1R detras) sale en +2R; sin el, vuelve al SL
+    c = np.array([100, 101, 102, 103, 102, 101, 100, 99, 98], float)
+    h, l, o = c + 0.1, c - 0.1, c
+    r_t, _ = ba.simular(o, h, l, c, 0, 1, 100.0, 99.0, 110.0, 0.0, trail=1.0)
+    r_n, _ = ba.simular(o, h, l, c, 0, 1, 100.0, 99.0, 110.0, 0.0)
+    assert r_t > 1.5 and r_n < 0
+
+
+def test_segundo_cerebro_aprende():
+    rng = np.random.default_rng(1)
+    n = 600
+    F = rng.normal(size=(n, len(ba.META_RASGOS)))
+    t = np.arange(n)
+    d = np.where(rng.random(n) > 0.5, 1, -1)
+    r = np.where(F[:, 0] > 0, 1.0, -1.0) + rng.normal(0, 0.3, n)      # gana cuando la eficiencia es alta
+    ex = ba.examen_meta(F, t, d, r, corte=360, emb=24)
+    assert ex["usa"] and ex["r"] > ex["r_todas"]
+    alto = ba.prob_meta(ex["modelo"], ba._x_meta(F, [int(np.argmax(F[:, 0]))], [1]))[0]
+    assert alto > ex["umbral"]
+    ruido = ba.examen_meta(F, t, d, rng.normal(0, 1, n), corte=360, emb=24)
+    assert not ruido["usa"] or ruido["r"] > ruido["r_todas"]
+
+
+def test_riesgo_correlado():
+    ab = {"NASDAQ 100": {"dir": -1}, "S&P 500": {"dir": -1}, "Oro (XAU)": {"dir": 1}}
+    assert ba.riesgo_correlado(ab, "Dow Jones (US30)", -1) == ["NASDAQ 100", "S&P 500"]
+    assert ba.riesgo_correlado(ab, "Dow Jones (US30)", 1) == []
+    assert ba.riesgo_correlado(ab, "EUR/USD", 1) == ["Oro (XAU)"]
+    assert ba.riesgo_correlado(ab, "Bitcoin", 1) == []
+
+
+def test_seguir_stop_dinamico():
+    idx = pd.date_range("2026-12-01 10:00", periods=4, freq="5min", tz="UTC")
+    velas = pd.DataFrame({"open": 100.0, "high": [100.5, 102.2, 102.5, 101], "low": [99.6, 100.4, 101.8, 100],
+                          "close": 100.0}, index=idx)
+    ab = {"dir": 1, "entrada": 100.0, "sl": 99.0, "tp": 105.0, "trail": 1.0, "r0": 1.0,
+          "t": str(idx[0] - pd.Timedelta(minutes=1))}
+    assert ba.seguir(ab, velas) == "trail" and ab["sl_nuevo"] == pytest.approx(101.2)
