@@ -632,3 +632,18 @@ def test_medio_kelly():
     assert abs(ba.kelly_x({"gestion": {"acierto": 0.42, "tp_r": 1.5}}) - 0.833) < 0.01   # f* = 0,033 -> x0,83
     assert ba.kelly_x({"gestion": {"acierto": 0.40, "tp_r": 1.5}}) == 0.25        # f* = 0: lo minimo
     assert ba.kelly_x({"gestion": {"acierto": 0.2, "tp_r": 1.5}}) == 0.25         # sin ventaja: lo minimo
+
+
+def test_masa_stocktwits(monkeypatch):
+    ahora = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+    viejo = "2020-01-01T00:00:00Z"
+    msgs = ([{"created_at": ahora, "entities": {"sentiment": {"basic": "Bearish"}}}] * 7
+            + [{"created_at": ahora, "entities": {"sentiment": {"basic": "Bullish"}}}] * 3
+            + [{"created_at": viejo, "entities": {"sentiment": {"basic": "Bullish"}}}] * 20)
+
+    class R:
+        def json(self):
+            return {"messages": msgs}
+    monkeypatch.setattr(ba, "_get", lambda url, timeout=12: R())
+    m = ba.masa_stocktwits("SPY")
+    assert m["n"] == 10 and m["pct_alc"] == 30.0                   # los mensajes viejos no cuentan
