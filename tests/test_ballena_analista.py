@@ -674,3 +674,11 @@ def test_transformer_filtra_en_vivo(monkeypatch):
         assert dec["tipo"] == "decision" and any("Chronos" in x for x in dec["pro"])
     finally:
         ba.gatillo = g0
+
+
+def test_tasas_y_dolar_bien_traducidos():
+    assert ba.puntuar("Fed cuts rates as inflation cools", "indice") == 1
+    assert ba.puntuar("Fed cuts rates as inflation cools", "forex") == 1
+    assert ba.puntuar("ECB hikes rates again", "indice") == -1
+    assert ba.puntuar("Dollar rallies on strong payrolls", "oro") == -1
+    assert ba.puntuar("Gold rallies to record", "oro") == 1

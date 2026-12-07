@@ -640,12 +640,22 @@ def _rss(url):
         return []
 
 
+P_RECORTE = re.compile(r"\b(cuts? (interest )?rates?|rate cuts?|lowers? (interest )?rates?|eas(es|ing) policy)\b", re.I)
+P_SUBIDA = re.compile(r"\b(hikes? (interest )?rates?|rate hikes?|raises? (interest )?rates?)\b", re.I)
+
+
 def puntuar(titulo, familia):
     """Sentimiento de un titular para ESE mercado: +1 alcista, -1 bajista, 0 neutro (lexico financiero)."""
+    if P_RECORTE.search(titulo):
+        return 1                                     # recorte de tasas: dolar abajo, activos (y EUR/USD) arriba
+    if P_SUBIDA.search(titulo):
+        return -1
     a, b = len(P_ALC.findall(titulo)), len(P_BAJ.findall(titulo))
     if familia == "oro" and P_REF.search(titulo):
         return 1                                     # el miedo y los recortes de tasas empujan al oro
     t = titulo.lower()
+    if familia == "oro" and re.search(r"\b(dollar|greenback|usd)\b", t) and not re.search(r"\b(gold|bullion|xau)\b", t):
+        return -int(np.sign(a - b))                  # "el dolar sube" = el oro baja
     if familia == "forex" and re.search(r"\b(dollar|greenback|usd)\b", t) and not re.search(r"\b(euro|eur)\b", t):
         return -int(np.sign(a - b))                  # "el dolar sube" = EUR/USD baja
     return int(np.sign(a - b))
