@@ -1269,6 +1269,76 @@ def examen_fisica(fis, t_base, base, corte, b1, b2):
     return out
 
 
+# ----------------------------------------------------------------- 17) ENJAMBRE DE AGENTES (inteligencia de enjambre)
+# Como en los estudios de "swarm" (Rosenberg y otros: el grupo acierta mas que cada uno) y los conjuntos con voto
+# ponderado (Numin, ICAIF 2024): 10 agentes simples opinan sobre cada entrada; el voto de cada uno pesa lo que ganó
+# en el pasado. Incluye el agente del RITMO del dia (las horas que historicamente pagan en ese mercado).
+AGENTES = ("estructura", "barrido", "eficiencia", "orden", "persistencia", "pendiente", "rsi", "media", "volatilidad",
+           "ritmo")
+
+
+def contexto_enjambre(df, est=None, fis=None):
+    c = df["close"].to_numpy(float)
+    s = pd.Series(c)
+    a = bd.atr(df).to_numpy()
+    return {"est": est if est is not None else estructura(df), "fis": fis if fis is not None else fisica(df),
+            "e20": s.ewm(span=20).mean().to_numpy(), "rsi": _rsi(c, 14), "sma": s.rolling(20).mean().to_numpy(),
+            "c": c, "atr": a, "atr_med": pd.Series(a).rolling(100, min_periods=20).median().to_numpy(),
+            "hora": np.array([t.hour for t in df.index.tz_convert("UTC")]) if hasattr(df.index, "tz_convert")
+            else np.zeros(len(c), int)}
+
+
+def votos_agentes(ctx, i, d, umbrales=None, horas=None, k0=None):
+    """Lo que vota cada agente (True = adelante) para entrar en direccion d en la vela i."""
+    u = umbrales or {}
+    f = ctx["fis"]
+    e = ctx["est"]
+    k0 = max(0, i - 4) if k0 is None else k0
+    v = {"estructura": e["estr"][i] == d,
+         "barrido": bool((e["barrido_alc"] if d > 0 else e["barrido_baj"])[k0:i + 1].any()),
+         "pendiente": i >= 4 and (ctx["e20"][i] - ctx["e20"][i - 4]) * d > 0,
+         "rsi": (ctx["rsi"][i] - 50) * d > 0,
+         "media": np.isfinite(ctx["sma"][i]) and (ctx["c"][i] - ctx["sma"][i]) * d > 0,
+         "volatilidad": np.isfinite(ctx["atr_med"][i]) and ctx["atr"][i] >= ctx["atr_med"][i],
+         "ritmo": horas is not None and int(ctx["hora"][i]) in horas}
+    for k in ("eficiencia", "orden", "persistencia"):
+        x = f[k][i]
+        v[k] = bool(np.isfinite(x) and u.get(k) is not None and x >= u[k])
+    return {k: bool(v[k]) for k in AGENTES}
+
+
+def consenso(votos, pesos):
+    tot = sum(pesos.values())
+    return sum(pesos[k] for k, x in votos.items() if x and k in pesos) / tot if tot > 0 else 0.0
+
+
+def examen_enjambre(ctx, t_base, d_base, k_base, base, corte, b1, b2, fis_ex):
+    """Pesos de cada agente = cuanto mejor le fue a la entrada cuando votaba SI (solo con el pasado). Se usa como
+    filtro si las entradas con consenso alto ganan mas que todas, en el pasado Y en lo reciente."""
+    med = lambda x: float(np.mean(x)) if x else 0.0
+    u = {k: v.get("umbral") for k, v in fis_ex.items()}
+    pas = [(t, r) for t, r in zip(t_base, base) if t < corte]
+    horas = {}
+    for t, r in pas:
+        horas.setdefault(int(ctx["hora"][t]), []).append(r)
+    buenas = {h for h, rs in horas.items() if len(rs) >= 3 and med(rs) > 0}
+    votos = [votos_agentes(ctx, t, d, u, buenas, k) for t, d, k in zip(t_base, d_base, k_base)]
+    pesos = {}
+    for k in AGENTES:
+        si = [r for v, t, r in zip(votos, t_base, base) if t < corte and v[k]]
+        no = [r for v, t, r in zip(votos, t_base, base) if t < corte and not v[k]]
+        pesos[k] = round(max(0.0, med(si) - med(no)), 3) if len(si) >= 5 and len(no) >= 5 else 0.0
+    if not any(pesos.values()) or len(pas) < 10:
+        return {"usa": False, "n": 0, "r": 0.0, "pesos": pesos, "umbral": None, "horas": sorted(buenas), "umbrales": u}
+    cons = [consenso(v, pesos) for v in votos]
+    umbral = float(np.median([x for x, t in zip(cons, t_base) if t < corte]))
+    sub = [(t, r) for t, r, x in zip(t_base, base, cons) if x >= umbral]
+    s1, s2 = [r for t, r in sub if t < corte], [r for t, r in sub if t >= corte]
+    return {"usa": len(s1) >= 5 and len(s2) >= 3 and med(s1) > max(med(b1), 0) and med(s2) > max(med(b2), 0),
+            "n": len(sub), "r": med([r for _, r in sub]), "r_reciente": med(s2), "pesos": pesos, "umbral": umbral,
+            "horas": sorted(buenas), "umbrales": u}
+
+
 def examen_piezas(df, coste):
     """EXAMEN EN LINEA con el historial real de 15M: ¿cada pieza nueva mejora a la jefa en este mercado?
     La direccion de fondo se aproxima con la EMA 50/200 de 15M (la lectura completa no existe hacia atras)."""
@@ -1281,7 +1351,7 @@ def examen_piezas(df, coste):
     est = estructura(df)
     neto, alc, baj, m, _ = reversion_votos(df, est)
     base, parc, con_barrido, con_estr, rev, contra_ema = [], [], [], [], [], []
-    t_base = []                                                 # vela de cada operacion base (para validar fuera)
+    t_base, d_base, k_base = [], [], []                         # vela, direccion e inicio del retroceso
     GESTIONES = [(t, b) for t in (1.0, 1.5, 2.0, 3.0) for b in (False, True)]
     gest = {g: [] for g in GESTIONES}
     i, libre = 250, 250
@@ -1305,6 +1375,8 @@ def examen_piezas(df, coste):
             if r1 is not None:
                 base.append(r1)
                 t_base.append(i)
+                d_base.append(d)
+                k_base.append(k0)
                 parc.append(r2)
                 for t_r, b_e in GESTIONES:
                     gest[(t_r, b_e)].append(simular(o, h, l, c, i, d, e, sl, e + d * t_r * abs(e - sl), coste,
@@ -1359,7 +1431,10 @@ def examen_piezas(df, coste):
     res["parcial"]["usa"] = len(parc) >= 8 and med(p1) > med(b1) + 0.02 and med(p2) > med(b2) + 0.02
     r1_, r2_ = partes(rev)
     res["reversion"]["usa"] = len(rev) >= 10 and len(r2_) >= 3 and med(r1_) > 0.05 and med(r2_) > 0.05
-    res["fisica"] = examen_fisica(fisica(df), t_base, base, corte, b1, b2)
+    fis = fisica(df)
+    res["fisica"] = examen_fisica(fis, t_base, base, corte, b1, b2)
+    res["enjambre"] = examen_enjambre(contexto_enjambre(df, est, fis), t_base, d_base, k_base, base, corte, b1, b2,
+                                      res["fisica"])
     return res
 
 
@@ -1455,6 +1530,8 @@ def texto_examen(nombre, ex):
             + (" · no opera contra la tendencia de 15M" if ex.get("contra_ema", {}).get("bloquea") else "")
             + ("\n🔬 Física: " + ", ".join(FISICA[k] for k, v in ex["fisica"].items() if v["usa"])
                if any(v["usa"] for v in (ex.get("fisica") or {}).values()) else "")
+            + (f"\n🐝 Enjambre: {ex['enjambre']['n']} ops · {ex['enjambre']['r']:+.2f}R"
+               if (ex.get("enjambre") or {}).get("usa") else "")
             + (f"\n⏱ En 5M: {ex['en_5m']['n']} entradas · {ex['en_5m']['base']:+.2f}R · acierto "
                f"{100 * ex['en_5m']['acierto']:.0f}%" if ex.get("en_5m") and ex["en_5m"]["n"] else "")
             + (f"\n⏰ Momentum intradía: {ex['intradia']['n']} sesiones · {ex['intradia']['r']:+.2f}R · acierto "
@@ -1596,6 +1673,18 @@ def decidir(L, votos, df15, pesos=None, examen=None):
                 return por_reversion(f"física: {FISICA[k]} {x:.2f} bajo su umbral {v['umbral']:.2f} "
                                      f"(mercado con ruido, el examen dice que ahí pierde)", 2)
             pro_extra.append(f"física: {FISICA[k]} {x:.2f} ✓")
+    enj = ex.get("enjambre") or {}
+    if enj.get("usa") and enj.get("umbral") is not None:
+        dfe = df15.iloc[-400:]
+        ctx = contexto_enjambre(dfe)
+        i = len(dfe) - 1
+        gg = _gatillo_en(*(dfe[x].to_numpy(float) for x in ("open", "high", "low", "close")),
+                         float(ctx["atr"][-1]), i, d)
+        v = votos_agentes(ctx, i, d, enj.get("umbrales"), set(enj.get("horas", [])), gg[2] if gg else None)
+        x = consenso(v, enj["pesos"])
+        if x < enj["umbral"]:
+            return por_reversion(f"🐝 el enjambre no la aprueba ({100 * x:.0f}% < {100 * enj['umbral']:.0f}%)", 2)
+        pro_extra.append(f"🐝 enjambre {100 * x:.0f}% a favor")
     if pz and pz["barrido"]:
         if usa("barrido"):
             score = float(np.clip(score + 10 * d * pesos.get("barrido 15M", 1.0), -100, 100))
@@ -1994,7 +2083,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
     cuando cambia lo que la jefa usa en ese mercado."""
     exs = mem.d.setdefault("examen", {})
     x = exs.get(nombre)
-    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "en_5m" in x["res"]):
+    if x and time.time() - x.get("t", 0) < horas * 3600 and (x.get("res") is None or "enjambre" in x["res"]):
         return x.get("res")
     try:
         hist = bd.historial(clave, "15m")
