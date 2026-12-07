@@ -1012,6 +1012,17 @@ CAPITAL = {"inicial": float(os.environ.get("CAPITAL_INICIAL", "50")), "riesgo_pc
            "max_abiertas": 3, "max_por_familia": 2}    # sin amontonar riesgo en mercados que se mueven juntos
 
 
+def kelly_x(ex):
+    """Medio Kelly (Ernest Chan, Quantitative Trading) con el acierto y el TP del examen: f* = p - (1-p)/b.
+    Devuelve el multiplicador del riesgo (0,25 a 1): nunca sube del 2 %, solo lo baja si la ventaja es pequeña."""
+    g = (ex or {}).get("gestion") or {}
+    p, b = g.get("acierto"), g.get("tp_r")
+    if not p or not b:
+        return 1.0
+    f = p - (1 - p) / b
+    return float(np.clip(0.5 * f / (CAPITAL["riesgo_pct"] / 100), 0.25, 1.0))
+
+
 def lotes_para(capital, riesgo_usd_001):
     """Lotes para arriesgar el 2 % del capital (minimo 0,01). Interes compuesto: crece la cuenta, crecen los lotes."""
     if riesgo_usd_001 <= 0:
@@ -1417,7 +1428,10 @@ def examen_piezas(df, coste):
     # VALIDACION FUERA DE MUESTRA: se elige con el 60 % mas antiguo y solo se usa si tambien gana en el 40 % reciente
     corte = t_base[int(len(t_base) * 0.6)] if len(t_base) >= 10 else len(c)
     base_t = list(zip(t_base, base))
-    partes = lambda xs: ([r for t, r in xs if t < corte], [r for t, r in xs if t >= corte])
+    # EMBARGO (Lopez de Prado, Advances in Financial ML): las operaciones abiertas justo antes del corte siguen vivas
+    # despues; se deja un hueco de 24 velas para que lo "reciente" no comparta informacion con lo antiguo
+    emb = 24
+    partes = lambda xs: ([r for t, r in xs if t < corte], [r for t, r in xs if t >= corte + emb])
     b1, b2 = partes(base_t)
 
     def mejora(sub):
@@ -2162,6 +2176,10 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
         return 0, False
     p = dec["plan"]
     p["tf"] = tf
+    kx = kelly_x(ex)
+    if kx < 1.0:
+        dec["riesgo_x"] = round(dec.get("riesgo_x", 1.0) * kx, 3)
+        dec.setdefault("contra", []).append(f"medio Kelly del examen: riesgo x{kx:.2f}")
     if tf != "15m" and (mem.d.get("tf_modo", {}).get(nombre, {}).get(tf) == "alineado"):
         try:
             mayor = bd.solo_cerradas(bd.obtener(clave, MAYOR[tf]), MAYOR[tf], ahora)

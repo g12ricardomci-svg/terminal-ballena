@@ -624,3 +624,11 @@ def test_alineado_pide_tres_estrellas(tmp_path, monkeypatch):
     mem.d["usados"] = []
     monkeypatch.setattr(ba, "lectura_cacheada", lambda n, max_min=60: lectura_falsa(70))      # 3 estrellas
     assert ba.ronda_jefa(mem) == 1 and "· 5M" in enviados[-1] and "⭐⭐⭐" in enviados[-1]
+
+
+def test_medio_kelly():
+    assert ba.kelly_x(None) == 1.0
+    assert ba.kelly_x({"gestion": {"acierto": 0.6, "tp_r": 2.0}}) == 1.0          # ventaja grande: 2 % completo
+    assert abs(ba.kelly_x({"gestion": {"acierto": 0.42, "tp_r": 1.5}}) - 0.833) < 0.01   # f* = 0,033 -> x0,83
+    assert ba.kelly_x({"gestion": {"acierto": 0.40, "tp_r": 1.5}}) == 0.25        # f* = 0: lo minimo
+    assert ba.kelly_x({"gestion": {"acierto": 0.2, "tp_r": 1.5}}) == 0.25         # sin ventaja: lo minimo
