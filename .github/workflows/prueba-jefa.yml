@@ -69,6 +69,7 @@ jobs:
                       print("TF", n, tf, "ops", (r or {}).get("n"), "r", round(g.get("r", 0), 3), "reciente", round(g.get("r_reciente", 0), 3), a.tf_aprobada(r) or "no", "alineado", (r or {}).get("alineado"))
               except Exception as e:
                   print("examen", n, "ERROR", e)
+          print("STOCKTWITS:", a.masa_stocktwits("SPY"), a.masa_stocktwits("BTC.X"))
           print("TRADUCCION:", a.traducir("Fed signals rate cut as inflation cools; gold jumps to record high"))
           for nombre, fn in (("POLYMARKET", a.fed_polymarket), ("OPCIONES BTC", a.opciones_btc),
                              ("STABLECOINS", a.liquidez_stablecoins)):

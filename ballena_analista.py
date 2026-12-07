@@ -900,6 +900,28 @@ def cot(codigo):
             "indice": float(100 * (neto[0] - lo) / (hi - lo)) if hi > lo else 50.0}
 
 
+STOCKTWITS = {"Bitcoin": "BTC.X", "NASDAQ 100": "QQQ", "S&P 500": "SPY", "Dow Jones (US30)": "DIA",
+              "DAX (GER40)": "EWG", "Oro (XAU)": "GLD", "EUR/USD": "FXE"}
+
+
+def masa_stocktwits(simbolo):
+    """Sentimiento de la masa en StockTwits (mensajes que el propio usuario marca Bullish/Bearish), ultimas 2 h.
+    Estudios: el sentimiento NEGATIVO predice la siguiente hora (Deng y otros, LSE) y los extremos se revierten."""
+    r = _get(f"https://api.stocktwits.com/api/2/streams/symbol/{simbolo}.json")
+    msgs = r.json().get("messages", [])
+    ahora = pd.Timestamp.now(tz="UTC")
+    alc = baj = 0
+    for m in msgs:
+        t = pd.Timestamp(m.get("created_at"))
+        if (ahora - t).total_seconds() > 2 * 3600:
+            continue
+        s_ = ((m.get("entities") or {}).get("sentiment") or {}).get("basic")
+        alc += s_ == "Bullish"
+        baj += s_ == "Bearish"
+    n = alc + baj
+    return {"alc": alc, "baj": baj, "n": n, "pct_alc": 100 * alc / n if n else 50.0} if msgs else None
+
+
 def lecturas_extra(nombre, familia):
     """Las lecturas nuevas como votos: [{fuente, dir, peso, texto, riesgo_mitad}]."""
     out = []
@@ -964,6 +986,16 @@ def lecturas_extra(nombre, familia):
             if g["resultados"]:
                 out.append({"fuente": "resultados", "dir": 0, "riesgo_mitad": True,
                             "texto": f"⚠ Presentan resultados: {', '.join(g['resultados'])} → riesgo a la mitad"})
+    sm = STOCKTWITS.get(nombre)
+    st_m = _cache(f"stocktwits_{sm}", 15, lambda: masa_stocktwits(sm)) if sm else None
+    if st_m and st_m.get("n", 0) >= 8 and "pct_alc" in st_m:
+        pa = st_m["pct_alc"]
+        d = -1 if pa <= 40 else 0                       # la masa NEGATIVA anticipa caidas en la proxima hora
+        extremo = pa >= 90 and st_m["n"] >= 15          # euforia extrema: suele revertir
+        out.append({"fuente": "masa StockTwits", "dir": d, "peso": 0.5,
+                    "texto": f"Masa en StockTwits ({sm}, 2 h): {pa:.0f}% alcista de {st_m['n']} opiniones"
+                             + (" → pesimismo: suele anticipar caída" if d < 0 else
+                                " → euforia extrema: cuidado con comprar arriba" if extremo else "")})
     if nombre in COT_CODIGOS:
         c = _cache(f"cot_{nombre}", 12 * 60, lambda: cot(COT_CODIGOS[nombre]))
         if c:
