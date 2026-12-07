@@ -46,6 +46,35 @@ jobs:
           v = bd.velas_ccxt("BTC/USDT", "15m", limite=120)
           print(v.tail(40).to_string())
           PY
+      - name: Revisión en vivo vela a vela
+        run: |
+          python - <<'PY'
+          import json, os, pandas as pd, numpy as np
+          os.environ["JEFA_FINBERT"] = "0"
+          import ballena_analista as a, ballena_dorada as bd
+          try:
+              mem = a.Memoria("estado_analista.json")
+          except Exception:
+              mem = a.Memoria("x.json")
+          print("ABIERTAS", {k: (v.get("dir"), v.get("tf"), v.get("entrada")) for k, v in mem.d.get("abiertas", {}).items()})
+          print("STOPS", mem.d.get("stops"), "PNL", mem.d.get("pnl_dia"), "PERDIDAS", mem.d.get("ultima_perdida"))
+          for n in ("NASDAQ 100", "S&P 500", "Dow Jones (US30)", "Oro (XAU)", "Bitcoin"):
+              c = a.registrar(n)
+              df = bd.solo_cerradas(bd.obtener(c, "15m"), "15m")
+              L = a.lectura_cacheada(n, max_min=0)
+              votos, _ = a.recolectar(n, None)
+              ex = a.examen_cacheado(mem, n, c, False)
+              print(f"\n===== {n} · score lectura {L['sesgo']['score'] if L else None:+.0f} · usa", a.piezas_usadas(ex) if hasattr(a, "piezas_usadas") else "")
+              for k in range(len(df) - 10, len(df) + 1):
+                  sub = df.iloc[:k]
+                  v = sub.iloc[-1]
+                  d = a.decidir(L, votos, sub, a.pesos_aprendidos(mem), ex)
+                  dd = int(np.sign(d["score"])) if d and "score" in d else 0
+                  g = a.gatillo(sub, dd) if dd else None
+                  print(f"{sub.index[-1]:%H:%M}Z o{v.open:.2f} h{v.high:.2f} l{v.low:.2f} c{v.close:.2f} · gatillo {bool(g)} · "
+                        f"{d['tipo'] if d else None} {d.get('modo','') if d else ''} {d.get('motivo','') if d else ''}"
+                        + (f" ENTRADA {d['plan']['entrada']:.2f} SL {d['plan']['sl']:.2f}" if d and d.get('tipo') == 'decision' else ""))
+          PY
       - run: python ballena_analista.py --jefa --una-vez --estado prueba.json --estado-riki prueba_riki.json
       - run: |
           python - <<'PY'
