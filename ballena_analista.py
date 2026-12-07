@@ -1871,6 +1871,41 @@ def stops_hoy(mem, ahora=None):
     return mem.d.get("stops", {}).get(f"{bd._ny(ahora):%Y-%m-%d}", 0)
 
 
+_TRADUCIDAS = {}
+
+
+def traducir(texto, destino="es"):
+    """El titular en español (Google Translate publico; si falla, MyMemory; si todo falla, el original)."""
+    texto = (texto or "").strip()
+    if not texto:
+        return texto
+    if texto in _TRADUCIDAS:
+        return _TRADUCIDAS[texto]
+    q = bd.requests.utils.quote(texto)
+    out = None
+    try:
+        r = _get(f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={destino}&dt=t&q={q}")
+        j = r.json()
+        if j and j[0]:
+            out = "".join(x[0] for x in j[0] if x and x[0])
+            if j[2] == destino:                                # ya estaba en español
+                out = texto
+    except Exception:
+        out = None
+    if not out:
+        try:
+            r = _get(f"https://api.mymemory.translated.net/get?q={q}&langpair=en|{destino}")
+            t = r.json()["responseData"]["translatedText"]
+            out = t if t and "MYMEMORY WARNING" not in t.upper() else None
+        except Exception:
+            out = None
+    out = out or texto
+    if len(_TRADUCIDAS) > 2000:
+        _TRADUCIDAS.clear()
+    _TRADUCIDAS[texto] = out
+    return out
+
+
 def aviso_operacion(ab, p):
     """Que hacer con la operacion abierta de ese mercado cuando llega una noticia fuerte."""
     if not ab:
@@ -1901,7 +1936,7 @@ def noticias_importantes(mem, mandar=True):
             vistos.append(k)
             p = puntuar(n["titulo"], MERCADOS[nombre][3])
             efecto = "posible impulso ▲" if p > 0 else "posible caída ▼" if p < 0 else "volatilidad: espera a que se calme"
-            enviar(f"📰 {nombre} · {n['hora'].tz_convert(NY):%H:%M} NY · {efecto}\n{n['titulo'][:140]}"
+            enviar(f"📰 {nombre} · {n['hora'].tz_convert(NY):%H:%M} NY · {efecto}\n{traducir(n['titulo'])[:160]}"
                    + aviso_operacion(mem.d.get("abiertas", {}).get(nombre), p), mandar)
             ult[nombre] = time.time()
             break

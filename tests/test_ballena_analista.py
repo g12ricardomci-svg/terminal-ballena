@@ -528,3 +528,22 @@ def test_enjambre_bloquea_en_vivo():
     finally:
         ba.gatillo = g0
     assert dec["tipo"] == "descartada" and "enjambre" in dec["motivo"]
+
+
+def test_traducir_titular(monkeypatch):
+    class R:
+        def __init__(self, j):
+            self._j = j
+
+        def json(self):
+            return self._j
+    ba._TRADUCIDAS.clear()
+    monkeypatch.setattr(ba, "_get", lambda url, timeout=12: R([[["La Fed recorta tipos", "Fed cuts rates", None]],
+                                                              None, "en"]))
+    assert ba.traducir("Fed cuts rates") == "La Fed recorta tipos"
+    ba._TRADUCIDAS.clear()
+
+    def falla(url, timeout=12):
+        raise OSError("sin red")
+    monkeypatch.setattr(ba, "_get", falla)
+    assert ba.traducir("Gold jumps") == "Gold jumps"                   # sin red: el original, nunca se pierde

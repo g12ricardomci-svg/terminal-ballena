@@ -57,6 +57,7 @@ jobs:
                   print("\n" + a.texto_examen(n, ex))
               except Exception as e:
                   print("examen", n, "ERROR", e)
+          print("TRADUCCION:", a.traducir("Fed signals rate cut as inflation cools; gold jumps to record high"))
           for nombre, fn in (("POLYMARKET", a.fed_polymarket), ("OPCIONES BTC", a.opciones_btc),
                              ("STABLECOINS", a.liquidez_stablecoins)):
               try:
