@@ -1947,12 +1947,12 @@ def noticias_importantes(mem, mandar=True):
     mem.d["titulares"] = vistos[-500:]
 
 
-def datos_atrasados(df15, ahora=None, max_min=35):
+def datos_atrasados(df15, ahora=None, max_min=35, tf_min=15):
     """Minutos de atraso de la ultima vela cerrada de 15M (0 si esta al dia). Yahoo a veces llega tarde o se
     queda en un feriado: decidir con velas viejas es decidir a ciegas."""
     ahora = pd.Timestamp(ahora or datetime.now(bd.UTC))
     ahora = ahora.tz_localize("UTC") if ahora.tzinfo is None else ahora.tz_convert("UTC")
-    edad = (ahora - (df15.index[-1] + pd.Timedelta(minutes=15))).total_seconds() / 60
+    edad = (ahora - (df15.index[-1] + pd.Timedelta(minutes=tf_min))).total_seconds() / 60
     return int(edad) if edad > max_min else 0
 
 
@@ -1996,20 +1996,25 @@ def motivo_sin_capital(mem, nombre, riesgo_001):
 
 
 def velas_15m_frescas(clave, ahora=None, intentos=12, espera=3.0):
+    return velas_frescas(clave, "15m", ahora, intentos, espera)
+
+
+def velas_frescas(clave, tf, ahora=None, intentos=12, espera=3.0):
     """Las velas cerradas de 15M, esperando unos segundos a que el proveedor publique la que ACABA de cerrar
     (asi la senal sale al instante del cierre y no 15 minutos tarde)."""
-    df = bd.solo_cerradas(bd.obtener(clave, "15m"), "15m", ahora)
+    m = bd.TF_MIN[tf]
+    df = bd.solo_cerradas(bd.obtener(clave, tf), tf, ahora)
     if ahora is not None:
         return df
     for _ in range(intentos):
-        fin = pd.Timestamp.now(tz="UTC").floor("15min") - pd.Timedelta(minutes=15)
+        fin = pd.Timestamp.now(tz="UTC").floor(f"{m}min") - pd.Timedelta(minutes=m)
         if df is None or df.empty or df.index[-1] >= fin:
             return df
-        if (pd.Timestamp.now(tz="UTC") - fin).total_seconds() > 15 * 60 + 60:
+        if (pd.Timestamp.now(tz="UTC") - fin).total_seconds() > m * 60 + 60:
             return df                                         # ya no es el cierre recien hecho: no esperes
         time.sleep(espera)
-        bd._CACHE.pop((clave, "15m"), None)
-        df = bd.solo_cerradas(bd.obtener(clave, "15m"), "15m", ahora)
+        bd._CACHE.pop((clave, tf), None)
+        df = bd.solo_cerradas(bd.obtener(clave, tf), tf, ahora)
     return df
 
 
@@ -2072,71 +2077,139 @@ def ronda_jefa(mem, mandar=True, ahora=None):
                 continue                                         # una operacion a la vez por mercado
         if stops_hoy(mem, ahora) >= CAPITAL["max_stops_dia"]:
             continue                                         # protege el capital: no mas entradas hoy
-        try:
-            df15 = velas_15m_frescas(clave, ahora)
-        except Exception:
-            df15 = None
-        if df15 is None or len(df15) < 30:
-            continue
-        atraso = datos_atrasados(df15, ahora)
-        if atraso:
+        comun = {}
+        for tf in tfs_activos(mem, nombre, clave, mandar):
+            n_env, abrio = _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun)
+            enviados += n_env
+            if abrio:
+                break                                        # una operacion a la vez por mercado
+        fichas = (mem.d.get("panel_tf") or {}).get(nombre) or {}
+        if fichas:
+            mem.d.setdefault("panel", {})[nombre] = max(fichas.values(), key=preparacion_pct)
+    mem.guardar()
+    return enviados
+
+
+def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
+    """La decision de la jefa en UNA temporalidad (5M, 15M o 1H) con el examen de esa temporalidad.
+    Devuelve (mensajes enviados, abrio operacion)."""
+    tfm = bd.TF_MIN[tf]
+    NTF = bd.NOMBRE_TF.get(tf, tf)
+    try:
+        df15 = velas_frescas(clave, tf, ahora)
+    except Exception:
+        df15 = None
+    if df15 is None or len(df15) < 30:
+        return 0, False
+    atraso = datos_atrasados(df15, ahora, max_min=max(35, 2 * tfm + 5), tf_min=tfm)
+    if atraso:
+        if tf == "15m":
             mem.d.setdefault("panel", {}).get(nombre, {})["falta"] = f"⏳ datos atrasados {atraso} min: espero velas nuevas"
-            print(f"  {nombre}: datos atrasados {atraso} min, no decido", flush=True)
-            continue
-        vela = f"{nombre}|{df15.index[-1]}"
-        if vela in mem.d["usados"]:
-            continue                                         # cada vela de 15M se decide una sola vez
-        mem.d["usados"].append(vela)
-        votos, errores = recolectar(nombre, ahora)
+        print(f"  {nombre} {NTF}: datos atrasados {atraso} min, no decido", flush=True)
+        return 0, False
+    vela = f"{nombre}|{df15.index[-1]}" if tf == "15m" else f"{nombre}|{tf}|{df15.index[-1]}"
+    if vela in mem.d["usados"]:
+        return 0, False                                  # cada vela se decide una sola vez
+    mem.d["usados"].append(vela)
+    mem.d["usados"] = mem.d["usados"][-3000:]
+    if "votos" not in comun:
+        comun["votos"], errores = recolectar(nombre, ahora)
         for b, e in errores.items():
             print(f"  ! {nombre} · {b}: {e}", flush=True)
         try:
-            L = lectura_cacheada(nombre, max_min=30)
+            comun["L"] = lectura_cacheada(nombre, max_min=30)
         except Exception as e:
             print(f"  ! lectura {nombre}: {e}", flush=True)
-            L = None
-        ex = examen_cacheado(mem, nombre, clave, mandar)
-        dec = decidir(L, votos, df15, pesos_aprendidos(mem), ex)
-        bloqueo, _ = noticia_cerca(nombre, eventos, ahora)
-        try:
-            mem.d.setdefault("panel", {})[nombre] = ficha_mercado(nombre, dec, L, df15, votos, bloqueo)
-        except Exception as e:
-            print(f"  ! panel {nombre}: {e}", flush=True)
-        if dec and dec["tipo"] == "decision" and bloqueo:
-            dec = {"tipo": "descartada", "motivo": f"noticia fuerte {bloqueo['titulo']} a las "
-                                                   f"{bloqueo['hora'].tz_convert(NY):%H:%M} NY"}
-        if not dec or dec["tipo"] != "decision":
-            print(f"  {nombre}: sin decisión · {dec['motivo'] if dec else 'sin lectura'}", flush=True)
-            continue
-        p = dec["plan"]
-        v = valor_001(nombre)
-        tarde = llega_tarde(p, dec["dir"], precio_actual(clave))
-        if tarde:
-            print(f"  {nombre}: {tarde}", flush=True)
-            continue
-        bloqueo_capital = motivo_sin_capital(mem, nombre, abs(p["entrada"] - p["sl"]) * v)
-        if bloqueo_capital:
-            enviar("📋 SEÑAL SOLO PARA MIRAR (no la cuento como operación)\n" + texto_decision(nombre, dec, L, mem.d["capital"])
-                   + f"\n⛔ {bloqueo_capital}", mandar, encabezado=franja(dec["dir"], operar=False))
-            enviados += 1
-            continue
-        enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar, encabezado=franja(dec["dir"]))
-        if ahora is None:
-            cierre = df15.index[-1] + pd.Timedelta(minutes=15)
-            print(f"  ⏱ señal de {nombre} enviada {(pd.Timestamp.now(tz='UTC') - cierre).total_seconds():.0f} s "
-                  f"después del cierre de la vela", flush=True)
-        mem.d["abiertas"][nombre] = {"dir": dec["dir"], "entrada": p["entrada"], "tp": p["tp"], "sl": p["sl"],
-                                     "valor": v, "lotes": lotes_para(mem.d["capital"] * dec.get("riesgo_x", 1.0),
-                                                                     abs(p["entrada"] - p["sl"]) * v),
-                                     "tf": bd.NOMBRE_TF.get(p["tf"], p["tf"]),
-                                     "fuentes": dec.get("fuentes", {}), "modo": dec.get("modo", "TENDENCIA"),
-                                     "tp1": p.get("tp1"), "be": p.get("be", False),
-                                     "expira_min": p.get("expira_min", 24 * 60),
-                                     "t": str(df15.index[-1] + pd.Timedelta(minutes=14)),   # desde el cierre de la vela
-                                     "t0": str(df15.index[-1] + pd.Timedelta(minutes=14))}
-        enviados += 1
-    mem.guardar()
-    return enviados
+            comun["L"] = None
+    votos, L = comun["votos"], comun["L"]
+    ex = examen_cacheado(mem, nombre, clave, mandar) if tf == "15m" else examen_tf(mem, nombre, clave, tf)
+    dec = decidir(L, votos, df15, pesos_aprendidos(mem), ex)
+    bloqueo, _ = noticia_cerca(nombre, eventos, ahora)
+    try:
+        f = ficha_mercado(nombre, dec, L, df15, votos, bloqueo)
+        f["tf"] = tf
+        mem.d.setdefault("panel_tf", {}).setdefault(nombre, {})[tf] = f
+    except Exception as e:
+        print(f"  ! panel {nombre}: {e}", flush=True)
+    if dec and dec["tipo"] == "decision" and bloqueo:
+        dec = {"tipo": "descartada", "motivo": f"noticia fuerte {bloqueo['titulo']} a las "
+                                               f"{bloqueo['hora'].tz_convert(NY):%H:%M} NY"}
+    if not dec or dec["tipo"] != "decision":
+        print(f"  {nombre} {NTF}: sin decisión · {dec['motivo'] if dec else 'sin lectura'}", flush=True)
+        return 0, False
+    p = dec["plan"]
+    p["tf"] = tf
+    if tf != "15m":
+        if dec.get("modo") == "REVERSIÓN":
+            p["expira_min"] = 5 * tfm
+        else:
+            p.setdefault("expira_min", 96 * tfm)
+    v = valor_001(nombre)
+    tarde = llega_tarde(p, dec["dir"], precio_actual(clave))
+    if tarde:
+        print(f"  {nombre} {NTF}: {tarde}", flush=True)
+        return 0, False
+    bloqueo_capital = motivo_sin_capital(mem, nombre, abs(p["entrada"] - p["sl"]) * v)
+    if bloqueo_capital:
+        enviar("📋 SEÑAL SOLO PARA MIRAR (no la cuento como operación)\n" + texto_decision(nombre, dec, L, mem.d["capital"])
+               + f"\n⛔ {bloqueo_capital}", mandar, encabezado=franja(dec["dir"], operar=False))
+        return 1, False
+    enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar, encabezado=franja(dec["dir"]) + f" · {NTF}")
+    if ahora is None:
+        cierre = df15.index[-1] + pd.Timedelta(minutes=tfm)
+        print(f"  ⏱ señal de {nombre} {NTF} enviada {(pd.Timestamp.now(tz='UTC') - cierre).total_seconds():.0f} s "
+              f"después del cierre de la vela", flush=True)
+    mem.d["abiertas"][nombre] = {"dir": dec["dir"], "entrada": p["entrada"], "tp": p["tp"], "sl": p["sl"],
+                                 "valor": v, "lotes": lotes_para(mem.d["capital"] * dec.get("riesgo_x", 1.0),
+                                                                 abs(p["entrada"] - p["sl"]) * v),
+                                 "tf": NTF,
+                                 "fuentes": dec.get("fuentes", {}), "modo": dec.get("modo", "TENDENCIA"),
+                                 "tp1": p.get("tp1"), "be": p.get("be", False),
+                                 "expira_min": p.get("expira_min", 24 * 60),
+                                 "t": str(df15.index[-1] + pd.Timedelta(minutes=tfm - 1)),   # desde el cierre de la vela
+                                 "t0": str(df15.index[-1] + pd.Timedelta(minutes=tfm - 1))}
+    return 1, True
+
+
+TFS_JEFA = ("15m", "1h", "5m")          # la jefa busca oportunidades en todas; opera solo en las que aprueban
+
+
+def examen_tf(mem, nombre, clave, tf, horas=12):
+    """El examen en linea de la jefa en otra temporalidad (5M o 1H), con su propio historial real."""
+    exs = mem.d.setdefault("examen_tf", {}).setdefault(nombre, {})
+    x = exs.get(tf)
+    if x and time.time() - x.get("t", 0) < horas * 3600:
+        return x.get("res")
+    try:
+        res = examen_piezas(bd.historial(clave, tf), float(bd.MERCADOS[clave].get("spread", 0.0)))
+    except Exception as e:
+        print(f"  ! examen {nombre} {tf}: {e}", flush=True)
+        res = None
+    exs[tf] = {"t": time.time(), "res": res}
+    return res
+
+
+def tf_aprobada(res):
+    """Una temporalidad se opera solo si gana en el examen, también en lo más reciente."""
+    g = (res or {}).get("gestion") or {}
+    return bool(res) and res.get("n", 0) >= 20 and g.get("r", 0) > 0.05 and g.get("r_reciente", 0) > 0
+
+
+def tfs_activos(mem, nombre, clave, mandar=True):
+    """15M siempre; 5M y 1H solo si aprueban su examen. Avisa cuando una temporalidad entra o sale."""
+    activas = ["15m"]
+    for tf in TFS_JEFA:
+        if tf != "15m" and tf_aprobada(examen_tf(mem, nombre, clave, tf)):
+            activas.append(tf)
+    previas = mem.d.setdefault("tfs", {}).get(nombre)
+    if previas is None or sorted(previas) != sorted(activas):
+        res = {tf: (mem.d.get("examen_tf", {}).get(nombre, {}).get(tf) or {}).get("res") for tf in TFS_JEFA if tf != "15m"}
+        partes = [f"{bd.NOMBRE_TF[tf]} {'✅' if tf in activas else '❌'}"
+                  + (f" ({res[tf]['gestion']['r']:+.2f}R/op)" if res.get(tf) and res[tf].get("gestion") else "")
+                  for tf in TFS_JEFA if tf != "15m"]
+        enviar(f"⏱ {nombre}: opero en {', '.join(bd.NOMBRE_TF[t] for t in activas)} · " + " · ".join(partes), mandar)
+    mem.d["tfs"][nombre] = activas
+    return activas
 
 
 def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
@@ -2269,7 +2342,8 @@ def texto_panel(mem, ahora=None):
     medallas = ["🥇", "🥈", "🥉"]
     for k, f in enumerate(fichas[:3]):
         lado = "🟢" if f["dir"] > 0 else "🔴" if f["dir"] < 0 else "⚪"
-        lineas.append(f"{medallas[k]} {f['nombre']} {lado} {preparacion_pct(f)}% · {falta_corto(f)}")
+        tfx = f" {bd.NOMBRE_TF.get(f['tf'], f['tf'])}" if f.get("tf") else ""
+        lineas.append(f"{medallas[k]} {f['nombre']}{tfx} {lado} {preparacion_pct(f)}% · {falta_corto(f)}")
     if len(fichas) > 3:
         lineas.append("· " + " · ".join(f"{f['nombre']} {preparacion_pct(f)}%" for f in fichas[3:]))
     if not fichas and not mem.d["abiertas"]:
