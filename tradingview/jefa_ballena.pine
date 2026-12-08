@@ -23,7 +23,7 @@ estirMax   = input.float(2.5, "No entrar si el z 4H a favor supera", step = 0.1,
 G2 = "Gestión"
 tpR        = input.float(1.5, "TP en R (el examen: Oro 3 · NAS 2 · resto 1.5)", step = 0.5, group = G2)
 usarBE     = input.bool(false, "SL a la entrada al llegar a +1R", group = G2)
-capital    = input.float(50, "Capital ($)", group = G2)
+capital    = input.float(10, "Capital ($)", group = G2)
 riesgoPct  = input.float(2, "Riesgo por operación (%)", step = 0.5, group = G2)
 
 G3 = "Filtros (enciende lo que aprobó el examen en tu mercado)"
@@ -332,9 +332,17 @@ nivSube = close + nz(subeF) * atr
 nivBaja = close - nz(bajaF) * atr
 var line lnSube = na
 var line lnBaja = na
+var label lbSube = na
+var label lbBaja = na
 if barstate.islast and verNiveles and nF >= 30
     line.delete(lnSube)
     line.delete(lnBaja)
+    label.delete(lbSube)
+    label.delete(lbBaja)
+    lbSube := label.new(bar_index + horizF, nivSube, "llega ▲ " + str.tostring(nivSube, format.mintick), style = label.style_label_left,
+         color = color.new(color.lime, 75), textcolor = color.lime, size = size.small)
+    lbBaja := label.new(bar_index + horizF, nivBaja, "llega ▼ " + str.tostring(nivBaja, format.mintick), style = label.style_label_left,
+         color = color.new(color.red, 75), textcolor = color.red, size = size.small)
     lnSube := line.new(bar_index, nivSube, bar_index + horizF, nivSube, color = color.new(color.lime, 30), style = line.style_dashed)
     lnBaja := line.new(bar_index, nivBaja, bar_index + horizF, nivBaja, color = color.new(color.red, 30), style = line.style_dashed)
 
@@ -417,6 +425,7 @@ var float abR = na
 var bool abBE = false
 var string abModo = ""
 var int abVence = 0
+var int abIni = 0
 var line lnSL = na
 var line lnTP = na
 var line lnE = na
@@ -505,6 +514,7 @@ if barstate.isconfirmed and abDir == 0
         abBE := false
         abModo := modo
         abVence := velas > 0 ? bar_index + velas : 0
+        abIni := bar_index
         lnE := line.new(bar_index, ne, bar_index + 1, ne, color = color.gray, style = line.style_dotted)
         lnSL := line.new(bar_index, nsl, bar_index + 1, nsl, color = color.red)
         lnTP := line.new(bar_index, ntp, bar_index + 1, ntp, color = color.green)
@@ -521,21 +531,20 @@ fila(int i, string a, string b, color c) =>
     table.cell(tb, 0, i, a, text_color = color.silver, text_size = tamPanel, text_halign = text.align_left)
     table.cell(tb, 1, i, b, text_color = c, text_size = tamPanel, text_halign = text.align_left)
 if barstate.islast and verPanel and compacto
+    // SEMÁFORO: solo 3 cosas → qué hacer ahora, hacia dónde va y hasta dónde llega
     table.clear(tb, 0, 0, 1, 14)
-    nC = nGana + nPierde
-    fila(0, "Lectura", (d > 0 ? "COMPRA ▲ " : d < 0 ? "VENTA ▼ " : "neutral ") + str.tostring(score, "+#;-#"),
-         d > 0 ? color.lime : d < 0 ? color.red : color.gray)
-    fila(1, "Falta", falta, color.white)
-    fila(2, "🧭 " + str.tostring(horizF * timeframe.in_seconds() / 3600.0, "#.#") + "h",
-         nB < 50 ? "aprendiendo" : dirFinal > 0 ? "▲ SUBE " + str.tostring(pUp, "#") + "%" :
-         dirFinal < 0 ? "▼ BAJA " + str.tostring(100 - pUp, "#") + "%" : "sin ventaja",
-         dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.gray)
-    fila(3, "📏", nF < 30 ? "midiendo" : "▲ " + str.tostring(nivSube, format.mintick) + " · ▼ " + str.tostring(nivBaja, format.mintick), color.white)
-    fila(4, "📊", nC == 0 ? "sin operaciones" : str.tostring(sumR / nC, "+#.00;-#.00") + "R/op · " +
-         str.tostring(100.0 * nGana / nC, "#") + "%", sumR >= 0 ? color.lime : color.red)
+    string acc = "⏸ ESPERA · " + falta
+    color cAcc = color.gray
     if abDir != 0
-        fila(5, "💼", (abDir > 0 ? "COMPRA " : "VENTA ") + str.tostring((close - abE) * abDir / abR, "+#.00;-#.00") + "R",
-             (close - abE) * abDir >= 0 ? color.lime : color.red)
+        ahora = bar_index - abIni <= 1
+        acc := (abDir > 0 ? (ahora ? "🟢 COMPRA AHORA" : "🟢 COMPRADO") : (ahora ? "🔴 VENDE AHORA" : "🔴 VENDIDO")) +
+             " · meta " + str.tostring(abTP, format.mintick) + " · stop " + str.tostring(abSL, format.mintick)
+        cAcc := abDir > 0 ? color.lime : color.red
+    fila(0, "Ahora", acc, cAcc)
+    fila(1, "Va hacia", nB < 50 ? "aprendiendo" : dirFinal > 0 ? "▲ SUBE (acierta " + str.tostring(pUp, "#") + "%)" :
+         dirFinal < 0 ? "▼ BAJA (acierta " + str.tostring(100 - pUp, "#") + "%)" : "sin rumbo claro",
+         dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.gray)
+    fila(2, "Llega a", nF < 30 ? "midiendo" : "▲ " + str.tostring(nivSube, format.mintick) + " · ▼ " + str.tostring(nivBaja, format.mintick), color.white)
 if barstate.islast and verPanel and not compacto
     table.clear(tb, 0, 0, 1, 14)
     dirTxt = d > 0 ? "COMPRA ▲" : d < 0 ? "VENTA ▼" : "neutral"
