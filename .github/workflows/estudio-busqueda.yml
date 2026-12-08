@@ -1,0 +1,23 @@
+name: Estudio busqueda (miles de reglas)
+
+# Busca miles de reglas con las casillas de la tabla; entreno, validacion y prueba final. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_busqueda.py, .github/workflows/estudio-busqueda.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance
+      - run: python estudio_busqueda.py
