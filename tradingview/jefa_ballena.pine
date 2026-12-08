@@ -549,20 +549,86 @@ if barstate.isconfirmed and abDir == 0
         lnTP := line.new(bar_index, ntp, bar_index + 1, ntp, color = color.green)
         abrir(nd, ne, nsl, ntp, modo, rx, velas)
 
+// ───────────────────────────── ⭐ COMBO (examinado con datos de 2026 que no vio al elegirse)
+// Lectura de tendencias y Reversión apuntando al MISMO lado, velas de 20 a 23 UTC, gráfico de 1H.
+// Plan: TP 2 ATR · SL 1 ATR · si no toca ninguno, cierra a las 16 velas. Ganó en 2026 en NAS100, US30, US500 y Oro.
+G7 = "⭐ Combo examinado en 2026"
+verCombo = input.bool(true, "Mostrar y avisar el ⭐ COMBO (solo en gráfico de 1H)", group = G7)
+mA20 = request.security(syminfo.tickerid, tfA, momZ(20)[1], lookahead = barmerge.lookahead_on)
+mA60 = request.security(syminfo.tickerid, tfA, momZ(60)[1], lookahead = barmerge.lookahead_on)
+zB = request.security(syminfo.tickerid, tfB, ((close - ta.sma(close, 20)) / ta.stdev(close, 20))[1], lookahead = barmerge.lookahead_on)
+numT = 2.0 * nz(t1D) + 1.5 * nz(t4H) + nz(t1H) + (math.abs(nz(mA20)) >= 0.5 ? math.sign(mA20) : 0) +
+     (math.abs(nz(mA60)) >= 0.5 ? math.sign(mA60) : 0) - (nz(zB) >= 2 ? 1 : 0) + (nz(zB) <= -2 ? 1 : 0)
+lecT = 100 * numT / (6.5 + (math.abs(nz(zB)) >= 2 ? 1 : 0))
+sLec = math.abs(lecT) >= 10 ? math.sign(lecT) : 0.0
+sRev = math.abs(revAlc - revBaj) >= 10 ? math.sign(revAlc - revBaj) : 0.0
+es1H = timeframe.in_seconds() == 3600
+var float cD = 0.0
+var float cE = na
+var float cSL = na
+var float cTP = na
+var float cA = na
+var int cFin = 0
+var int cN = 0
+var int cG = 0
+var float cR = 0.0
+if barstate.isconfirmed and cD != 0
+    cPega = cD > 0 ? low <= cSL : high >= cSL
+    cMeta = cD > 0 ? high >= cTP : low <= cTP
+    float res = na
+    if cPega
+        res := -1.0
+    else if cMeta
+        res := 2.0
+    else if bar_index >= cFin
+        res := cD * (close - cE) / cA
+    if not na(res)
+        cN += 1
+        cG += res > 0 ? 1 : 0
+        cR += res
+        alert("⭐ COMBO " + syminfo.ticker + " cerrado: " + str.tostring(res, "+#.##;-#.##") + "R", alert.freq_once_per_bar_close)
+        cD := 0.0
+comboDir = verCombo and es1H and hour(time, "UTC") >= 20 and sLec != 0 and sLec == sRev and atr > 0 ? sLec : 0.0
+comboNueva = barstate.isconfirmed and comboDir != 0 and cD == 0
+if comboNueva
+    cD := comboDir
+    cE := close
+    cA := atr
+    cSL := close - comboDir * atr
+    cTP := close + comboDir * 2 * atr
+    cFin := bar_index + 16
+    label.new(bar_index, comboDir > 0 ? low : high, "⭐ " + (comboDir > 0 ? "COMPRA" : "VENTA") + "\nTP " + str.tostring(cTP, format.mintick) +
+         "\nSL " + str.tostring(cSL, format.mintick), style = comboDir > 0 ? label.style_label_up : label.style_label_down,
+         color = comboDir > 0 ? color.new(color.lime, 10) : color.new(color.red, 10), textcolor = color.black, size = size.small)
+    alert("⭐ COMBO " + syminfo.ticker + ": " + (comboDir > 0 ? "COMPRA" : "VENTA") + " " + str.tostring(close, format.mintick) +
+         " · TP " + str.tostring(cTP, format.mintick) + " · SL " + str.tostring(cSL, format.mintick) + " · cierra en 16 velas",
+         alert.freq_once_per_bar_close)
+alertcondition(comboNueva, "⭐ COMBO", "⭐ COMBO de la Jefa en {{ticker}}")
+comboTxt() =>
+    string t = ""
+    if not es1H
+        t := "ponlo en gráfico de 1H (ahí se probó)"
+    else if cD != 0
+        t := (cD > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " · TP " + str.tostring(cTP, format.mintick) + " (" + pctTxt(cTP, close) +
+             ") · SL " + str.tostring(cSL, format.mintick) + " (" + pctTxt(cSL, close) + ") · faltan " + str.tostring(cFin - bar_index) + " velas"
+    else
+        t := "espera 20-23 UTC · Lectura " + flecha(sLec) + " · Reversión " + flecha(sRev) + (sLec != 0 and sLec == sRev ? " ✅ de acuerdo" : " ✖")
+    t + (cN > 0 ? " · aquí: " + str.tostring(cN) + " ops, gana " + str.tostring(100.0 * cG / cN, "#") + "%, " + str.tostring(cR / cN, "+#.00;-#.00") + "R" : "")
+
 // ───────────────────────────── 5) GRÁFICO Y PANEL
 plot(e50, "EMA 50", color.new(color.orange, 40))
 plot(e200, "EMA 200", color.new(color.purple, 40))
 plotshape(barrAlc, "Barrido alcista", shape.triangleup, location.belowbar, color.new(color.teal, 30), size = size.tiny)
 plotshape(barrBaj, "Barrido bajista", shape.triangledown, location.abovebar, color.new(color.maroon, 30), size = size.tiny)
 
-var table tb = table.new(posPanel, 2, 16, bgcolor = color.new(#0b0f19, 0), frame_color = color.new(#3a4256, 0), frame_width = 1,
+var table tb = table.new(posPanel, 2, 17, bgcolor = color.new(#0b0f19, 0), frame_color = color.new(#3a4256, 0), frame_width = 1,
      border_color = color.new(#1f2533, 0), border_width = 1)
 fila(int i, string a, string b, color c) =>
     table.cell(tb, 0, i, a, text_color = color.white, text_size = tamPanel, text_halign = text.align_left)
     table.cell(tb, 1, i, b, text_color = c, text_size = tamPanel, text_halign = text.align_left)
 if barstate.islast and verPanel and compacto
     // SEMÁFORO: solo 3 cosas → qué hacer ahora, hacia dónde va y hasta dónde llega
-    table.clear(tb, 0, 0, 1, 15)
+    table.clear(tb, 0, 0, 1, 16)
     string acc = "⏸ ESPERA · " + falta
     color cAcc = color.yellow
     if abDir != 0
@@ -588,8 +654,10 @@ if barstate.islast and verPanel and compacto
     fila(5, "↩️ Reversión", "▲ " + str.tostring(revAlc, "#") + "% · ▼ " + str.tostring(revBaj, "#") + "% · media " +
          str.tostring(sma20, format.mintick) + " (" + pctTxt(sma20, close) + ")", color.aqua)
     fila(6, "🐝 Enjambre", "▲ " + str.tostring(enjAlc, "#") + "% · ▼ " + str.tostring(enjBaj, "#") + "%", color.white)
+    if verCombo
+        fila(7, "⭐ COMBO", comboTxt(), cD > 0 ? color.lime : cD < 0 ? color.red : color.yellow)
 if barstate.islast and verPanel and not compacto
-    table.clear(tb, 0, 0, 1, 15)
+    table.clear(tb, 0, 0, 1, 16)
     dirTxt = d > 0 ? "COMPRA ▲" : d < 0 ? "VENTA ▼" : "neutral"
     cDir = d > 0 ? color.lime : d < 0 ? color.red : color.yellow
     fila(0, "🐋 La Jefa", syminfo.ticker + " · " + familia, color.white)
@@ -624,3 +692,5 @@ if barstate.islast and verPanel and not compacto
          dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.yellow)
     fila(14, "🔑 Pesa más", iMax < 0 ? "aprendiendo" : array.get(nombresDir, iMax) + " (acierta " +
          str.tostring(100 * (0.5 + wMax), "#") + "%" + (array.get(dHit, iMax) / array.get(dN, iMax) < 0.5 ? ", al revés" : "") + ")", color.white)
+    if verCombo
+        fila(15, "⭐ COMBO", comboTxt(), cD > 0 ? color.lime : cD < 0 ? color.red : color.yellow)

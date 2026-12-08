@@ -1,0 +1,27 @@
+name: Estudio huellas institucionales
+
+# Huellas institucionales (liquidez, FVG, VWAP, rangos) dentro de la busqueda; examen 2026. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_huellas.py, .github/workflows/estudio-huellas.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        tf: ["1h", "4h"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance
+      - run: python estudio_huellas.py ${{ matrix.tf }}
