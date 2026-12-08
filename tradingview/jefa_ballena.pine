@@ -56,8 +56,8 @@ usarRev    = input.bool(true, "Modo REVERSIÓN a la media (riesgo a la mitad)", 
 usarIntra  = input.bool(false, "Momentum de cierre (15:30 NY sigue a la mañana)", group = G5)
 verPanel   = input.bool(true, "Ver panel", group = G5)
 compacto   = input.bool(true, "Panel compacto para celular (solo lo importante)", group = G5)
-posTxt     = input.string("Abajo izquierda", "Posición del panel", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G5)
-tamTxt     = input.string("Mínimo", "Tamaño de letra del panel", options = ["Mínimo", "Pequeño", "Normal"], group = G5)
+posTxt     = input.string("Arriba derecha", "Posición del panel", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G5)
+tamTxt     = input.string("Pequeño", "Tamaño de letra del panel", options = ["Mínimo", "Pequeño", "Normal"], group = G5)
 posPanel = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo derecha" ? position.bottom_right :
      posTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
 tamPanel = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
@@ -541,10 +541,15 @@ if barstate.islast and verPanel and compacto
              " · meta " + str.tostring(abTP, format.mintick) + " · stop " + str.tostring(abSL, format.mintick)
         cAcc := abDir > 0 ? color.lime : color.red
     fila(0, "Ahora", acc, cAcc)
-    fila(1, "Va hacia", nB < 50 ? "aprendiendo" : dirFinal > 0 ? "▲ SUBE (acierta " + str.tostring(pUp, "#") + "%)" :
-         dirFinal < 0 ? "▼ BAJA (acierta " + str.tostring(100 - pUp, "#") + "%)" : "sin rumbo claro",
+    fila(1, "🧭 Dirección " + str.tostring(horizF * timeframe.in_seconds() / 3600.0, "#.#") + "h",
+         nB < 50 ? "aprendiendo (" + str.tostring(nB, "#") + " casos)" :
+         dirFinal > 0 ? "▲ SUBE · acertó " + str.tostring(pUp, "#") + "% de " + str.tostring(nB, "#") + " veces" :
+         dirFinal < 0 ? "▼ BAJA · acertó " + str.tostring(100 - pUp, "#") + "% de " + str.tostring(nB, "#") + " veces" :
+         "sin ventaja (" + str.tostring(pUp, "#") + "% subió) · no operes por dirección",
          dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.gray)
-    fila(2, "Llega a", nF < 30 ? "midiendo" : "▲ " + str.tostring(nivSube, format.mintick) + " · ▼ " + str.tostring(nivBaja, format.mintick), color.white)
+    fila(2, "🔑 Pesa más", iMax < 0 ? "aprendiendo" : array.get(nombresDir, iMax) + " (acierta " +
+         str.tostring(100 * (0.5 + wMax), "#") + "%" + (array.get(dHit, iMax) / array.get(dN, iMax) < 0.5 ? ", al revés" : "") + ")", color.white)
+    fila(3, "📏 Llega a", nF < 30 ? "midiendo" : "▲ " + str.tostring(nivSube, format.mintick) + " · ▼ " + str.tostring(nivBaja, format.mintick), color.white)
 if barstate.islast and verPanel and not compacto
     table.clear(tb, 0, 0, 1, 14)
     dirTxt = d > 0 ? "COMPRA ▲" : d < 0 ? "VENTA ▼" : "neutral"
