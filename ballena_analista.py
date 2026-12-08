@@ -3192,11 +3192,13 @@ def correr_jefa(a):
                "La jefa decide con TODO lo que lee (gráfico, intermercado, modelo, noticias y páginas de trading); "
                "las ballenas solo opinan. Una operación a la vez por mercado.\n"
                f"📰 Noticias del mundo en tiempo real · 📈 capital ${Memoria(a.estado).d.get('capital', CAPITAL['inicial']):.2f}, "
-               f"riesgo {CAPITAL['riesgo_pct']:g}% por operación, máximo {CAPITAL['max_stops_dia']} stops al día.", a.enviar)
+               f"riesgo {CAPITAL['riesgo_pct']:g}% por operación, máximo {CAPITAL['max_stops_dia']} stops al día.\n"
+               "⭐ COMBO activo en Nasdaq, Dow, S&P y Oro (1H, 20-23 UTC): te aviso la entrada y la salida.", a.enviar)
     while True:
         print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa {len(MERCADOS)} mercados", flush=True)
         try:
             print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)     # primero las entradas: sin demora
+            ronda_estrella(mem, a.enviar)
             lecturas_programadas(mem, a.enviar)
             noticias_importantes(mem, a.enviar)
             resumen_algoritmos(mem, a.enviar)
@@ -3216,6 +3218,22 @@ def correr_jefa(a):
             preparar_riki(a.estado_riki)
             mem.d["riki_t"] = time.time()
         time.sleep(seg - (time.time() % seg) + 2)                    # 2 s despues del cierre de la vela
+
+
+def ronda_estrella(mem, mandar=True, ahora=None):
+    """El ⭐ COMBO (1H, 20-23 UTC, Lectura + Reversion de acuerdo): aviso de entrada y de salida por Telegram."""
+    try:
+        import combo_estrella as ce
+        cap_max = lambda m, n, r: (motivo_sin_capital(m, n, r)
+                                   if r > m.d.get("capital", CAPITAL["inicial"]) * CAPITAL["riesgo_max_pct"] / 100 else "")
+        n = ce.ronda_combo(mem, enviar, mandar, ahora, registrar=registrar, mercados=MERCADOS, valor_001=valor_001,
+                           sin_capital=cap_max, lotes_para=lotes_para)
+        if n:
+            print(f"  -> ⭐ COMBO: {n} mensajes", flush=True)
+        return n
+    except Exception as e:
+        print(f"  ! ⭐ COMBO: {e}", flush=True)
+        return 0
 
 
 def toca_enviar(ahora=None, horas=(2, 8)):

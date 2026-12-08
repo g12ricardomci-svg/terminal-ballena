@@ -844,3 +844,56 @@ def test_quince_aprobada():
     assert not ba.quince_aprobada({"gestion": {"r": -0.2}, "meta": {"usa": False}})
     assert ba.quince_aprobada({"gestion": {"r": -0.07}, "meta": {"usa": True, "r": 0.19}})
     assert ba.quince_aprobada({"gestion": {"r": -0.02}, "fisica": {"eficiencia": {"usa": True, "r": 0.1}}})
+
+
+# ----------------------------------------------------------------- ⭐ COMBO
+def test_combo_senal_plan_y_seguimiento():
+    import combo_estrella as ce
+    h1 = velas(3000, semilla=5)
+    d1 = velas(700, semilla=6, freq="1D")
+    d, c, at = ce.senal(h1, d1)
+    assert d in (-1, 0, 1) and c == float(h1["close"].iloc[-1]) and at > 0
+    p = ce.plan(1, 100.0, 2.0)
+    assert p["tp"] == 104.0 and p["sl"] == 98.0
+    op = {**p, "t_vela": str(pd.Timestamp("2026-01-01 20:00", tz="UTC"))}
+    idx = pd.date_range("2026-01-01 21:00", periods=3, freq="1h", tz="UTC")
+    toca_tp = pd.DataFrame(dict(open=[100, 101, 103], high=[101, 103, 104.5], low=[99.5, 100, 102], close=[101, 103, 104]), index=idx)
+    assert ce.seguir(op, toca_tp) == ("tp", 2.0)
+    toca_sl = toca_tp.assign(low=[97.5, 100, 102])
+    assert ce.seguir(op, toca_sl) == ("sl", -1.0)
+    quieto = pd.DataFrame(dict(open=100.0, high=100.5, low=99.5, close=100.4),
+                          index=pd.date_range("2026-01-01 21:00", periods=16, freq="1h", tz="UTC"))
+    res, r = ce.seguir(op, quieto)
+    assert res == "expira" and abs(r - 0.2) < 1e-9
+    assert ce.seguir(op, quieto.iloc[:5]) == (None, None)
+
+
+def test_combo_ronda_avisa_y_cierra(monkeypatch):
+    import combo_estrella as ce
+    msgs = []
+
+    class Mem:
+        d = {"capital": 10.0}
+
+        def guardar(self):
+            pass
+
+    h1 = velas(400, semilla=7)
+    h1.index = pd.date_range("2026-03-01 05:00", periods=400, freq="1h", tz="UTC")   # ultima vela: 20:00 UTC
+    monkeypatch.setattr(ce.bd, "mercado_abierto", lambda fam, ahora=None: True)
+    monkeypatch.setattr(ce.bd, "historial", lambda clave, tf: h1)
+    monkeypatch.setattr(ce.bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    monkeypatch.setattr(ce, "diario", lambda yf_t: velas(700, semilla=8, freq="1D"))
+    monkeypatch.setattr(ce, "senal", lambda a, b: (1, 100.0, 2.0))
+    mem = Mem()
+    kw = dict(registrar=lambda n: n, mercados={"NASDAQ 100": (None, "NQ=F", None, "indice")}, valor_001=lambda n: 0.01,
+              sin_capital=lambda m, n, r: "", lotes_para=lambda c, r: 0.01)
+    assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 1
+    assert "⭐ COMBO" in msgs[0] and "COMPRA" in msgs[0] and "NASDAQ 100" in mem.d["combo"]
+    assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 0     # misma vela: no repite
+    sube = pd.DataFrame(dict(open=100.0, high=105.0, low=99.5, close=104.0, volume=1.0),
+                        index=[h1.index[-1] + pd.Timedelta(hours=1)])
+    monkeypatch.setattr(ce.bd, "historial", lambda clave, tf: pd.concat([h1, sube]))
+    assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 1
+    assert "LLEGÓ AL TP" in msgs[-1] and "+2.00R" in msgs[-1] and "NASDAQ 100" not in mem.d["combo"]
+    assert mem.d["combo_stats"] == {"n": 1, "g": 1, "r": 2.0}
