@@ -1,0 +1,23 @@
+name: Estudio mejorar COMBO 2
+
+# Segunda ronda: macro, volumen, IA (bosque/boosting, walk-forward), tamano por nota, 2h, Russell/Nikkei. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_combo2.py, estudio_combo.py, .github/workflows/estudio-combo2.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn
+      - run: python estudio_combo2.py
