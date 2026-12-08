@@ -1,8 +1,11 @@
 name: Estudio tabla (cada casilla)
 
-# Que otros mercados se alinean al rango de la vela madre con 0,01 lotes y $1 de riesgo. No envia nada.
+# Prueba cada casilla de la tabla de TradingView sola (acierto de direccion y R). No envia nada.
 on:
   workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_tabla.py, .github/workflows/estudio-tabla.yml]
 
 permissions:
   contents: read
