@@ -855,7 +855,7 @@ def test_combo_senal_plan_y_seguimiento():
     assert d in (-1, 0, 1) and c == float(h1["close"].iloc[-1]) and at > 0
     p = ce.plan(1, 100.0, 2.0)
     assert p["tp"] == 104.0 and p["sl"] == 98.0
-    op = {**p, "t_vela": str(pd.Timestamp("2026-01-01 20:00", tz="UTC"))}
+    op = {**p, "t_vela": str(pd.Timestamp("2026-01-01 20:00", tz="UTC"))}          # operacion antigua: TP fijo
     idx = pd.date_range("2026-01-01 21:00", periods=3, freq="1h", tz="UTC")
     toca_tp = pd.DataFrame(dict(open=[100, 101, 103], high=[101, 103, 104.5], low=[99.5, 100, 102], close=[101, 103, 104]), index=idx)
     assert ce.seguir(op, toca_tp) == ("tp", 2.0)
@@ -866,6 +866,9 @@ def test_combo_senal_plan_y_seguimiento():
     res, r = ce.seguir(op, quieto)
     assert res == "expira" and abs(r - 0.2) < 1e-9
     assert ce.seguir(op, quieto.iloc[:5]) == (None, None)
+    nueva = {**p, "t_vela": op["t_vela"], "persigue": True, "sl0": 98.0}             # SL que persigue
+    assert ce.seguir(nueva, toca_tp) == (None, None) and nueva["sl"] == 102.5        # mejor 104,5 - 1 ATR(2)
+    assert ce.seguir(nueva, toca_sl) == ("sl", -1.0)
 
 
 def test_combo_ronda_avisa_y_cierra(monkeypatch):
@@ -895,8 +898,14 @@ def test_combo_ronda_avisa_y_cierra(monkeypatch):
                         index=[h1.index[-1] + pd.Timedelta(hours=1)])
     monkeypatch.setattr(ce.bd, "historial", lambda clave, tf: pd.concat([h1, sube]))
     assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 1
-    assert "LLEGÓ AL TP" in msgs[-1] and "+2.00R" in msgs[-1] and "NASDAQ 100" not in mem.d["combo"]
-    assert mem.d["combo_stats"] == {"n": 1, "g": 1, "r": 2.0}
+    assert "MUEVE TU SL" in msgs[-1] and "NASDAQ 100" in mem.d["combo"]          # +2 ATR: el SL persigue
+    assert mem.d["combo"]["NASDAQ 100"]["sl"] == 103.0
+    cae = pd.DataFrame(dict(open=104.0, high=104.2, low=102.5, close=102.8, volume=1.0),
+                       index=[h1.index[-1] + pd.Timedelta(hours=2)])
+    monkeypatch.setattr(ce.bd, "historial", lambda clave, tf: pd.concat([h1, sube, cae]))
+    assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 1
+    assert "CERRADA CON GANANCIA" in msgs[-1] and "+1.50R" in msgs[-1] and "NASDAQ 100" not in mem.d["combo"]
+    assert mem.d["combo_stats"] == {"n": 1, "g": 1, "r": 1.5}
 
 
 def test_combo_ia_fin_de_mes_y_grado():
