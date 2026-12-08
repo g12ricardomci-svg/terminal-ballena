@@ -1,0 +1,23 @@
+name: Estudio SENSORES 3 (intermercado y calendario)
+
+# Intermercado, Fed y calendario contra el COMBO y el semaforo. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_sensores3.py, .github/workflows/estudio-sensores3.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_sensores3.py

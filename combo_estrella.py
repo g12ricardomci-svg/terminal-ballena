@@ -354,7 +354,7 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
                 continue
             sen[nombre] = [t_ult, d]
             try:
-                pts, _n, luz = sc.semaforo(d, nombre, ahora)
+                pts, _n, luz = sc.semaforo(d, nombre, h1.index[-1])   # mismo dia que en el examen (hora de la vela)
             except Exception as e:
                 print(f"  ! semáforo {nombre}: {e}", flush=True)
                 pts, luz = None, ""
@@ -394,7 +394,7 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
                    f"Por qué: tendencias y reversión apuntan al mismo lado en la franja de 20-23 UTC "
                    f"(examinado en 2026: ganó en Nasdaq, Dow, S&P, Oro y Russell).\n"
                    f"💵 {lot:.2f} lotes · arriesgas ${riesgo:.2f} ({100 * riesgo / cap:.0f}% de tu cuenta de "
-                   f"${cap:.0f}) → ganas ${2 * riesgo:.2f}"
+                   f"${cap:.0f}) → si llega a +2 ATR ganas ${2 * riesgo:.2f} (el SL que persigue puede dar más o menos)"
                    + (f"\n⚠️ {aviso} Úsala solo para mirar o en demo." if aviso else "")
                    + (f"\n{marcador(mem)}" if marcador(mem) else ""), mandar)
             est[nombre] = {**p, "t_vela": t_ult, "t": time.time(), "grado": g, "nota": pr, "persigue": True,

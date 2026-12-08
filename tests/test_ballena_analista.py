@@ -924,6 +924,10 @@ def test_semaforo_sensores_cripto_y_bloqueo(monkeypatch):
     pts, _n, _t = sc.semaforo(-1, "NASDAQ 100", dias[-1] + pd.Timedelta(hours=21), S)
     assert pts == 3 and pts >= sc.MINIMO
     assert sc.semaforo(1, "NASDAQ 100", dias[-1], {k: None for k in S})[0] is None   # sin datos: no filtra
+    # vela de las 23 UTC (cierra a las 00): usa el dia de la vela, no el siguiente
+    a = sc.semaforo(1, "NASDAQ 100", dias[-2] + pd.Timedelta(hours=23), S)
+    b = sc.semaforo(1, "NASDAQ 100", dias[-2] + pd.Timedelta(hours=1), S)
+    assert a == b
     # en la ronda: con menos de 3 puntos no entra
     msgs = []
 
