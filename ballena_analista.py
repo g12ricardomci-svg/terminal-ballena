@@ -3198,7 +3198,10 @@ def correr_jefa(a):
                "las ballenas solo opinan. Una operación a la vez por mercado.\n"
                f"📰 Noticias del mundo en tiempo real · 📈 capital ${Memoria(a.estado).d.get('capital', CAPITAL['inicial']):.2f}, "
                f"riesgo {CAPITAL['riesgo_pct']:g}% por operación, máximo {CAPITAL['max_stops_dia']} stops al día.\n"
-               "⭐ COMBO activo en Nasdaq, Dow, S&P y Oro (1H, 20-23 UTC): te aviso la entrada y la salida.", a.enviar)
+               "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
+               "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
+               "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
+               a.enviar)
     while True:
         print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa {len(MERCADOS)} mercados", flush=True)
         try:

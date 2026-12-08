@@ -155,6 +155,8 @@ ENCABEZADO = "🐋🟡 BALLENA DORADA"
 def enviar_telegram(texto, png=None, chats=None):
     """Texto (o foto con el texto como pie si cabe en 1024) a todos los chats, con el nombre del bot arriba.
     `chats` cambia los destinos solo para este mensaje (la jefa manda a sus dos chats)."""
+    if os.environ.get("SOLO_HABLA_LA_JEFA") == "1" and not chats:      # la jefa SI habla (pasa sus chats)
+        return True, "en silencio: solo habla la jefa (ella lee a esta ballena)"
     texto = f"{ENCABEZADO}\n{texto}"
     token, ids = secreto("TELEGRAM_TOKEN"), chats or _chats()
     if not token or not ids:
