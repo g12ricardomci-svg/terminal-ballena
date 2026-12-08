@@ -39,6 +39,8 @@ def senal(h1, d1):
     lec = float(cas["Lectura (score)"].iloc[-1])
     rev = float(cas["Reversión (▲ vs ▼)"].iloc[-1])
     c, at = float(h1["close"].iloc[-1]), float(a[-1])
+    print(f"  ⭐ COMBO vela {h1.index[-1]:%Y-%m-%d %H:%M}Z · Lectura {lec:+.0f} · Reversión {rev:+.0f}"
+          f" · {'ENTRA' if h1.index[-1].hour >= HORA_DESDE and lec != 0 and lec == rev else 'espera'}", flush=True)
     if h1.index[-1].hour < HORA_DESDE or lec == 0 or lec != rev or not at > 0:
         return 0, c, at
     return int(lec), c, at
@@ -104,6 +106,7 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
             if ult.get(nombre) == t_ult:
                 continue
             ult[nombre] = t_ult
+            print(f"  ⭐ COMBO {nombre}:", flush=True)
             d, c, at = senal(h1, diario(yf_t))
             if d == 0:
                 continue
