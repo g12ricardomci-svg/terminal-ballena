@@ -893,6 +893,7 @@ def test_combo_ronda_avisa_y_cierra(monkeypatch):
               sin_capital=lambda m, n, r: "", lotes_para=lambda c, r: 0.01)
     assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 1
     assert "⭐ COMBO" in msgs[0] and "COMPRA" in msgs[0] and "NASDAQ 100" in mem.d["combo"]
+    assert "👁️ Mil ojos: 5m" in msgs[0] and "de 6 a favor" in msgs[0]
     assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 0     # misma vela: no repite
     sube = pd.DataFrame(dict(open=100.0, high=105.0, low=99.5, close=104.0, volume=1.0),
                         index=[h1.index[-1] + pd.Timedelta(hours=1)])

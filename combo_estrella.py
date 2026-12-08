@@ -196,6 +196,32 @@ def senal(h1, d1):
     return int(lec), c, at
 
 
+def _flecha_tf(df):
+    """Lo que dice el grafico en esa temporalidad: precio sobre/bajo la EMA 50 y la EMA 20 subiendo/bajando."""
+    if df is None or len(df) < 60:
+        return 0
+    c = df["close"].astype(float)
+    e20, e50 = c.ewm(span=20, adjust=False).mean(), c.ewm(span=50, adjust=False).mean()
+    arriba, sube = c.iloc[-1] > e50.iloc[-1], e20.iloc[-1] > e20.iloc[-4]
+    return 1 if arriba and sube else -1 if not arriba and not sube else 0
+
+
+def mil_ojos(clave, h1, d1, d, ahora=None):
+    """👁️ Las 6 temporalidades a la vez (5m, 15m, 1H, 4H, 1D, 1S). Solo informa: no cambia la decision."""
+    tfs = {}
+    for tf in ("5m", "15m"):
+        try:
+            tfs[tf] = bd.solo_cerradas(bd.historial(clave, tf), tf, ahora)
+        except Exception:
+            tfs[tf] = None
+    tfs.update({"1H": h1, "4H": et._rs(h1, "4h") if h1 is not None else None, "1D": d1,
+                "1S": et._rs(d1, "W-MON") if d1 is not None else None})
+    marcas = {tf: _flecha_tf(df) for tf, df in tfs.items()}
+    fav = sum(1 for v in marcas.values() if v == d)
+    txt = " · ".join(f"{tf} {'▲' if v > 0 else '▼' if v < 0 else '↔'}" for tf, v in marcas.items())
+    return f"👁️ Mil ojos: {txt} ({fav} de 6 a favor)"
+
+
 def plan(d, c, at):
     return {"dir": d, "entrada": c, "sl": c - d * SL_ATR * at, "tp": c + d * TP_ATR * at, "atr": at}
 
@@ -337,6 +363,11 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
             pr = nota(modelo, f)
             g, mult, gtxt = grado(pr, cons, modelo or {"q50": 1, "q33": 1, "q67": 1, "gana": 0})
             p = plan(d, c, at)
+            try:
+                ojos = mil_ojos(clave, h1, diario(yf_t), d, ahora)
+            except Exception as e:
+                print(f"  ! mil ojos {nombre}: {e}", flush=True)
+                ojos = ""
             r001 = SL_ATR * at * valor_001(nombre)
             aviso = sin_capital(mem, nombre, r001) if sin_capital else ""
             lot = lotes_para(cap, r001) if lotes_para else 0.01
@@ -347,6 +378,7 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
                    f"Cuando vaya +1 ATR a favor ({bd.fmt(c + d * at)}) te aviso para subir el SL: lo persigo a 1 ATR "
                    f"del mejor precio. Si sigue abierta, ciérrala en {VELAS_TRAIL} horas.\n"
                    f"🎯 {gtxt}\n"
+                   + (f"{ojos}\n" if ojos else "") +
                    f"Por qué: tendencias y reversión apuntan al mismo lado en la franja de 20-23 UTC "
                    f"(examinado en 2026: ganó en Nasdaq, Dow, S&P, Oro y Russell).\n"
                    f"💵 {lot:.2f} lotes · arriesgas ${riesgo:.2f} ({100 * riesgo / cap:.0f}% de tu cuenta de "
