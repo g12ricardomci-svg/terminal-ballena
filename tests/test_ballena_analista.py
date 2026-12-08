@@ -888,12 +888,13 @@ def test_combo_ronda_avisa_y_cierra(monkeypatch):
     monkeypatch.setattr(ce.bd, "solo_cerradas", lambda df, tf, ahora=None: df)
     monkeypatch.setattr(ce, "diario", lambda yf_t: velas(700, semilla=8, freq="1D"))
     monkeypatch.setattr(ce, "senal", lambda a, b: (1, 100.0, 2.0))
+    monkeypatch.setattr(ce.sc, "semaforo", lambda d, n, ahora=None: (4, 6, "🚦 Sensores 🟢 4/6: prueba"))
     mem = Mem()
     kw = dict(registrar=lambda n: n, mercados={"NASDAQ 100": (None, "NQ=F", None, "indice")}, valor_001=lambda n: 0.01,
               sin_capital=lambda m, n, r: "", lotes_para=lambda c, r: 0.01)
     assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 1
     assert "⭐ COMBO" in msgs[0] and "COMPRA" in msgs[0] and "NASDAQ 100" in mem.d["combo"]
-    assert "👁️ Mil ojos: 5m" in msgs[0] and "de 6 a favor" in msgs[0]
+    assert "👁️ Mil ojos: 5m" in msgs[0] and "de 6 a favor" in msgs[0] and "🚦 Sensores 🟢 4/6" in msgs[0]
     assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 0     # misma vela: no repite
     sube = pd.DataFrame(dict(open=100.0, high=105.0, low=99.5, close=104.0, volume=1.0),
                         index=[h1.index[-1] + pd.Timedelta(hours=1)])
@@ -907,6 +908,44 @@ def test_combo_ronda_avisa_y_cierra(monkeypatch):
     assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 1
     assert "CERRADA CON GANANCIA" in msgs[-1] and "+1.50R" in msgs[-1] and "NASDAQ 100" not in mem.d["combo"]
     assert mem.d["combo_stats"] == {"n": 1, "g": 1, "r": 1.5}
+
+
+def test_semaforo_sensores_cripto_y_bloqueo(monkeypatch):
+    import combo_estrella as ce
+    import sensores_combo as sc
+    dias = pd.date_range("2026-01-01", periods=40, freq="1D", tz="UTC")
+    sube = pd.Series(np.linspace(100, 120, 40), index=dias)
+    S = {"BTC-USD": sube * 1000, "ETH-USD": sube * 60, "HYG": sube, "IEF": pd.Series(100.0, index=dias),
+         "^VVIX": pd.Series(90.0, index=dias), "FG": pd.Series(np.linspace(30, 70, 40), index=dias)}
+    pts, n, txt = sc.semaforo(1, "NASDAQ 100", dias[-1] + pd.Timedelta(hours=21), S)
+    assert n == 6 and pts == 6 and "🟢 6/6" in txt and "₿ 5d ✅" in txt
+    pts, _n, txt = sc.semaforo(1, "Oro (XAU)", dias[-1] + pd.Timedelta(hours=21), S)   # oro: riesgo-on va en contra
+    assert pts == 3 and "₿ 5d ❌" in txt and "crédito ❌" in txt
+    pts, _n, _t = sc.semaforo(-1, "NASDAQ 100", dias[-1] + pd.Timedelta(hours=21), S)
+    assert pts == 3 and pts >= sc.MINIMO
+    assert sc.semaforo(1, "NASDAQ 100", dias[-1], {k: None for k in S})[0] is None   # sin datos: no filtra
+    # en la ronda: con menos de 3 puntos no entra
+    msgs = []
+
+    class Mem:
+        d = {"capital": 10.0}
+
+        def guardar(self):
+            pass
+
+    h1 = velas(400, semilla=7)
+    h1.index = pd.date_range("2026-03-01 05:00", periods=400, freq="1h", tz="UTC")
+    monkeypatch.setattr(ce.bd, "mercado_abierto", lambda fam, ahora=None: True)
+    monkeypatch.setattr(ce.bd, "historial", lambda clave, tf: h1)
+    monkeypatch.setattr(ce.bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    monkeypatch.setattr(ce, "diario", lambda yf_t: velas(700, semilla=8, freq="1D"))
+    monkeypatch.setattr(ce, "senal", lambda a, b: (1, 100.0, 2.0))
+    monkeypatch.setattr(ce.sc, "semaforo", lambda d, n, ahora=None: (2, 6, "🚦 Sensores 🔴 2/6"))
+    mem = Mem()
+    kw = dict(registrar=lambda n: n, mercados={"NASDAQ 100": (None, "NQ=F", None, "indice")}, valor_001=lambda n: 0.01,
+              sin_capital=lambda m, n, r: "", lotes_para=lambda c, r: 0.01)
+    assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 0
+    assert not msgs and "NASDAQ 100" not in mem.d.get("combo", {})
 
 
 def test_combo_ia_fin_de_mes_y_grado():

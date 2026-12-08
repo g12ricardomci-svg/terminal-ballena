@@ -13,6 +13,8 @@ Mejoras de la segunda ronda (examen 2026, estudio_combo2.py):
     + consenso entre mercados: ⭐⭐⭐ ALTA = nota en la mitad de arriba Y el COMBO sale en 2 mercados mas a la vez
     (examen 2026 con re-entreno: 60 % / 59 % ganadas, +0,65R / +0,64R por operacion).
   - Tamano segun la nota: 0,5x (tercio bajo) · 1x · 1,5x (tercio alto): mas ganancia y menos caida que siempre igual.
+  - 🚦 Semaforo de 6 sensores (Bitcoin, miedo cripto, credito, VVIX, ETH/BTC; sensores_combo.py): solo entra con 3 o
+    mas puntos. Examen con precios reales: +0,30R | +0,46R | +0,34R por operacion frente a ~0R cuando hay menos de 3.
 """
 import time
 
@@ -20,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 import ballena_dorada as bd
+import sensores_combo as sc
 import estudio_tabla as et
 
 MERCADOS_COMBO = ("NASDAQ 100", "Dow Jones (US30)", "S&P 500", "Oro (XAU)", "Russell 2000")
@@ -350,6 +353,15 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
             if d == 0:
                 continue
             sen[nombre] = [t_ult, d]
+            try:
+                pts, _n, luz = sc.semaforo(d, nombre, ahora)
+            except Exception as e:
+                print(f"  ! semáforo {nombre}: {e}", flush=True)
+                pts, luz = None, ""
+            if pts is not None and pts < sc.MINIMO:
+                print(f"  ⭐ COMBO {nombre}: {luz} → no entra (con menos de {sc.MINIMO} puntos el COMBO no ganaba)",
+                      flush=True)
+                continue
             cons = sum(1 for k, v in sen.items() if k != nombre and v[0] == t_ult and v[1] == d)
             if modelo is None:
                 modelo = modelo_del_dia(mercados, registrar, ahora) or {}
@@ -378,7 +390,7 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
                    f"Cuando vaya +1 ATR a favor ({bd.fmt(c + d * at)}) te aviso para subir el SL: lo persigo a 1 ATR "
                    f"del mejor precio. Si sigue abierta, ciérrala en {VELAS_TRAIL} horas.\n"
                    f"🎯 {gtxt}\n"
-                   + (f"{ojos}\n" if ojos else "") +
+                   + (f"{ojos}\n" if ojos else "") + (f"{luz}\n" if luz else "") +
                    f"Por qué: tendencias y reversión apuntan al mismo lado en la franja de 20-23 UTC "
                    f"(examinado en 2026: ganó en Nasdaq, Dow, S&P, Oro y Russell).\n"
                    f"💵 {lot:.2f} lotes · arriesgas ${riesgo:.2f} ({100 * riesgo / cap:.0f}% de tu cuenta de "
