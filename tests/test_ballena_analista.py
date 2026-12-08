@@ -928,3 +928,26 @@ def test_combo_ia_entrena_y_puntua():
     F = ce.tabla_rasgos("NASDAQ 100", h1, cas, raw, a, {})
     p = ce.nota(m, ce.fila(F, len(F) - 1, 1, 2))
     assert 0 <= p <= 1
+
+
+def test_sombra_ballenas_aprende_a_cual_creer():
+    import sombra_ballenas as sb
+
+    class Mem:
+        d = {}
+    mem = Mem()
+    t0 = pd.Timestamp("2026-03-02 10:00", tz="UTC")
+    buena = {"ballena": "Riki CRT", "dir": 1, "entrada": 100.0, "tp": 102.0, "sl": 99.0, "id": "a"}
+    mala = {"ballena": "Pips CRT", "dir": -1, "entrada": 100.0, "tp": 98.0, "sl": 101.0, "id": "b"}
+    sube = pd.DataFrame(dict(open=100.0, high=[100.5, 102.5], low=[99.6, 100.2], close=[100.4, 102.2]),
+                        index=[t0 + pd.Timedelta(minutes=15), t0 + pd.Timedelta(minutes=30)])
+    for k in range(12):
+        t = t0 + pd.Timedelta(days=k)
+        assert sb.anotar(mem, "NASDAQ 100", [dict(buena, id=f"a{k}"), dict(mala, id=f"b{k}"), {"dir": 1}], t) == 2
+        assert sb.anotar(mem, "NASDAQ 100", [dict(buena, id=f"a{k}")], t) == 0           # no repite
+        df = sube.copy()
+        df.index = df.index + pd.Timedelta(days=k)
+        assert sb.seguir(mem, lambda m: df) == 2
+    p = sb.pesos(mem, "NASDAQ 100")
+    assert p["ballena Riki CRT"] > 1.5 and p["ballena Pips CRT"] < 0.5
+    assert "Riki CRT" in sb.ranking(mem).split("\n")[1]

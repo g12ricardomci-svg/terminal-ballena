@@ -40,6 +40,7 @@ jobs:
       - name: Escanear en bucle (~5,5 h)
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          SOLO_HABLA_LA_JEFA: "1"   # un solo mensaje: habla la jefa; esta ballena solo le da su opinion (quitar para que vuelva a hablar)
           TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
           GH_TOKEN: ${{ github.token }}
         run: python ballena_rango.py --estado estado_rango.json --minutos 330 ${{ (github.event_name == 'workflow_dispatch' && inputs.ping) && '--ping' || '' }}
