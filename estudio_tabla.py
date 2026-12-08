@@ -116,6 +116,9 @@ def orden(c):
     return (1 - ent / np.log(6)).where(tot >= 15)
 
 
+CRUDO = {}
+
+
 def casillas(df, sup):
     """Todas las casillas de la tabla, vela a vela (al cierre de cada vela)."""
     o, h, l, c = (df[k] for k in ("open", "high", "low", "close"))
@@ -190,6 +193,9 @@ def casillas(df, sup):
     cas["🧭 Dirección"] = direccion(cas[["Lectura (score)", "Tendencia 15M (EMA50/200)", "Enjambre (▲ vs ▼)",
                                        "Reversión (▲ vs ▼)", "Impulso (8 velas)", "Pendiente EMA20", "EMA 200",
                                        "Tendencia 1H"]].to_numpy(float), c.to_numpy())
+    CRUDO.clear()
+    CRUDO.update(score=np.asarray(score, float), rev=(revA - revB).to_numpy(), enj=(enjA - enjB).to_numpy(),
+                 z20=z20.to_numpy(), atr_rel=(a / atrMed).to_numpy())
     return cas, fF.to_numpy(), a.to_numpy()
 
 
