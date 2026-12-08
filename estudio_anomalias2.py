@@ -17,6 +17,7 @@ import estudio_combo as ec
 INDICES = ["NASDAQ 100 (NAS100)", "Dow Jones (US30)", "S&P 500 (US500)", "Russell 2000 (US2000)"]
 SWAP = 0.0002          # 0,02 % del precio por noche (estimado; falta el dato real de Vantage)
 N = 8
+SL = 2.0          # SL protector en ATR de 1H
 
 
 def tabla():
@@ -46,6 +47,18 @@ def tabla():
         noches = np.array([((df.index[min(i + N, len(df) - 1)].normalize() - t.normalize()).days)
                            for i, t in enumerate(df.index)])
         F["y"], F["coste"], F["swap_R"] = y, co, SWAP * c * noches / a
+        hh, ll = df["high"].to_numpy(float), df["low"].to_numpy(float)
+        for d, col in ((1, "yL"), (-1, "yS")):          # con SL protector de 2 ATR (como se operaria de verdad)
+            v = np.full(len(c), np.nan)
+            for i in range(len(c) - N):
+                stop = c[i] - d * SL * a[i]
+                r = d * (c[i + N] - c[i]) / a[i]
+                for k in range(i + 1, i + N + 1):
+                    if (ll[k] <= stop) if d > 0 else (hh[k] >= stop):
+                        r = -SL
+                        break
+                v[i] = r
+            F[col] = v
         F["m"], F["t"] = m, df.index
         filas.append(F.iloc[250:])
     D = pd.concat(filas, ignore_index=True)
@@ -55,7 +68,7 @@ def tabla():
 def main():
     import lightgbm as lgb
     D = tabla()
-    X = [c for c in D.columns if c not in ("m", "t", "y", "coste", "swap_R")]
+    X = [c for c in D.columns if c not in ("m", "t", "y", "coste", "swap_R", "yL", "yS")]
     t = pd.DatetimeIndex(D.t)
     meses = pd.period_range("2026-01", t.max().tz_convert(None).to_period("M"), freq="M")
     ops = []
@@ -82,18 +95,21 @@ def main():
                     if abs(f.p) < corte or (libre is not None and f.t < libre):
                         continue
                     d = np.sign(f.p)
-                    ops.append(dict(q=q, mes=str(mes), m=m, R=d * f.y - f.coste, R_swap=d * f.y - f.coste - f.swap_R))
+                    rsl = (f.yL if d > 0 else f.yS) - f.coste - f.swap_R
+                    ops.append(dict(q=q, mes=str(mes), m=m, R=d * f.y - f.coste, R_swap=d * f.y - f.coste - f.swap_R,
+                                    R_sl=rsl))
                     libre = f.t + pd.Timedelta(hours=N)
         print(f"{mes}: entrenado con {tr.sum()} velas", flush=True)
     O = pd.DataFrame(ops)
     for q in (10, 5):
         o = O[O.q == q]
         print(f"\n=== {q} % más fuerte · {len(o)} operaciones (una a la vez, 8 velas) ===")
-        print(f"  TOTAL     sin swap {an.txt(o.R)} · con swap {an.txt(o.R_swap)}")
+        print(f"  TOTAL     sin swap {an.txt(o.R)} · con swap {an.txt(o.R_swap)} · con swap y SL 2 ATR {an.txt(o.R_sl)}")
+        print(f"  peor racha acumulada (con swap y SL): {(o.R_sl.cumsum() - o.R_sl.cumsum().cummax()).min():+.1f}R")
         for m, g in o.groupby("m"):
-            print(f"  {m:24s} sin swap {an.txt(g.R)} · con swap {an.txt(g.R_swap)}")
-        pm = o.groupby("mes").R_swap.agg(["mean", "count", "sum"])
-        print(f"  meses que ganan (con swap): {(pm['sum'] > 0).sum()} de {len(pm)}")
+            print(f"  {m:24s} sin swap {an.txt(g.R)} · con swap {an.txt(g.R_swap)} · con SL {an.txt(g.R_sl)}")
+        pm = o.groupby("mes").R_sl.agg(["mean", "count", "sum"])
+        print(f"  meses que ganan (con swap y SL): {(pm['sum'] > 0).sum()} de {len(pm)}")
         for mes, f in pm.iterrows():
             print(f"    {mes}  {f['count']:4.0f} ops  {f['sum']:+7.2f}R  ({f['mean']:+.3f}R/op)")
 

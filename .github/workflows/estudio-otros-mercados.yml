@@ -1,0 +1,23 @@
+name: Estudio OTROS MERCADOS (estrategias por personalidad)
+
+# Donchian, RSI, Bollinger, sesion de Asia, momentum y dias en forex, oro, plata, cripto y DAX. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_otros_mercados.py, .github/workflows/estudio-otros-mercados.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_otros_mercados.py
