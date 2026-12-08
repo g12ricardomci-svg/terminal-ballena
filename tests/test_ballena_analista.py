@@ -897,3 +897,34 @@ def test_combo_ronda_avisa_y_cierra(monkeypatch):
     assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 1
     assert "LLEGÓ AL TP" in msgs[-1] and "+2.00R" in msgs[-1] and "NASDAQ 100" not in mem.d["combo"]
     assert mem.d["combo_stats"] == {"n": 1, "g": 1, "r": 2.0}
+
+
+def test_combo_ia_fin_de_mes_y_grado():
+    import combo_estrella as ce
+    assert ce.fin_de_mes(pd.Timestamp("2026-03-30 21:00", tz="UTC"))
+    assert not ce.fin_de_mes(pd.Timestamp("2026-03-17 21:00", tz="UTC"))
+    assert "Russell 2000" in ce.MERCADOS_COMBO
+    mod = {"q33": 0.4, "q50": 0.5, "q67": 0.6, "gana": 0.45, "tipo": "LightGBM"}
+    g, x, t = ce.grado(0.65, 2, mod)
+    assert g == "⭐⭐⭐ ALTA" and x == 1.5 and "1,5×" in t
+    assert ce.grado(0.65, 0, mod)[0] == "⭐⭐ BUENA" and ce.grado(0.3, 1, mod)[:2] == ("⭐ NORMAL", 0.5)
+    assert ce.grado(None, 2, mod)[0] == "⭐⭐ BUENA"
+
+
+def test_combo_ia_entrena_y_puntua():
+    import combo_estrella as ce
+    series = {}
+    for k, nombre in enumerate(("NASDAQ 100", "S&P 500", "Oro (XAU)")):
+        h1 = velas(4000, semilla=20 + k)
+        h1.index = pd.date_range("2025-06-01", periods=4000, freq="1h", tz="UTC")
+        d1 = velas(700, semilla=30 + k, freq="1D")
+        d1.index = pd.date_range("2024-01-01", periods=700, freq="1D", tz="UTC")
+        series[nombre] = (h1, d1, 0.0)
+    m = ce.entrenar(series, {})
+    assert m is not None and m["n"] >= 80 and 0 <= m["q33"] <= m["q50"] <= m["q67"] <= 1
+    h1, d1, _ = series["NASDAQ 100"]
+    cas, _f, a = ce.et.casillas(h1, ce._sup(h1, d1))
+    raw = {k: np.asarray(v, float) for k, v in ce.et.CRUDO.items()}
+    F = ce.tabla_rasgos("NASDAQ 100", h1, cas, raw, a, {})
+    p = ce.nota(m, ce.fila(F, len(F) - 1, 1, 2))
+    assert 0 <= p <= 1
