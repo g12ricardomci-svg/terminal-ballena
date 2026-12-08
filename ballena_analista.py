@@ -50,6 +50,7 @@ import numpy as np
 import pandas as pd
 
 import ballena_dorada as bd
+import sombra_ballenas as sombra
 
 NY = bd.NY
 HORIZONTE = 4                    # el modelo predice si en 4 velas de 1H el precio estara mas arriba
@@ -1314,12 +1315,13 @@ def aprender(mem, fuentes, realizado):
 
 def texto_aprendizaje(mem):
     ap = [(f, x) for f, x in mem.d.get("aprendizaje", {}).items() if x["n"] >= 3]
+    rk = sombra.ranking(mem)
     if not ap:
-        return ""
+        return rk
     ap.sort(key=lambda z: -z[1]["ok"] / z[1]["n"])
     return "🧠 LO QUE APRENDIÓ LA JEFA (aciertos de cada fuente)\n" + "\n".join(
         f"{'🟢' if x['ok'] / x['n'] >= 0.55 else '🔴' if x['ok'] / x['n'] < 0.45 else '⚪'} {f}: "
-        f"{100 * x['ok'] / x['n']:.0f}% ({x['n']} operaciones)" for f, x in ap[:15])
+        f"{100 * x['ok'] / x['n']:.0f}% ({x['n']} operaciones)" for f, x in ap[:15]) + (f"\n\n{rk}" if rk else "")
 
 
 # ----------------------------------------------------------------- 11) CRECER EL CAPITAL
@@ -2675,6 +2677,12 @@ def ronda_jefa(mem, mandar=True, ahora=None):
     """Una pasada: sigue las operaciones abiertas y busca la mejor decision en cada mercado abierto."""
     enviados = 0
     mem.d.setdefault("capital", CAPITAL["inicial"])
+    try:       # marcador en sombra: sigue en silencio cada senal de cada ballena para saber a cual creerle
+        n = sombra.seguir(mem, lambda m: bd.solo_cerradas(bd.historial(registrar(m), "15m"), "15m", ahora))
+        if n:
+            print(f"  🐋 sombra: {n} señales de ballenas cerradas", flush=True)
+    except Exception as e:
+        print(f"  ! sombra: {e}", flush=True)
     eventos = calendario()
     for nombre in MERCADOS:
         if not bd.mercado_abierto(MERCADOS[nombre][3], ahora):
@@ -2797,13 +2805,17 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
         for b, e in errores.items():
             print(f"  ! {nombre} · {b}: {e}", flush=True)
         try:
+            sombra.anotar(mem, nombre, comun["votos"], ahora)
+        except Exception as e:
+            print(f"  ! sombra {nombre}: {e}", flush=True)
+        try:
             comun["L"] = lectura_cacheada(nombre, max_min=30)
         except Exception as e:
             print(f"  ! lectura {nombre}: {e}", flush=True)
             comun["L"] = None
     votos, L = comun["votos"], comun["L"]
     ex = examen_cacheado(mem, nombre, clave, mandar) if tf == "15m" else examen_tf(mem, nombre, clave, tf)
-    dec = decidir(L, votos, df15, pesos_aprendidos(mem), ex)
+    dec = decidir(L, votos, df15, {**pesos_aprendidos(mem), **sombra.pesos(mem, nombre)}, ex)
     bloqueo, _ = noticia_cerca(nombre, eventos, ahora)
     try:
         f = ficha_mercado(nombre, dec, L, df15, votos, bloqueo)
