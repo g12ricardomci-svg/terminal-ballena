@@ -1,0 +1,23 @@
+name: Estudio COMBO 4 (mercados nuevos, salidas, cuenta de 10)
+
+# Mercados nuevos, salidas inteligentes y simulacion de la cuenta de 10 dolares. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_combo4.py, .github/workflows/estudio-combo4.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_combo4.py

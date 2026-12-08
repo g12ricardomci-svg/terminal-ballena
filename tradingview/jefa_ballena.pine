@@ -573,16 +573,21 @@ var int cFin = 0
 var int cN = 0
 var int cG = 0
 var float cR = 0.0
+var float cMejor = na
+// SL que persigue (precios reales 2025/2026: acierto 56-57 % vs 45-47 % con TP fijo): tras +1 ATR a favor, el SL
+// sigue a 1 ATR del mejor precio y nunca vuelve por debajo de la entrada; sin TP fijo; cierre a las 32 velas.
 if barstate.isconfirmed and cD != 0
     cPega = cD > 0 ? low <= cSL : high >= cSL
-    cMeta = cD > 0 ? high >= cTP : low <= cTP
     float res = na
     if cPega
-        res := -1.0
-    else if cMeta
-        res := 2.0
-    else if bar_index >= cFin
-        res := cD * (close - cE) / cA
+        res := cD * (cSL - cE) / cA
+    else
+        cMejor := cD > 0 ? math.max(cMejor, high) : math.min(cMejor, low)
+        if cD * (cMejor - cE) >= cA
+            nuevoSL = cMejor - cD * cA
+            cSL := cD > 0 ? math.max(cSL, nuevoSL, cE) : math.min(cSL, nuevoSL, cE)
+        if bar_index >= cFin
+            res := cD * (close - cE) / cA
     if not na(res)
         cN += 1
         cG += res > 0 ? 1 : 0
@@ -597,13 +602,14 @@ if comboNueva
     cE := close
     cA := atr
     cSL := close - comboDir * atr
-    cTP := close + comboDir * 2 * atr
-    cFin := bar_index + 16
-    label.new(bar_index, comboDir > 0 ? low : high, "⭐ " + (comboDir > 0 ? "COMPRA" : "VENTA") + "\nTP " + str.tostring(cTP, format.mintick) +
-         "\nSL " + str.tostring(cSL, format.mintick), style = comboDir > 0 ? label.style_label_up : label.style_label_down,
+    cTP := close + comboDir * atr
+    cMejor := close
+    cFin := bar_index + 32
+    label.new(bar_index, comboDir > 0 ? low : high, "⭐ " + (comboDir > 0 ? "COMPRA" : "VENTA") + "\nSL " + str.tostring(cSL, format.mintick) +
+         "\nsube el SL desde " + str.tostring(cTP, format.mintick), style = comboDir > 0 ? label.style_label_up : label.style_label_down,
          color = comboDir > 0 ? color.new(color.lime, 10) : color.new(color.red, 10), textcolor = color.black, size = size.small)
     alert("⭐ COMBO " + syminfo.ticker + ": " + (comboDir > 0 ? "COMPRA" : "VENTA") + " " + str.tostring(close, format.mintick) +
-         " · TP " + str.tostring(cTP, format.mintick) + " · SL " + str.tostring(cSL, format.mintick) + " · cierra en 16 velas",
+         " · SL " + str.tostring(cSL, format.mintick) + " · SL que persigue desde " + str.tostring(cTP, format.mintick) + " · cierra en 32 velas",
          alert.freq_once_per_bar_close)
 alertcondition(comboNueva, "⭐ COMBO", "⭐ COMBO de la Jefa en {{ticker}}")
 comboTxt() =>
@@ -611,8 +617,8 @@ comboTxt() =>
     if not es1H
         t := "ponlo en gráfico de 1H (ahí se probó)"
     else if cD != 0
-        t := (cD > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " · TP " + str.tostring(cTP, format.mintick) + " (" + pctTxt(cTP, close) +
-             ") · SL " + str.tostring(cSL, format.mintick) + " (" + pctTxt(cSL, close) + ") · faltan " + str.tostring(cFin - bar_index) + " velas"
+        t := (cD > 0 ? "🟢 COMPRA" : "🔴 VENTA") + (cD * (cSL - cE) >= 0 ? " · 🔒 SL persiguiendo" : " · SL persigue desde " +
+             str.tostring(cTP, format.mintick) + " (" + pctTxt(cTP, close) + ")") + " · SL " + str.tostring(cSL, format.mintick) + " (" + pctTxt(cSL, close) + ") · faltan " + str.tostring(cFin - bar_index) + " velas"
     else
         t := (finMes ? "fin de mes: hoy no opera · " : "") + "espera 20-23 UTC · Lectura " + flecha(sLec) + " · Reversión " + flecha(sRev) + (sLec != 0 and sLec == sRev ? " ✅ de acuerdo" : " ✖")
     t + (cN > 0 ? " · aquí: " + str.tostring(cN) + " ops, gana " + str.tostring(100.0 * cG / cN, "#") + "%, " + str.tostring(cR / cN, "+#.00;-#.00") + "R" : "")

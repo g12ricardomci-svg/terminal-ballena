@@ -25,6 +25,10 @@ import estudio_tabla as et
 MERCADOS_COMBO = ("NASDAQ 100", "Dow Jones (US30)", "S&P 500", "Oro (XAU)", "Russell 2000")
 HORA_DESDE = 20
 TP_ATR, SL_ATR, VELAS = 2.0, 1.0, 16
+# SALIDA QUE PERSIGUE (estudio_combo4, precios reales): tras ir +1 ATR a favor el SL sigue al precio a 1 ATR del
+# mejor punto (nunca por debajo de la entrada), sin techo, hasta 32 velas. Acierto 56 % / 56 % / 57 % (2025 / 2026-1 /
+# 2026-2) frente a 45-47 % con TP fijo, ganando lo mismo por operacion. La jefa vigila cada vela y avisa al mover el SL.
+TRAIL_ATR, VELAS_TRAIL = 1.0, 32
 DIAS_FIN_MES = 2          # no opera si quedan 2 dias o menos para acabar el mes
 _DIARIO = {}
 ULTIMO = {}               # datos de la ultima senal (para la nota de la IA)
@@ -197,16 +201,34 @@ def plan(d, c, at):
 
 
 def seguir(op, h1):
-    """Revisa las velas de 1H cerradas despues de la entrada: 'tp', 'sl', 'expira' (con su R) o None."""
+    """Revisa las velas de 1H cerradas despues de la entrada. Devuelve ('tp'|'sl'|'persigue'|'expira', R) o
+    (None, None) si sigue viva; con la salida que persigue actualiza op['sl'] (el stop de ahora)."""
     t0 = pd.Timestamp(op["t_vela"])
     nuevas = h1[h1.index > t0]
+    d, e, at = op["dir"], op["entrada"], op["atr"]
+    if not op.get("persigue"):                      # operaciones abiertas antes del cambio: TP fijo
+        for i, (_, v) in enumerate(nuevas.iterrows(), 1):
+            if (v["low"] <= op["sl"]) if d > 0 else (v["high"] >= op["sl"]):
+                return "sl", -SL_ATR
+            if (v["high"] >= op["tp"]) if d > 0 else (v["low"] <= op["tp"]):
+                return "tp", TP_ATR
+            if i >= VELAS:
+                return "expira", d * (float(v["close"]) - e) / at
+        return None, None
+    stop, mejor, activo = op.get("sl0", op["sl"]), e, False
     for i, (_, v) in enumerate(nuevas.iterrows(), 1):
-        if (v["low"] <= op["sl"]) if op["dir"] > 0 else (v["high"] >= op["sl"]):
-            return "sl", -SL_ATR
-        if (v["high"] >= op["tp"]) if op["dir"] > 0 else (v["low"] <= op["tp"]):
-            return "tp", TP_ATR
-        if i >= VELAS:
-            return "expira", op["dir"] * (float(v["close"]) - op["entrada"]) / op["atr"]
+        if (v["low"] <= stop) if d > 0 else (v["high"] >= stop):
+            r = d * (stop - e) / at
+            return ("persigue" if r >= 0 else "sl"), r
+        mejor = max(mejor, float(v["high"])) if d > 0 else min(mejor, float(v["low"]))
+        if d * (mejor - e) >= at:
+            activo = True
+        if activo:
+            nuevo = mejor - d * TRAIL_ATR * at
+            stop = max(stop, nuevo, e) if d > 0 else min(stop, nuevo, e)
+        if i >= VELAS_TRAIL:
+            return "expira", d * (float(v["close"]) - e) / at
+    op["sl"] = float(stop)
     return None, None
 
 
@@ -270,14 +292,24 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
                 continue
             op = est.get(nombre)
             if op:
+                antes = op.get("sl_avisado", op.get("sl0", op["sl"]))
                 res, r = seguir(op, h1)
+                if not res and op.get("persigue") and abs(op["sl"] - antes) >= 0.25 * op["atr"]:
+                    asegura = op["dir"] * (op["sl"] - op["entrada"]) / op["atr"]
+                    enviar(f"⭐ COMBO · 🔒 MUEVE TU SL · {'COMPRA' if op['dir'] > 0 else 'VENTA'} {nombre} (1H)\n"
+                           f"Nuevo SL {bd.fmt(op['sl'])} (antes {bd.fmt(antes)}) · ya aseguras {asegura:+.2f}R "
+                           f"(≈ {asegura * op['atr'] * valor_001(nombre):+.2f} $ con 0,01 lotes)\n"
+                           f"El precio va a tu favor: el SL lo persigue a 1 ATR del mejor punto.", mandar)
+                    op["sl_avisado"] = op["sl"]
+                    n_env += 1
                 if res:
                     s = mem.d.setdefault("combo_stats", {"n": 0, "g": 0, "r": 0.0})
                     s["n"], s["g"], s["r"] = s["n"] + 1, s["g"] + (r > 0), round(s["r"] + r, 3)
                     usd = r * op["atr"] * valor_001(nombre)
-                    txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛑 TOCÓ EL SL", "expira": "⌛ 16 horas cumplidas: ciérrala"}[res]
+                    txt = {"tp": "✅ LLEGÓ AL TP", "sl": "🛑 TOCÓ EL SL", "persigue": "✅ CERRADA CON GANANCIA (SL que persigue)",
+                           "expira": f"⌛ {VELAS_TRAIL if op.get('persigue') else VELAS} horas cumplidas: ciérrala"}[res]
                     enviar(f"⭐ COMBO · {txt} · {'COMPRA' if op['dir'] > 0 else 'VENTA'} {nombre} (1H)\n"
-                           f"Entrada {bd.fmt(op['entrada'])} · TP {bd.fmt(op['tp'])} · SL {bd.fmt(op['sl'])}\n"
+                           f"Entrada {bd.fmt(op['entrada'])} · SL final {bd.fmt(op['sl'])}\n"
                            f"Resultado {r:+.2f}R (≈ {usd:+.2f} $ con 0,01 lotes)\n{marcador(mem)}", mandar)
                     est.pop(nombre, None)
                     n_env += 1
@@ -311,8 +343,9 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
             lot = max(0.01, round(lot * mult, 2))
             riesgo = r001 * lot / 0.01
             enviar(f"{g} · ⭐ COMBO · {'🟢 COMPRA' if d > 0 else '🔴 VENTA'} {nombre} (1H)\n"
-                   f"Entrada {bd.fmt(c)} · TP {bd.fmt(p['tp'])} (2 ATR) · SL {bd.fmt(p['sl'])} (1 ATR)\n"
-                   f"Si no toca ninguno, ciérrala en 16 horas.\n"
+                   f"Entrada {bd.fmt(c)} · SL {bd.fmt(p['sl'])} (1 ATR) · sin TP fijo\n"
+                   f"Cuando vaya +1 ATR a favor ({bd.fmt(c + d * at)}) te aviso para subir el SL: lo persigo a 1 ATR "
+                   f"del mejor precio. Si sigue abierta, ciérrala en {VELAS_TRAIL} horas.\n"
                    f"🎯 {gtxt}\n"
                    f"Por qué: tendencias y reversión apuntan al mismo lado en la franja de 20-23 UTC "
                    f"(examinado en 2026: ganó en Nasdaq, Dow, S&P, Oro y Russell).\n"
@@ -320,7 +353,8 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
                    f"${cap:.0f}) → ganas ${2 * riesgo:.2f}"
                    + (f"\n⚠️ {aviso} Úsala solo para mirar o en demo." if aviso else "")
                    + (f"\n{marcador(mem)}" if marcador(mem) else ""), mandar)
-            est[nombre] = {**p, "t_vela": t_ult, "t": time.time(), "grado": g, "nota": pr}
+            est[nombre] = {**p, "t_vela": t_ult, "t": time.time(), "grado": g, "nota": pr, "persigue": True,
+                           "sl0": p["sl"]}
             mem.guardar()
             n_env += 1
         except Exception as e:
