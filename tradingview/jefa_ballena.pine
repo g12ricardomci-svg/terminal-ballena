@@ -55,6 +55,12 @@ G5 = "Modos extra"
 usarRev    = input.bool(true, "Modo REVERSIÓN a la media (riesgo a la mitad)", group = G5)
 usarIntra  = input.bool(false, "Momentum de cierre (15:30 NY sigue a la mañana)", group = G5)
 verPanel   = input.bool(true, "Ver panel", group = G5)
+compacto   = input.bool(true, "Panel compacto para celular (solo lo importante)", group = G5)
+posTxt     = input.string("Abajo izquierda", "Posición del panel", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G5)
+tamTxt     = input.string("Mínimo", "Tamaño de letra del panel", options = ["Mínimo", "Pequeño", "Normal"], group = G5)
+posPanel = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo derecha" ? position.bottom_right :
+     posTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
+tamPanel = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
 
 G6 = "Fórmula F (cuánto sube y cuánto retrocede)"
 horizF     = input.int(8, "Mirar hacia adelante (velas de 15M; 8 = 2 horas)", minval = 2, maxval = 48, group = G6)
@@ -510,11 +516,28 @@ plot(e200, "EMA 200", color.new(color.purple, 40))
 plotshape(barrAlc, "Barrido alcista", shape.triangleup, location.belowbar, color.new(color.teal, 30), size = size.tiny)
 plotshape(barrBaj, "Barrido bajista", shape.triangledown, location.abovebar, color.new(color.maroon, 30), size = size.tiny)
 
-var table tb = table.new(position.top_right, 2, 15, bgcolor = color.new(color.black, 15), border_width = 1)
+var table tb = table.new(posPanel, 2, 15, bgcolor = color.new(color.black, 25), border_width = 1)
 fila(int i, string a, string b, color c) =>
-    table.cell(tb, 0, i, a, text_color = color.silver, text_size = size.small, text_halign = text.align_left)
-    table.cell(tb, 1, i, b, text_color = c, text_size = size.small, text_halign = text.align_left)
-if barstate.islast and verPanel
+    table.cell(tb, 0, i, a, text_color = color.silver, text_size = tamPanel, text_halign = text.align_left)
+    table.cell(tb, 1, i, b, text_color = c, text_size = tamPanel, text_halign = text.align_left)
+if barstate.islast and verPanel and compacto
+    table.clear(tb, 0, 0, 1, 14)
+    nC = nGana + nPierde
+    fila(0, "Lectura", (d > 0 ? "COMPRA ▲ " : d < 0 ? "VENTA ▼ " : "neutral ") + str.tostring(score, "+#;-#"),
+         d > 0 ? color.lime : d < 0 ? color.red : color.gray)
+    fila(1, "Falta", falta, color.white)
+    fila(2, "🧭 " + str.tostring(horizF * timeframe.in_seconds() / 3600.0, "#.#") + "h",
+         nB < 50 ? "aprendiendo" : dirFinal > 0 ? "▲ SUBE " + str.tostring(pUp, "#") + "%" :
+         dirFinal < 0 ? "▼ BAJA " + str.tostring(100 - pUp, "#") + "%" : "sin ventaja",
+         dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.gray)
+    fila(3, "📏", nF < 30 ? "midiendo" : "▲ " + str.tostring(nivSube, format.mintick) + " · ▼ " + str.tostring(nivBaja, format.mintick), color.white)
+    fila(4, "📊", nC == 0 ? "sin operaciones" : str.tostring(sumR / nC, "+#.00;-#.00") + "R/op · " +
+         str.tostring(100.0 * nGana / nC, "#") + "%", sumR >= 0 ? color.lime : color.red)
+    if abDir != 0
+        fila(5, "💼", (abDir > 0 ? "COMPRA " : "VENTA ") + str.tostring((close - abE) * abDir / abR, "+#.00;-#.00") + "R",
+             (close - abE) * abDir >= 0 ? color.lime : color.red)
+if barstate.islast and verPanel and not compacto
+    table.clear(tb, 0, 0, 1, 14)
     dirTxt = d > 0 ? "COMPRA ▲" : d < 0 ? "VENTA ▼" : "neutral"
     cDir = d > 0 ? color.lime : d < 0 ? color.red : color.gray
     fila(0, "🐋 La Jefa", syminfo.ticker + " · " + familia, color.white)
