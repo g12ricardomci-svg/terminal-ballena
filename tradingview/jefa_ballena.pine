@@ -66,6 +66,7 @@ G6 = "Fórmula F (cuánto sube y cuánto retrocede)"
 horizF     = input.int(8, "Mirar hacia adelante (velas de 15M; 8 = 2 horas)", minval = 2, maxval = 48, group = G6)
 corteF     = input.int(20, "F fuerte desde (±)", minval = 5, maxval = 80, group = G6)
 verNiveles = input.bool(true, "Dibujar niveles esperados de subida y retroceso", group = G6)
+verEnGraf  = input.bool(true, "Mostrar en el gráfico: Dirección, Reversión, Enjambre y la media con su %", group = G6)
 
 // ───────────────────────────── FAMILIA
 esOro = str.contains(syminfo.ticker, "XAU") or str.contains(syminfo.ticker, "GOLD") or str.contains(syminfo.ticker, "GC1")
@@ -405,6 +406,26 @@ nB = array.get(bN, bAct)
 pUp = nB > 0 ? 100 * array.get(bUp, bAct) / nB : 50.0
 dirFinal = nB >= 50 and pUp >= 55 ? 1 : nB >= 50 and pUp <= 45 ? -1 : 0
 
+// ───────────────────────────── EN EL GRÁFICO: lo de la tabla, al lado del precio, con su %
+var line lnMedia = na
+var label lbMedia = na
+var label lbInfo = na
+if barstate.islast and verEnGraf
+    line.delete(lnMedia)
+    label.delete(lbMedia)
+    label.delete(lbInfo)
+    lnMedia := line.new(bar_index - 20, sma20, bar_index + horizF, sma20, color = color.new(color.aqua, 20), style = line.style_dotted, width = 2)
+    lbMedia := label.new(bar_index + horizF, sma20, "↩️ regresa a la media " + str.tostring(sma20, format.mintick) + " (" + pctTxt(sma20, close) + ")",
+         style = label.style_label_left, color = color.new(color.aqua, 75), textcolor = color.aqua, size = size.small)
+    dirG = nB < 50 ? "🧭 Dirección: aprendiendo" : dirFinal > 0 ? "🧭 Dirección: ▲ SUBE (acertó " + str.tostring(pUp, "#") + "%)" :
+         dirFinal < 0 ? "🧭 Dirección: ▼ BAJA (acertó " + str.tostring(100 - pUp, "#") + "%)" : "🧭 Dirección: sin ventaja (" + str.tostring(pUp, "#") + "% subió) · espera"
+    infoTxt = dirG + "\n↩️ Reversión ▲ " + str.tostring(revAlc, "#") + "% · ▼ " + str.tostring(revBaj, "#") + "%  → media " + pctTxt(sma20, close) +
+         "\n🐝 Enjambre ▲ " + str.tostring(enjAlc, "#") + "% · ▼ " + str.tostring(enjBaj, "#") + "%" +
+         "\n📏 ▲ " + pctTxt(nivSube, close) + " · ▼ " + pctTxt(nivBaja, close)
+    lbInfo := label.new(bar_index + 2, high + atr, infoTxt, style = label.style_label_lower_left,
+         color = color.new(#0b0f19, 0), textcolor = dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.yellow, size = size.normal,
+         textalign = text.align_left)
+
 // ───────────────────────────── 4) DECISIÓN
 d = score >= umbral ? 1 : score <= -umbral ? -1 : 0
 estirado = d != 0 and nz(z4h) * d >= estirMax
@@ -564,6 +585,9 @@ if barstate.islast and verPanel and compacto
          str.tostring(100 * (0.5 + wMax), "#") + "%" + (array.get(dHit, iMax) / array.get(dN, iMax) < 0.5 ? ", al revés" : "") + ")", color.white)
     fila(4, "📏 Llega a", nF < 30 ? "midiendo" : "▲ " + str.tostring(nivSube, format.mintick) + " (" + pctTxt(nivSube, close) + ") · ▼ " +
          str.tostring(nivBaja, format.mintick) + " (" + pctTxt(nivBaja, close) + ")", color.white)
+    fila(5, "↩️ Reversión", "▲ " + str.tostring(revAlc, "#") + "% · ▼ " + str.tostring(revBaj, "#") + "% · media " +
+         str.tostring(sma20, format.mintick) + " (" + pctTxt(sma20, close) + ")", color.aqua)
+    fila(6, "🐝 Enjambre", "▲ " + str.tostring(enjAlc, "#") + "% · ▼ " + str.tostring(enjBaj, "#") + "%", color.white)
 if barstate.islast and verPanel and not compacto
     table.clear(tb, 0, 0, 1, 15)
     dirTxt = d > 0 ? "COMPRA ▲" : d < 0 ? "VENTA ▼" : "neutral"
