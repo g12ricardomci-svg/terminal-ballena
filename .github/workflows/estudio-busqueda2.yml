@@ -1,0 +1,27 @@
+name: Estudio busqueda 2026 (millones de reglas)
+
+# Busca millones de reglas con las casillas; aprende hasta 2025 y se examina en 2026. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_busqueda2.py, .github/workflows/estudio-busqueda2.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        tf: ["1h", "4h"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance
+      - run: python estudio_busqueda2.py ${{ matrix.tf }}
