@@ -485,7 +485,7 @@ if barstate.islast and verPanel
          str.tostring(100.0 * nGana / n, "#") + "% · " + str.tostring(sumR / n, "+#.00;-#.00") + "R/op", sumR >= 0 ? color.lime : color.red)
     fTxt = str.tostring(fF, "+#;-#") + (zF == 2 ? " alcista" : zF == 0 ? " bajista" : " mixta")
     fila(11, "🧮 Fórmula F", fTxt, zF == 2 ? color.lime : zF == 0 ? color.red : color.gray)
-    fila(12, "📏 Próx. " + str.tostring(horizF * 15 / 60.0, "#.#") + "h",
+    fila(12, "📏 Próx. " + str.tostring(horizF * timeframe.in_seconds() / 3600.0, "#.#") + "h",
          nF < 30 ? "midiendo (" + str.tostring(nF) + " casos)" :
          "sube ~" + str.tostring(nivSube, format.mintick) + " (" + str.tostring(subeF, "#.0") + " ATR) · retrocede ~" +
          str.tostring(nivBaja, format.mintick) + " (" + str.tostring(bajaF, "#.0") + " ATR) · cierra arriba " +
