@@ -74,9 +74,17 @@ familia = familiaIn != "auto" ? familiaIn : syminfo.type == "crypto" ? "cripto" 
 
 // ───────────────────────────── 1) LECTURA (velas cerradas, sin repintar)
 tend(tf) => request.security(syminfo.tickerid, tf, math.sign(close - ta.ema(close, 50))[1], lookahead = barmerge.lookahead_on)
-t1D = tend("D")
-t4H = tend("240")
-t1H = tend("60")
+// las 3 temporalidades mayores se adaptan al gráfico: 15M → 1D/4H/1H · 1H → 1S/1D/4H · 4H o más → 1M/1S/1D
+segTF = timeframe.in_seconds()
+tfA = segTF <= 900 ? "D" : segTF <= 3600 ? "W" : "M"
+tfB = segTF <= 900 ? "240" : segTF <= 3600 ? "D" : "W"
+tfC = segTF <= 900 ? "60" : segTF <= 3600 ? "240" : "D"
+tfNom(string tf) => tf == "D" ? "1D" : tf == "W" ? "1S" : tf == "M" ? "1M" : tf == "240" ? "4H" : tf == "60" ? "1H" : tf + "m"
+t1D = tend(tfA)
+t4H = tend(tfB)
+t1H = tend(tfC)
+flecha(float t) => t > 0 ? "▲" : t < 0 ? "▼" : "·"
+pctTxt(float x, float ref) => str.tostring((x / ref - 1) * 100, "+#.00;-#.00") + "%"
 
 momZ(n) =>
     lr = math.log(close / close[1])
@@ -339,9 +347,9 @@ if barstate.islast and verNiveles and nF >= 30
     line.delete(lnBaja)
     label.delete(lbSube)
     label.delete(lbBaja)
-    lbSube := label.new(bar_index + horizF, nivSube, "llega ▲ " + str.tostring(nivSube, format.mintick), style = label.style_label_left,
+    lbSube := label.new(bar_index + horizF, nivSube, "llega ▲ " + str.tostring(nivSube, format.mintick) + " (" + pctTxt(nivSube, close) + ")", style = label.style_label_left,
          color = color.new(color.lime, 75), textcolor = color.lime, size = size.small)
-    lbBaja := label.new(bar_index + horizF, nivBaja, "llega ▼ " + str.tostring(nivBaja, format.mintick), style = label.style_label_left,
+    lbBaja := label.new(bar_index + horizF, nivBaja, "llega ▼ " + str.tostring(nivBaja, format.mintick) + " (" + pctTxt(nivBaja, close) + ")", style = label.style_label_left,
          color = color.new(color.red, 75), textcolor = color.red, size = size.small)
     lnSube := line.new(bar_index, nivSube, bar_index + horizF, nivSube, color = color.new(color.lime, 30), style = line.style_dashed)
     lnBaja := line.new(bar_index, nivBaja, bar_index + horizF, nivBaja, color = color.new(color.red, 30), style = line.style_dashed)
@@ -471,7 +479,7 @@ if barstate.isconfirmed and abDir != 0
 abrir(int dir, float e, float sl, float tp, string modo, float riesgoX, int velas) =>
     riesgoUSD = capital * riesgoPct / 100 * riesgoX
     txt = (dir > 0 ? "🟩 COMPRA" : "🟥 VENTA") + " · " + modo + "\nEntrada " + str.tostring(e, format.mintick) +
-         "\nSL " + str.tostring(sl, format.mintick) + " · TP " + str.tostring(tp, format.mintick) +
+         "\nTP " + str.tostring(tp, format.mintick) + " (" + pctTxt(tp, e) + ") · SL " + str.tostring(sl, format.mintick) + " (" + pctTxt(sl, e) + ")" +
          "\nRiesgo $" + str.tostring(riesgoUSD, "#.##") + " · score " + str.tostring(score, "+#;-#")
     label.new(bar_index, dir > 0 ? low : high, txt, style = dir > 0 ? label.style_label_up : label.style_label_down,
          color = dir > 0 ? color.new(color.green, 0) : color.new(color.red, 0), textcolor = color.white, size = size.small)
@@ -526,40 +534,46 @@ plot(e200, "EMA 200", color.new(color.purple, 40))
 plotshape(barrAlc, "Barrido alcista", shape.triangleup, location.belowbar, color.new(color.teal, 30), size = size.tiny)
 plotshape(barrBaj, "Barrido bajista", shape.triangledown, location.abovebar, color.new(color.maroon, 30), size = size.tiny)
 
-var table tb = table.new(posPanel, 2, 15, bgcolor = color.new(color.black, 25), border_width = 1)
+var table tb = table.new(posPanel, 2, 16, bgcolor = color.new(#0b0f19, 0), frame_color = color.new(#3a4256, 0), frame_width = 1,
+     border_color = color.new(#1f2533, 0), border_width = 1)
 fila(int i, string a, string b, color c) =>
-    table.cell(tb, 0, i, a, text_color = color.silver, text_size = tamPanel, text_halign = text.align_left)
+    table.cell(tb, 0, i, a, text_color = color.white, text_size = tamPanel, text_halign = text.align_left)
     table.cell(tb, 1, i, b, text_color = c, text_size = tamPanel, text_halign = text.align_left)
 if barstate.islast and verPanel and compacto
     // SEMÁFORO: solo 3 cosas → qué hacer ahora, hacia dónde va y hasta dónde llega
-    table.clear(tb, 0, 0, 1, 14)
+    table.clear(tb, 0, 0, 1, 15)
     string acc = "⏸ ESPERA · " + falta
-    color cAcc = color.gray
+    color cAcc = color.yellow
     if abDir != 0
         ahora = bar_index - abIni <= 1
         acc := (abDir > 0 ? (ahora ? "🟢 COMPRA AHORA" : "🟢 COMPRADO") : (ahora ? "🔴 VENDE AHORA" : "🔴 VENDIDO")) +
-             " · meta " + str.tostring(abTP, format.mintick) + " · stop " + str.tostring(abSL, format.mintick)
+             " · meta " + str.tostring(abTP, format.mintick) + " (" + pctTxt(abTP, close) + ") · stop " +
+             str.tostring(abSL, format.mintick) + " (" + pctTxt(abSL, close) + ")"
         cAcc := abDir > 0 ? color.lime : color.red
     fila(0, "Ahora", acc, cAcc)
-    fila(1, "🧭 Dirección " + str.tostring(horizF * timeframe.in_seconds() / 3600.0, "#.#") + "h",
+    fila(1, "📈 Tendencia", (d > 0 ? "▲ ALCISTA " : d < 0 ? "▼ BAJISTA " : "· NEUTRAL ") + "(" + str.tostring(score, "+#;-#") + ") · " +
+         tfNom(tfA) + flecha(t1D) + " " + tfNom(tfB) + flecha(t4H) + " " + tfNom(tfC) + flecha(t1H) + " " +
+         tfNom(timeframe.period) + (fondo > 0 ? "▲" : fondo < 0 ? "▼" : "·"), d > 0 ? color.lime : d < 0 ? color.red : color.yellow)
+    fila(2, "🧭 Dirección " + str.tostring(horizF * timeframe.in_seconds() / 3600.0, "#.#") + "h",
          nB < 50 ? "aprendiendo (" + str.tostring(nB, "#") + " casos)" :
          dirFinal > 0 ? "▲ SUBE · acertó " + str.tostring(pUp, "#") + "% de " + str.tostring(nB, "#") + " veces" :
          dirFinal < 0 ? "▼ BAJA · acertó " + str.tostring(100 - pUp, "#") + "% de " + str.tostring(nB, "#") + " veces" :
          "sin ventaja (" + str.tostring(pUp, "#") + "% subió) · no operes por dirección",
-         dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.gray)
-    fila(2, "🔑 Pesa más", iMax < 0 ? "aprendiendo" : array.get(nombresDir, iMax) + " (acierta " +
+         dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.yellow)
+    fila(3, "🔑 Pesa más", iMax < 0 ? "aprendiendo" : array.get(nombresDir, iMax) + " (acierta " +
          str.tostring(100 * (0.5 + wMax), "#") + "%" + (array.get(dHit, iMax) / array.get(dN, iMax) < 0.5 ? ", al revés" : "") + ")", color.white)
-    fila(3, "📏 Llega a", nF < 30 ? "midiendo" : "▲ " + str.tostring(nivSube, format.mintick) + " · ▼ " + str.tostring(nivBaja, format.mintick), color.white)
+    fila(4, "📏 Llega a", nF < 30 ? "midiendo" : "▲ " + str.tostring(nivSube, format.mintick) + " (" + pctTxt(nivSube, close) + ") · ▼ " +
+         str.tostring(nivBaja, format.mintick) + " (" + pctTxt(nivBaja, close) + ")", color.white)
 if barstate.islast and verPanel and not compacto
-    table.clear(tb, 0, 0, 1, 14)
+    table.clear(tb, 0, 0, 1, 15)
     dirTxt = d > 0 ? "COMPRA ▲" : d < 0 ? "VENTA ▼" : "neutral"
-    cDir = d > 0 ? color.lime : d < 0 ? color.red : color.gray
+    cDir = d > 0 ? color.lime : d < 0 ? color.red : color.yellow
     fila(0, "🐋 La Jefa", syminfo.ticker + " · " + familia, color.white)
     fila(1, "Lectura", dirTxt + " (" + str.tostring(score, "+#;-#") + ")", cDir)
-    fila(2, "Preparación", str.tostring(math.min(prep, 100), "#") + "%", prep >= 80 ? color.lime : prep >= 60 ? color.yellow : color.gray)
+    fila(2, "Preparación", str.tostring(math.min(prep, 100), "#") + "%", prep >= 80 ? color.lime : prep >= 60 ? color.yellow : color.yellow)
     fila(3, "Falta", falta, color.white)
-    fila(4, "Tendencia", "1D " + (t1D > 0 ? "▲" : t1D < 0 ? "▼" : "·") + " 4H " + (t4H > 0 ? "▲" : t4H < 0 ? "▼" : "·") +
-         " 1H " + (t1H > 0 ? "▲" : t1H < 0 ? "▼" : "·") + " · 15M " + (fondo > 0 ? "▲" : fondo < 0 ? "▼" : "mezcla"), color.white)
+    fila(4, "Tendencia", tfNom(tfA) + " " + (t1D > 0 ? "▲" : t1D < 0 ? "▼" : "·") + " " + tfNom(tfB) + " " + (t4H > 0 ? "▲" : t4H < 0 ? "▼" : "·") +
+         " " + tfNom(tfC) + " " + (t1H > 0 ? "▲" : t1H < 0 ? "▼" : "·") + " · " + tfNom(timeframe.period) + " " + (fondo > 0 ? "▲" : fondo < 0 ? "▼" : "mezcla"), color.white)
     fila(5, "Estiramiento 4H", str.tostring(nz(z4h), "+#.0;-#.0") + "σ", math.abs(nz(z4h)) >= 2 ? color.orange : color.white)
     fila(6, "🔬 Física", "ef " + str.tostring(nz(ef), "#.00") + " · orden " + str.tostring(nz(orden), "#.000") +
          " · Hurst " + str.tostring(nz(vr), "#.00"), color.white)
@@ -567,12 +581,12 @@ if barstate.islast and verPanel and not compacto
     fila(8, "↩️ Reversión", "▲ " + str.tostring(revAlc, "#") + "% · ▼ " + str.tostring(revBaj, "#") + "%", color.white)
     abTxt = abDir == 0 ? "ninguna" : (abDir > 0 ? "COMPRA " : "VENTA ") + abModo + " · " +
          str.tostring((close - abE) * abDir / abR, "+#.00;-#.00") + "R"
-    fila(9, "💼 Abierta", abTxt, abDir == 0 ? color.gray : (close - abE) * abDir >= 0 ? color.lime : color.red)
+    fila(9, "💼 Abierta", abTxt, abDir == 0 ? color.yellow : (close - abE) * abDir >= 0 ? color.lime : color.red)
     n = nGana + nPierde
     fila(10, "📊 En este gráfico", n == 0 ? "sin operaciones" : str.tostring(n) + " ops · acierto " +
          str.tostring(100.0 * nGana / n, "#") + "% · " + str.tostring(sumR / n, "+#.00;-#.00") + "R/op", sumR >= 0 ? color.lime : color.red)
     fTxt = str.tostring(fF, "+#;-#") + (zF == 2 ? " alcista" : zF == 0 ? " bajista" : " mixta")
-    fila(11, "🧮 Fórmula F", fTxt, zF == 2 ? color.lime : zF == 0 ? color.red : color.gray)
+    fila(11, "🧮 Fórmula F", fTxt, zF == 2 ? color.lime : zF == 0 ? color.red : color.yellow)
     fila(12, "📏 Próx. " + str.tostring(horizF * timeframe.in_seconds() / 3600.0, "#.#") + "h",
          nF < 30 ? "midiendo (" + str.tostring(nF) + " casos)" :
          "sube ~" + str.tostring(nivSube, format.mintick) + " (" + str.tostring(subeF, "#.0") + " ATR) · retrocede ~" +
@@ -583,11 +597,6 @@ if barstate.islast and verPanel and not compacto
          dirFinal > 0 ? "▲ SUBE · acertó " + str.tostring(pUp, "#") + "% de " + str.tostring(nB, "#") + " veces" :
          dirFinal < 0 ? "▼ BAJA · acertó " + str.tostring(100 - pUp, "#") + "% de " + str.tostring(nB, "#") + " veces" :
          "sin ventaja (" + str.tostring(pUp, "#") + "% subió) · no operes por dirección",
-         dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.gray)
+         dirFinal > 0 ? color.lime : dirFinal < 0 ? color.red : color.yellow)
     fila(14, "🔑 Pesa más", iMax < 0 ? "aprendiendo" : array.get(nombresDir, iMax) + " (acierta " +
          str.tostring(100 * (0.5 + wMax), "#") + "%" + (array.get(dHit, iMax) / array.get(dN, iMax) < 0.5 ? ", al revés" : "") + ")", color.white)
-
-var label aviso15 = na
-if timeframe.period != "15" and barstate.islast
-    label.delete(aviso15)
-    aviso15 := label.new(bar_index, high, "⚠ La jefa está hecha para 15 minutos", color = color.orange, textcolor = color.black)
