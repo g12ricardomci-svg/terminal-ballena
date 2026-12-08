@@ -551,7 +551,8 @@ if barstate.isconfirmed and abDir == 0
 
 // ───────────────────────────── ⭐ COMBO (examinado con datos de 2026 que no vio al elegirse)
 // Lectura de tendencias y Reversión apuntando al MISMO lado, velas de 20 a 23 UTC, gráfico de 1H.
-// Plan: TP 2 ATR · SL 1 ATR · si no toca ninguno, cierra a las 16 velas. Ganó en 2026 en NAS100, US30, US500 y Oro.
+// Plan: TP 2 ATR · SL 1 ATR · si no toca ninguno, cierra a las 16 velas. Ganó en 2026 en NAS100, US30, US500, Oro y US2000 (Russell).
+// No opera los 2 últimos días del mes (en 2026 perdía esos días). La nota de la IA y el ⭐⭐⭐ ALTA llegan por Telegram.
 G7 = "⭐ Combo examinado en 2026"
 verCombo = input.bool(true, "Mostrar y avisar el ⭐ COMBO (solo en gráfico de 1H)", group = G7)
 mA20 = request.security(syminfo.tickerid, tfA, momZ(20)[1], lookahead = barmerge.lookahead_on)
@@ -588,7 +589,8 @@ if barstate.isconfirmed and cD != 0
         cR += res
         alert("⭐ COMBO " + syminfo.ticker + " cerrado: " + str.tostring(res, "+#.##;-#.##") + "R", alert.freq_once_per_bar_close)
         cD := 0.0
-comboDir = verCombo and es1H and hour(time, "UTC") >= 20 and sLec != 0 and sLec == sRev and atr > 0 ? sLec : 0.0
+finMes = dayofmonth(timestamp("UTC", year(time, "UTC"), month(time, "UTC") + 1, 1, 0, 0) - 86400000, "UTC") - dayofmonth(time, "UTC") <= 2
+comboDir = verCombo and es1H and not finMes and hour(time, "UTC") >= 20 and sLec != 0 and sLec == sRev and atr > 0 ? sLec : 0.0
 comboNueva = barstate.isconfirmed and comboDir != 0 and cD == 0
 if comboNueva
     cD := comboDir
@@ -612,7 +614,7 @@ comboTxt() =>
         t := (cD > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " · TP " + str.tostring(cTP, format.mintick) + " (" + pctTxt(cTP, close) +
              ") · SL " + str.tostring(cSL, format.mintick) + " (" + pctTxt(cSL, close) + ") · faltan " + str.tostring(cFin - bar_index) + " velas"
     else
-        t := "espera 20-23 UTC · Lectura " + flecha(sLec) + " · Reversión " + flecha(sRev) + (sLec != 0 and sLec == sRev ? " ✅ de acuerdo" : " ✖")
+        t := (finMes ? "fin de mes: hoy no opera · " : "") + "espera 20-23 UTC · Lectura " + flecha(sLec) + " · Reversión " + flecha(sRev) + (sLec != 0 and sLec == sRev ? " ✅ de acuerdo" : " ✖")
     t + (cN > 0 ? " · aquí: " + str.tostring(cN) + " ops, gana " + str.tostring(100.0 * cG / cN, "#") + "%, " + str.tostring(cR / cN, "+#.00;-#.00") + "R" : "")
 
 // ───────────────────────────── 5) GRÁFICO Y PANEL

@@ -71,8 +71,11 @@ MERCADOS = {
     "Plata (XAG)": (None, "SI=F", None, "oro"),
     "Petróleo WTI": (None, "CL=F", None, "energia"),
 }
+# mercados que SOLO usa el ⭐ COMBO (no entran en las operaciones normales de la jefa)
+COMBO_EXTRA = {"Russell 2000": (None, "RTY=F", None, "indice")}
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
-EXTRA_DORADA = {"S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
+EXTRA_DORADA = {"Russell 2000": {"tipo": "indice", "yf": "RTY=F", "spread": 0.4, "valor": 0.01},   # US2000 en Vantage
+                "S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
                 "DAX (GER40)": {"tipo": "indice", "yf": "^GDAXI", "spread": 1.2, "valor": 0.011},
                 # 0,01 lotes = 1.000 EUR: 1 pip (0,0001) = $0,10 · spread Vantage Standard ~1,3 pips
                 "EUR/USD": {"tipo": "forex", "yf": "EURUSD=X", "spread": 0.00013, "valor": 1000.0},
@@ -579,7 +582,7 @@ def cargar_externos():
 
 def registrar(nombre):
     """El nombre del mercado en la Ballena Dorada (lo agrega si no lo tenia)."""
-    ref, yf_t, ex, familia = MERCADOS[nombre]
+    ref, yf_t, ex, familia = MERCADOS[nombre] if nombre in MERCADOS else COMBO_EXTRA[nombre]
     clave = ref or nombre
     if clave not in bd.MERCADOS:
         x = EXTRA_DORADA.get(clave, {"tipo": familia, "yf": yf_t, "spread": 0.0, "valor": 0.01})
@@ -1320,6 +1323,8 @@ def texto_aprendizaje(mem):
 
 
 # ----------------------------------------------------------------- 11) CRECER EL CAPITAL
+# capital REAL de la cuenta de Vantage: solo para los lotes y el riesgo del ⭐ COMBO (no toca la contabilidad de la jefa)
+CAPITAL_CUENTA = float(os.environ.get("CAPITAL_CUENTA", "10"))
 CAPITAL = {"inicial": float(os.environ.get("CAPITAL_INICIAL", "50")), "riesgo_pct": 2.0, "max_stops_dia": 3,
            "max_perdida_dia_pct": 5.0,     # limite de perdida diaria de las cuentas de fondeo (prop firms)
            "riesgo_max_pct": 5.0,          # si 0,01 lotes arriesga mas que esto, la senal es solo para mirar
@@ -3224,10 +3229,12 @@ def ronda_estrella(mem, mandar=True, ahora=None):
     """El ⭐ COMBO (1H, 20-23 UTC, Lectura + Reversion de acuerdo): aviso de entrada y de salida por Telegram."""
     try:
         import combo_estrella as ce
-        cap_max = lambda m, n, r: (motivo_sin_capital(m, n, r)
-                                   if r > m.d.get("capital", CAPITAL["inicial"]) * CAPITAL["riesgo_max_pct"] / 100 else "")
-        n = ce.ronda_combo(mem, enviar, mandar, ahora, registrar=registrar, mercados=MERCADOS, valor_001=valor_001,
-                           sin_capital=cap_max, lotes_para=lotes_para)
+        tope = CAPITAL_CUENTA * CAPITAL["riesgo_max_pct"] / 100
+        cap_max = lambda m, n, r: (f"Con 0,01 lotes arriesgarías ${r:.2f} = {100 * r / CAPITAL_CUENTA:.0f}% de tu cuenta "
+                                   f"(${CAPITAL_CUENTA:.0f}); lo seguro es máximo {CAPITAL['riesgo_max_pct']:g}% "
+                                   f"(${tope:.2f})." if r > tope else "")
+        n = ce.ronda_combo(mem, enviar, mandar, ahora, registrar=registrar, mercados={**MERCADOS, **COMBO_EXTRA},
+                           valor_001=valor_001, sin_capital=cap_max, lotes_para=lotes_para, capital=CAPITAL_CUENTA)
         if n:
             print(f"  -> ⭐ COMBO: {n} mensajes", flush=True)
         return n
