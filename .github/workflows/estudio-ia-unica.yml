@@ -1,0 +1,25 @@
+name: Estudio UNA SOLA IA (1H, 15m, 5m)
+
+# Una sola IA (LightGBM + Chronos-Bolt) con todo: casillas, huellas, COMBO, consenso, macro, flujo BVC. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_ia_unica.py, .github/workflows/estudio-ia-unica.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - name: Chronos-Bolt (Transformer de Amazon, gratis)
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install chronos-forecasting || echo "sin Chronos"
+      - run: python estudio_ia_unica.py
