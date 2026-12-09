@@ -67,7 +67,7 @@ posPanel = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo de
 tamPanel = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
 
 G6 = "Fórmula F (cuánto sube y cuánto retrocede)"
-horizF     = input.int(8, "Mirar hacia adelante (velas de 15M; 8 = 2 horas)", minval = 2, maxval = 48, group = G6)
+horizF     = input.int(10, "Proyección: velas hacia adelante (en la temporalidad que elijas: 5m, 15m, 1H, 4H, 1D...)", minval = 2, maxval = 48, group = G6)
 corteF     = input.int(20, "F fuerte desde (±)", minval = 5, maxval = 80, group = G6)
 verNiveles = input.bool(true, "Dibujar niveles esperados de subida y retroceso", group = G6)
 verEnGraf  = input.bool(true, "Mostrar en el gráfico: Dirección, Reversión, Enjambre y la media con su %", group = G6)
@@ -714,12 +714,12 @@ if barstate.islast and verPanel and not compacto
 // su acierto real por fuerza, y cuántas velas tardó de media en llegar a +1 ATR.
 G8 = "🧭 Brújula (todo unido)"
 verBru   = input.bool(true, "Mostrar la brújula", group = G8)
-bruHin   = input.int(0, "Examinar la dirección a (velas; 0 = automático según la temporalidad)", minval = 0, maxval = 96, group = G8)
-// se adapta a CUALQUIER temporalidad: mira ~8 horas adelante en intradía (5m→96 velas máx, 15m→32, 1H→8, 4H→2)
-// y 5 velas en diario o más; la ruptura usa el máximo/mínimo de ~1 día (o 20 velas en diario o más)
+bruHin   = input.int(0, "Examinar la dirección a (velas; 0 = la misma proyección de 10 velas)", minval = 0, maxval = 96, group = G8)
+// se adapta a CUALQUIER temporalidad: proyecta 10 velas de la temporalidad del gráfico (ajuste "Proyección") y
+// mide su acierto en ese mismo gráfico; la ruptura usa el máximo/mínimo de ~1 día (o 20 velas en diario o más)
 segB     = timeframe.in_seconds()
 intradia = segB < 86400
-bruH     = bruHin > 0 ? bruHin : intradia ? math.min(math.max(int(math.round(8 * 3600 / segB)), 2), 96) : 5
+bruH     = bruHin > 0 ? bruHin : horizF
 rupN     = intradia ? math.min(math.max(int(math.round(86400 / segB)), 5), 288) : 20
 bruNivel = input.bool(true, "Dibujar con líneas hasta dónde llega (meta 1, meta 2 y dónde se equivoca)", group = G8)
 
@@ -868,7 +868,7 @@ if barstate.islast and verBru
             txt += "\n⏸ aún no es la correcta: " + (not ok ? "los sensores frenan" : bruB == 0 ? "fuerza débil" : "en este gráfico no acierta")
             col := color.new(color.yellow, 0)
         if bruNivel
-            vel = na(velas1) ? 8 : math.min(math.max(int(velas1), 2), 150)   // TradingView no dibuja a más de 500 velas adelante
+            vel = horizF                                           // proyección: 10 velas de la temporalidad del gráfico
             m1 = close + bruDir * atr
             m2 = close + 2 * bruDir * atr
             st = close - bruDir * atr
@@ -879,7 +879,8 @@ if barstate.islast and verBru
             bruL3 := line.new(bar_index, m2, bar_index + 1, m2, extend = extend.right, color = color.new(col, 40), width = 2, style = line.style_dashed)
             bruL4 := line.new(bar_index, st, bar_index + 1, st, extend = extend.right, color = color.new(color.gray, 20), width = 1, style = line.style_dotted)
             bruT1 := label.new(bar_index + vel, m1, "🎯 LLEGA AQUÍ " + str.tostring(m1, format.mintick) + " (" + pctTxt(m1, close) + ")" +
-                 (na(velas1) ? "" : " · ~" + str.tostring(velas1, "#") + " velas"), style = label.style_label_left,
+                 " · proyección " + str.tostring(vel) + " velas de " + tfNom(timeframe.period) +
+                 (na(velas1) ? "" : " (de media llegó en ~" + str.tostring(velas1, "#") + ")"), style = label.style_label_left,
                  color = col, textcolor = color.black, size = size.normal)
             bruT2 := label.new(bar_index + 2 * vel, m2, "🎯🎯 meta 2: " + str.tostring(m2, format.mintick) + " (" + pctTxt(m2, close) + ")",
                  style = label.style_label_left, color = color.new(col, 40), textcolor = color.black, size = size.small)
@@ -1142,7 +1143,7 @@ if barstate.islast and verCRT and okCRT
              (crtDir > 0 ? "compra" : "venta"), style = label.style_label_left, color = color.new(color.purple, 0), textcolor = color.white, size = size.small)
         // hacia dónde va el precio: flecha desde ahora hasta el objetivo del rango
         if not alcanzado
-            crtFl := line.new(bar_index, close, bar_index + 20, crtObj, color = colD, width = 3, style = line.style_arrow_right)
+            crtFl := line.new(bar_index, close, bar_index + horizF, crtObj, color = colD, width = 3, style = line.style_arrow_right)
     if contDir != 0 and not na(contNiv)
         colC = color.blue
         crtL4 := line.new(bar_index - 24, contNiv, bar_index + 30, contNiv, color = colC, width = 2, style = line.style_dotted)
