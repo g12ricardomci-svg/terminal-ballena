@@ -3225,6 +3225,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
+               "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO · 🟦 🧭 brújula.\n"
                "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CHF, Nasdaq, Plata, Petróleo): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA en 15m y 1H, y cuando se cumple.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
@@ -3233,6 +3234,7 @@ def correr_jefa(a):
         try:
             print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)     # primero las entradas: sin demora
             ronda_estrella(mem, a.enviar)
+            ronda_oro(mem, a.enviar)
             ronda_brujula(mem, a.enviar)          # solo avisa cuando aparece una ✅ DIRECCION CORRECTA nueva
             lecturas_programadas(mem, a.enviar and not SOLO_OPERAR)
             noticias_importantes(mem, a.enviar)                 # las noticias SI llegan
@@ -3255,6 +3257,33 @@ def correr_jefa(a):
         time.sleep(seg - (time.time() % seg) + 2)                    # 2 s despues del cierre de la vela
 
 
+# Colores para distinguir de un vistazo quien habla en Telegram
+BANDA_COMBO = "🟨🟨🟨🟨🟨 ⭐ COMBO ⭐ 🟨🟨🟨🟨🟨\n"
+BANDA_BRUJULA = "🟦🟦🟦 🧭 brújula (solo orienta) 🟦🟦🟦\n"
+BANDA_ORO = "🟧🟧🟧🟧 🥇 RUPTURA ORO 🥇 🟧🟧🟧🟧\n"
+ORO_RUPTURA_ACTIVA = True           # examen del codigo instalado: +0,22R · +0,31R · +0,16R (precios reales)
+
+
+def con_banda(banda):
+    return lambda msg, mandar=True, encabezado=None: enviar(banda + msg, mandar, encabezado)
+
+
+def ronda_oro(mem, mandar=True, ahora=None):
+    """🥇 Ruptura real de 24h en Oro (1H, a cualquier hora)."""
+    if not ORO_RUPTURA_ACTIVA:
+        return 0
+    try:
+        import oro_ruptura as orr
+        n = orr.ronda(mem, con_banda(BANDA_ORO), mandar, ahora, registrar=registrar, mercados=MERCADOS,
+                      valor_001=valor_001, lotes_para=lotes_para, capital=CAPITAL_CUENTA)
+        if n:
+            print(f"  -> 🥇 Ruptura oro: {n} mensajes", flush=True)
+        return n
+    except Exception as e:
+        print(f"  ! 🥇 Ruptura oro: {e}", flush=True)
+        return 0
+
+
 def ronda_estrella(mem, mandar=True, ahora=None):
     """El ⭐ COMBO (1H, 20-23 UTC, Lectura + Reversion de acuerdo): aviso de entrada y de salida por Telegram."""
     try:
@@ -3263,7 +3292,7 @@ def ronda_estrella(mem, mandar=True, ahora=None):
         cap_max = lambda m, n, r: (f"Con 0,01 lotes arriesgarías ${r:.2f} = {100 * r / CAPITAL_CUENTA:.0f}% de tu cuenta "
                                    f"(${CAPITAL_CUENTA:.0f}); lo seguro es máximo {CAPITAL['riesgo_max_pct']:g}% "
                                    f"(${tope:.2f})." if r > tope else "")
-        n = ce.ronda_combo(mem, enviar, mandar, ahora, registrar=registrar, mercados={**MERCADOS, **COMBO_EXTRA},
+        n = ce.ronda_combo(mem, con_banda(BANDA_COMBO), mandar, ahora, registrar=registrar, mercados={**MERCADOS, **COMBO_EXTRA},
                            valor_001=valor_001, sin_capital=cap_max, lotes_para=lotes_para, capital=CAPITAL_CUENTA)
         if n:
             print(f"  -> ⭐ COMBO: {n} mensajes", flush=True)
@@ -3278,7 +3307,7 @@ def ronda_brujula(mem, mandar=True, ahora=None):
     try:
         import brujula as bj
         import combo_estrella as ce
-        n = bj.ronda(mem, enviar, mandar, ahora, registrar=registrar,
+        n = bj.ronda(mem, con_banda(BANDA_BRUJULA), mandar, ahora, registrar=registrar,
                      diario=lambda t: ce.diario(t) if t else None, nombres=BRUJULA_MERCADOS,
                      mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA},
                      resumen=not SOLO_OPERAR, valor_001=valor_001)          # los mercados que eligió Riki
