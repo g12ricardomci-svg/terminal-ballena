@@ -3227,6 +3227,7 @@ def correr_jefa(a):
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
                "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO con 🚦 sensores, ⚡ intradía y 🚦🚦 adaptados.\n"
                "🔕 La 🧭 brújula ya no manda mensajes.\n"
+               "🟦 📦 INSIDE BAR diario (Oro, Bitcoin, Ethereum, USD/JPY): 2 órdenes pendientes al cierre de 17:00 NY, SL al otro lado, TP 2R · pasó las 2 pruebas con precios reales.\n"
                "🟪 📐 MENSAJE CRT (EUR/USD, Bitcoin, Oro, S&P, Dow, Nasdaq y más, en 15m como el gráfico): activación, SL, TP y objetivo del rango H12/Diario/2 Días · es contexto, lote mínimo.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
@@ -3238,6 +3239,7 @@ def correr_jefa(a):
             ronda_oro(mem, a.enviar)
             ronda_brujula(mem, a.enviar and BRUJULA_AVISOS)   # 🔕 se calcula en silencio (no paso el examen como entrada)
             ronda_crt(mem, a.enviar and CRT_AVISOS)           # 📐 MENSAJE CRT (pedido del usuario)
+            ronda_inside(mem, a.enviar and IB_AVISOS)         # 🟦 Inside bar diario (Oro, BTC, ETH, USD/JPY)
             lecturas_programadas(mem, a.enviar and not SOLO_OPERAR)
             noticias_importantes(mem, a.enviar)                 # las noticias SI llegan
             resumen_algoritmos(mem, a.enviar and not SOLO_OPERAR)
@@ -3271,6 +3273,9 @@ BRUJULA_AVISOS = False
 # 📐 MENSAJE CRT por Telegram (pedido del usuario, 9-dic-2026): rango H12 -> Diario -> 2 Dias, activacion en 1H, SL y TP.
 # Es CONTEXTO (no paso el examen con precios reales): el mensaje lo dice y sugiere lote minimo. Apagar: CRT_AVISOS = False.
 CRT_AVISOS = True
+# 🟦 INSIDE BAR diario (pedido del usuario, 9-dic-2026): paso estudio_mundo + estudio_insidebar SOLO en Oro, BTC, ETH y
+# USD/JPY. Ordenes pendientes OCO al cierre de la vela diaria (17:00 NY). Apagar: IB_AVISOS = False.
+IB_AVISOS = True
 
 
 def con_banda(banda):
@@ -3322,6 +3327,19 @@ def ronda_crt(mem, mandar=True, ahora=None):
         return n
     except Exception as e:
         print(f"  ! 📐 CRT: {e}", flush=True)
+        return 0
+
+
+def ronda_inside(mem, mandar=True, ahora=None):
+    """🟦 Inside bar diario: ordenes pendientes, activacion y resultado en los mercados que pasaron el examen."""
+    try:
+        import inside_nr7 as ib
+        n = ib.ronda(mem, enviar, mandar, ahora, registrar=registrar, mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA})
+        if n:
+            print(f"  -> 🟦 Inside bar: {n} mensajes", flush=True)
+        return n
+    except Exception as e:
+        print(f"  ! 🟦 Inside bar: {e}", flush=True)
         return 0
 
 
