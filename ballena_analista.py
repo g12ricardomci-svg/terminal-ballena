@@ -74,6 +74,9 @@ MERCADOS = {
 }
 # mercados que SOLO usa el ⭐ COMBO (no entran en las operaciones normales de la jefa)
 COMBO_EXTRA = {"Russell 2000": (None, "RTY=F", None, "indice")}
+# 🧭 Mercados de la brujula que elige Riki (avisos por Telegram). Ethereum solo existe aqui.
+BRUJULA_EXTRA = {"Ethereum": (None, "ETH-USD", "ETH/USDT", "cripto")}
+BRUJULA_MERCADOS = ["EUR/USD", "Bitcoin", "USD/CAD", "Oro (XAU)", "S&P 500", "Dow Jones (US30)", "Ethereum", "GBP/USD", "USD/JPY"]
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
 EXTRA_DORADA = {"Russell 2000": {"tipo": "indice", "yf": "RTY=F", "spread": 0.4, "valor": 0.01},   # US2000 en Vantage
                 "S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
@@ -583,7 +586,7 @@ def cargar_externos():
 
 def registrar(nombre):
     """El nombre del mercado en la Ballena Dorada (lo agrega si no lo tenia)."""
-    ref, yf_t, ex, familia = MERCADOS[nombre] if nombre in MERCADOS else COMBO_EXTRA[nombre]
+    ref, yf_t, ex, familia = {**BRUJULA_EXTRA, **COMBO_EXTRA, **MERCADOS}[nombre]
     clave = ref or nombre
     if clave not in bd.MERCADOS:
         x = EXTRA_DORADA.get(clave, {"tipo": familia, "yf": yf_t, "spread": 0.0, "valor": 0.01})
@@ -3218,7 +3221,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
-               "🧭 Brújula: te aviso cuando CUALQUIER mercado pasa a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D) y cuando se cumple.\n"
+               "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, Ethereum, GBP/USD, USD/JPY): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D) y cuando se cumple.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
@@ -3271,9 +3274,10 @@ def ronda_brujula(mem, mandar=True, ahora=None):
     try:
         import brujula as bj
         import combo_estrella as ce
-        n = bj.ronda(mem, enviar, mandar, ahora, registrar=registrar, mercados={**MERCADOS, **COMBO_EXTRA},
-                     diario=lambda t: ce.diario(t) if t else None, nombres=list({**MERCADOS, **COMBO_EXTRA}),
-                     resumen=not SOLO_OPERAR, valor_001=valor_001)          # TODOS los mercados, como en TradingView
+        n = bj.ronda(mem, enviar, mandar, ahora, registrar=registrar,
+                     diario=lambda t: ce.diario(t) if t else None, nombres=BRUJULA_MERCADOS,
+                     mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA},
+                     resumen=not SOLO_OPERAR, valor_001=valor_001)          # los mercados que eligió Riki
         if n:
             print(f"  -> 🧭 Brújula: {n} avisos", flush=True)
         return n
