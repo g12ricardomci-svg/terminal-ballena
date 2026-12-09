@@ -30,7 +30,9 @@ def h1(t):
 def al_hora(s, idx):
     """Ultimo valor con hora <= la vela de senal (la vela ya cerro)."""
     s = s[~s.index.duplicated(keep="last")].sort_index()
-    return s.reindex(s.index.union(idx)).ffill().reindex(idx).to_numpy()
+    k = s.index.searchsorted(idx, side="right") - 1
+    v = s.to_numpy()
+    return np.where(k >= 0, v[np.clip(k, 0, None)], np.nan)
 
 
 def main():
