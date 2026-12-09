@@ -16,6 +16,9 @@ tamTxt  = input.string("Pequeño", "Tamaño de letra", options = ["Mínimo", "Pe
 verCRT  = input.bool(true, "Dibujar rango CRT, zona morada de reversión y hacia dónde va")
 marcas  = input.bool(true, "Marcar en morado las velas que barren y cierran de vuelta (reversión)")
 proy    = input.int(10, "Proyección: velas hacia adelante (en la temporalidad del gráfico)", minval = 2, maxval = 60)
+alBot   = input.bool(true, "📲 Mensaje listo para el bot de Telegram (alerta con webhook)", group = "Bot")
+chatId  = input.string("1496321437", "Chat de Telegram", group = "Bot")
+alCRT   = input.bool(false, "Avisar también cada reversión CRT ↩ (contexto, puede ser mucho)", group = "Bot")
 posTb = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo derecha" ? position.bottom_right :
      posTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
 tamTb = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
@@ -268,10 +271,23 @@ tendTxt() =>
         tot += 1
     t + (crtDir != 0 ? " · " + str.tostring(si) + "/" + str.tostring(tot) + " a favor del rango" : "")
 
+// ───────────────────────────── 📲 SEÑAL AL BOT DE TELEGRAM
+// Crea UNA alerta en este indicador: Condición "Jefa · Decisión" → "Cualquier llamada a la función alert()".
+// Con el bot: en Notificaciones marca "URL del webhook" y pon  https://api.telegram.org/bot<TU_TOKEN>/sendMessage
+// (el token lo pones tú en TradingView; NO va en este código). El mensaje sale ya armado para Telegram.
 nuevo1H = tm1 != tm1[1]
+esc(string t) => str.replace_all(t, '"', "'")              // sin comillas dobles dentro del texto (rompen el JSON)
+aviso(string t) =>
+    string txt = "🐋 " + syminfo.ticker + " · " + str.tostring(close, format.mintick) + " (" + timeframe.period + ")\\n" + t
+    alert(alBot ? '{"chat_id":"' + chatId + '","text":"' + esc(txt) + '"}' : str.replace_all(txt, "\\n", " · "), alert.freq_once_per_bar_close)
 if nuevo1H and comboHoy and barstate.isconfirmed
-    alert("🐋 " + syminfo.ticker + ": " + veredicto + " · 🚦 " + (sem6 < 0 ? "?" : str.tostring(sem6)) + "/6 · ⚡ " + str.tostring(rP) + "/" +
-         str.tostring(rN) + " · SL 1 ATR " + str.tostring(c1 - comboDir * atr1, format.mintick), alert.freq_once_per_bar_close)
+    aviso(veredicto + "\\n📐 CRT: " + (crtDir == 0 ? "sin rango" : crtSrc + " " + flecha(crtDir) + " → " + str.tostring(crtObj, format.mintick)) +
+         "\\n📈 " + tendTxt() + "\\n🚦 " + (sem6 < 0 ? "?" : str.tostring(sem6)) + "/6 · ⚡ " + str.tostring(rP) + "/" + str.tostring(rN) +
+         " · 🚦🚦 " + (ad6 < 0 ? "?" : str.tostring(ad6)) + "/6\\n🛑 SL 1 ATR " + str.tostring(c1 - comboDir * atr1, format.mintick) +
+         " · trailing desde " + str.tostring(c1 + comboDir * atr1, format.mintick) + " · lote " + (semOK ? "normal" : "0.01"))
+if alCRT and revMarca and barstate.isconfirmed
+    aviso("↩ Reversión CRT (contexto, no pasó examen): " + (crtDir > 0 ? "barrió abajo y cerró arriba → compra" : "barrió arriba y cerró abajo → venta") +
+         " · rango " + crtSrc + " → objetivo " + str.tostring(crtObj, format.mintick))
 
 var table tb = table.new(posTb, 2, 8, bgcolor = color.new(#0b0f19, 0), frame_color = color.new(#3a4256, 0), frame_width = 1,
      border_color = color.new(#1f2533, 0), border_width = 1)
