@@ -3,7 +3,7 @@
 //   📐 Rango CRT buscando en orden H12 → Diario → 2 Días (te quedas con el primero que aparece).
 //   📈 Tendencias 5m · 15m · 1H · 12H, y 1D / 2D SOLO si el rango se encontró ahí (no más de lo necesario).
 //   ⭐ COMBO 1H (Lectura + Reversión del mismo lado, vela de 20-23 UTC), 🚦 sensores, ⚡ intradía, 🚦🚦 adaptados.
-//   🔑 Pesa más: la pieza que más acierta EN ESTE GRÁFICO (Impulso, Reversión, Tendencia...) con su %.
+//   🏆 Mejor %: la pieza que más acierta EN ESTE GRÁFICO (Impulso, Reversión, Tendencia, CRT...) con su %.
 // En el gráfico: zona MORADA de reversión, rango y flecha hacia dónde va el precio (objetivo del rango).
 // Todo con velas YA CERRADAS (no repinta). El indicador grande "La Jefa" sigue existiendo; este es el ligero.
 // Nota: el CRT y las tendencias NO pasaron el examen solos: son contexto. La entrada la manda ⭐ + 🚦 + ⚡.
@@ -120,7 +120,8 @@ f1h() =>
     [revD[1], pct[1], vwD[1], rv[1], hU[1], a[1], close[1], time[1]]
 [rev1, pct1, vwd1, rv1, h1, atr1, c1, tm1] = request.security(syminfo.tickerid, "60", f1h(), lookahead = lo_)
 sRev = math.abs(nz(rev1)) >= 10 ? math.sign(rev1) : 0.0
-finMes = dayofmonth(timestamp("UTC", year(tm1, "UTC"), month(tm1, "UTC") + 1, 1, 0, 0) - 86400000, "UTC") - dayofmonth(tm1, "UTC") <= 2
+// fin de mes = quedan 2 días o menos (si sumando 3 días ya cambia el mes), igual que el bot
+finMes = not na(tm1) and month(tm1 + 3 * 86400000, "UTC") != month(tm1, "UTC")
 comboDir = sLec != 0 and sLec == sRev ? sLec : 0.0
 horaOK = h1 >= 20
 comboHoy = comboDir != 0 and horaOK and not finMes
@@ -271,8 +272,9 @@ tendTxt() =>
         tot += 1
     t + (crtDir != 0 ? " · " + str.tostring(si) + "/" + str.tostring(tot) + " a favor del rango" : "")
 
-// ───────────────────────────── 🔑 PESA MÁS (como antes): aprende EN ESTE GRÁFICO qué pieza acierta hacia dónde va
-// 9 piezas votan ▲/▼ (lo que se ve en el gráfico: CRT, reversión morada, tendencias, impulso...; el ⭐ COMBO va aparte). Cada una se examina sola: ¿acertó la dirección "proy" velas después? (memoria que se renueva).
+// ───────────────────────────── 🏆 MEJOR %: aprende EN ESTE GRÁFICO qué pieza acierta hacia dónde va
+// 9 piezas votan ▲/▼ (CRT, reversión morada, tendencias, impulso...; el ⭐ COMBO va aparte).
+// Cada una se examina sola: ¿acertó la dirección "proy" velas después? (memoria que se renueva).
 // La que más acierta (o más falla: entonces se usa al revés) es la que "pesa más" ahora en este mercado y temporalidad.
 e20c  = ta.ema(close, 20)
 e50c  = ta.ema(close, 50)
@@ -301,8 +303,8 @@ nomPz = array.from("Lectura", "Tendencia", "Reversión", "Impulso", "Pendiente E
 var array<float> pzHit = array.new_float(9, 0.0)
 var array<float> pzN = array.new_float(9, 0.0)
 movP = math.sign(close - close[proy])
+ant = votos(proy)                                         // fuera del if: se calcula en todas las velas
 if barstate.isconfirmed and bar_index > proy + 10 and movP != 0
-    ant = votos(proy)
     for i = 0 to 8
         v = array.get(ant, i)
         if v != 0
@@ -337,7 +339,10 @@ esc(string t) => str.replace_all(t, '"', "'")              // sin comillas doble
 aviso(string t) =>
     string txt = "🐋 " + syminfo.ticker + " · " + str.tostring(close, format.mintick) + " (" + timeframe.period + ")\\n" + t
     alert(alBot ? '{"chat_id":"' + chatId + '","text":"' + esc(txt) + '"}' : str.replace_all(txt, "\\n", " · "), alert.freq_once_per_bar_close)
-if nuevo1H and comboHoy and barstate.isconfirmed
+var int comboUlt = -1                                      // UN solo aviso de COMBO por día (como el bot: una operación a la vez)
+diaCombo = na(tm1) ? -1 : int(math.floor(tm1 / 86400000))
+if nuevo1H and comboHoy and barstate.isconfirmed and diaCombo != comboUlt
+    comboUlt := diaCombo
     aviso("🟨🟨🟨🟨🟨🟨🟨🟨\\n⭐ COMBO · " + (comboDir > 0 ? "🟢 COMPRA" : "🔴 VENTA") + "\\n🟨🟨🟨🟨🟨🟨🟨🟨\\n" + veredicto +
          "\\n⚡ ACTIVACIÓN: " + str.tostring(c1, format.mintick) + " (cierre de la vela 1H)" + "\\n📐 CRT: " + (crtDir == 0 ? "sin rango" : crtSrc + " " + flecha(crtDir) + " → " + str.tostring(crtObj, format.mintick)) +
          "\\n📈 " + tendTxt() + "\\n🚦 " + (sem6 < 0 ? "?" : str.tostring(sem6)) + "/6 · ⚡ " + str.tostring(rP) + "/" + str.tostring(rN) +
