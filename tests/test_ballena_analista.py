@@ -948,8 +948,8 @@ def test_semaforo_sensores_cripto_y_bloqueo(monkeypatch):
     mem = Mem()
     kw = dict(registrar=lambda n: n, mercados={"NASDAQ 100": (None, "NQ=F", None, "indice")}, valor_001=lambda n: 0.01,
               sin_capital=lambda m, n, r: "", lotes_para=lambda c, r: 0.01)
-    assert ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw) == 0
-    assert not msgs and "NASDAQ 100" not in mem.d.get("combo", {})
+    ce.ronda_combo(mem, lambda m, mandar=True: msgs.append(m), False, **kw)        # avisa igual (pedido de Riki)
+    assert msgs and "Semáforo en contra" in msgs[0] and "0.01 lotes" in msgs[0]
 
 
 def test_combo_ia_fin_de_mes_y_grado():

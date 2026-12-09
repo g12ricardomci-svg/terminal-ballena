@@ -358,10 +358,9 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
             except Exception as e:
                 print(f"  ! semáforo {nombre}: {e}", flush=True)
                 pts, luz = None, ""
-            if pts is not None and pts < sc.MINIMO:
-                print(f"  ⭐ COMBO {nombre}: {luz} → no entra (con menos de {sc.MINIMO} puntos el COMBO no ganaba)",
-                      flush=True)
-                continue
+            frena = pts is not None and pts < sc.MINIMO     # pedido de Riki: avisar IGUAL, con el semaforo a la vista
+            if frena:
+                print(f"  ⭐ COMBO {nombre}: {luz} → aviso igual, con lote mínimo", flush=True)
             cons = sum(1 for k, v in sen.items() if k != nombre and v[0] == t_ult and v[1] == d)
             if modelo is None:
                 modelo = modelo_del_dia(mercados, registrar, ahora) or {}
@@ -383,14 +382,16 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
             r001 = SL_ATR * at * valor_001(nombre)
             aviso = sin_capital(mem, nombre, r001) if sin_capital else ""
             lot = lotes_para(cap, r001) if lotes_para else 0.01
-            lot = max(0.01, round(lot * mult, 2))
+            lot = 0.01 if frena else max(0.01, round(lot * mult, 2))
             riesgo = r001 * lot / 0.01
             enviar(f"{g} · ⭐ COMBO · {'🟢 COMPRA' if d > 0 else '🔴 VENTA'} {nombre} (1H)\n"
                    f"Entrada {bd.fmt(c)} · SL {bd.fmt(p['sl'])} (1 ATR) · sin TP fijo\n"
                    f"Cuando vaya +1 ATR a favor ({bd.fmt(c + d * at)}) te aviso para subir el SL: lo persigo a 1 ATR "
                    f"del mejor precio. Si sigue abierta, ciérrala en {VELAS_TRAIL} horas.\n"
                    f"🎯 {gtxt}\n"
-                   + (f"{ojos}\n" if ojos else "") + (f"{luz}\n" if luz else "") +
+                   + (f"{ojos}\n" if ojos else "") + (f"{luz}\n" if luz else "")
+                   + (f"⚠️ Semáforo en contra ({pts}/6): con menos de {sc.MINIMO} puntos el COMBO casi no ganaba en "
+                      f"el examen. Te aviso igual: si entras, usa el lote mínimo (0,01).\n" if frena else "") +
                    f"Por qué: tendencias y reversión apuntan al mismo lado en la franja de 20-23 UTC "
                    f"(examinado en 2026: ganó en Nasdaq, Dow, S&P, Oro y Russell).\n"
                    f"💵 {lot:.2f} lotes · arriesgas ${riesgo:.2f} ({100 * riesgo / cap:.0f}% de tu cuenta de "
