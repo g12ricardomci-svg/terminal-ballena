@@ -1,0 +1,328 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0
+// JEFA · DECISIÓN (LIGERO): UN SOLO CUADRO para decidir, sirve en cualquier temporalidad (5m, 15m, 1H...).
+//   📐 Rango CRT buscando en orden H12 → Diario → 2 Días (te quedas con el primero que aparece).
+//   📈 Tendencias 5m · 15m · 1H · 12H, y 1D / 2D SOLO si el rango se encontró ahí (no más de lo necesario).
+//   ⭐ COMBO 1H (Lectura + Reversión del mismo lado, vela de 20-23 UTC), 🚦 sensores, ⚡ intradía, 🚦🚦 adaptados.
+//   🏋️ Lo que pesa más según el examen con precios reales (hasta 2025 | 2026-1 | 2026-2).
+// En el gráfico: zona MORADA de reversión, rango y flecha hacia dónde va el precio (objetivo del rango).
+// Todo con velas YA CERRADAS (no repinta). El indicador grande "La Jefa" sigue existiendo; este es el ligero.
+// Nota: el CRT y las tendencias NO pasaron el examen solos: son contexto. La entrada la manda ⭐ + 🚦 + ⚡.
+//@version=6
+indicator("Jefa · Decisión (ligero)", shorttitle = "Decisión", overlay = true, max_lines_count = 20, max_labels_count = 60,
+     max_boxes_count = 5, calc_bars_count = 2000)
+
+posTxt  = input.string("Abajo izquierda", "Posición del cuadro", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"])
+tamTxt  = input.string("Pequeño", "Tamaño de letra", options = ["Mínimo", "Pequeño", "Normal"])
+verCRT  = input.bool(true, "Dibujar rango CRT, zona morada de reversión y hacia dónde va")
+marcas  = input.bool(true, "Marcar en morado las velas que barren y cierran de vuelta (reversión)")
+proy    = input.int(10, "Proyección: velas hacia adelante (en la temporalidad del gráfico)", minval = 2, maxval = 60)
+posTb = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo derecha" ? position.bottom_right :
+     posTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
+tamTb = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
+
+lo_ = barmerge.lookahead_on
+flecha(float t) => t > 0 ? "▲" : t < 0 ? "▼" : "·"
+pctTxt(float x, float ref) => str.tostring((x / ref - 1) * 100, "+#.00;-#.00") + "%"
+esOro   = str.contains(syminfo.ticker, "XAU") or str.contains(syminfo.ticker, "GOLD") or str.contains(syminfo.ticker, "GC1")
+esPlata = str.contains(syminfo.ticker, "XAG") or str.contains(syminfo.ticker, "SILVER") or str.contains(syminfo.ticker, "SI1")
+alReves = esOro or esPlata                       // en oro y plata los sensores de riesgo van al revés
+atrG = ta.atr(14)
+
+// ───────────────────────────── 📈 TENDENCIAS (EMA 50 de la vela ya cerrada)
+tend(tf) => request.security(syminfo.tickerid, tf, math.sign(close - ta.ema(close, 50))[1], lookahead = lo_)
+t5   = tend("5")
+t15  = tend("15")
+t60  = tend("60")
+t240 = tend("240")
+t720 = tend("720")
+t2D  = tend("2D")
+momZ(n) =>
+    lr = math.log(close / close[1])
+    vol = ta.stdev(lr, 120) * math.sqrt(n)
+    vol > 0 ? math.log(close / close[n]) / vol : 0.0
+[tW, mW20, mW60] = request.security(syminfo.tickerid, "W", [math.sign(close - ta.ema(close, 50))[1], momZ(20)[1], momZ(60)[1]], lookahead = lo_)
+[tD, zD] = request.security(syminfo.tickerid, "D", [math.sign(close - ta.ema(close, 50))[1], ((close - ta.sma(close, 20)) / ta.stdev(close, 20))[1]], lookahead = lo_)
+
+// ───────────────────────────── ⭐ COMBO 1H (Lectura de tendencias + Reversión, igual que la jefa en 1H)
+numT = 2.0 * nz(tW) + 1.5 * nz(tD) + nz(t240) + (math.abs(nz(mW20)) >= 0.5 ? math.sign(mW20) : 0) +
+     (math.abs(nz(mW60)) >= 0.5 ? math.sign(mW60) : 0) - (nz(zD) >= 2 ? 1 : 0) + (nz(zD) <= -2 ? 1 : 0)
+lecT = 100 * numT / (6.5 + (math.abs(nz(zD)) >= 2 ? 1 : 0))
+sLec = math.abs(lecT) >= 10 ? math.sign(lecT) : 0.0
+// todo lo de 1H en UN solo pedido: reversión, ⚡ (volatilidad, VWAP NY, volumen relativo), hora, ATR y cierre
+f1h() =>
+    a = ta.atr(14)
+    rsi2 = ta.rsi(close, 2)
+    m20 = ta.sma(close, 20)
+    sd20 = ta.stdev(close, 20)
+    z20 = sd20 > 0 ? (close - m20) / sd20 : 0.0
+    hi48 = ta.highest(high, 48)
+    lo48 = ta.lowest(low, 48)
+    pos = hi48 - lo48 > 0 ? (close - lo48) / (hi48 - lo48) * 100 : 50.0
+    prevL = ta.lowest(low, 8)[1]
+    prevH = ta.highest(high, 8)[1]
+    prevZL = ta.lowest(z20, 8)[1]
+    prevZH = ta.highest(z20, 8)[1]
+    ph = ta.pivothigh(high, 3, 2)
+    pl = ta.pivotlow(low, 3, 2)
+    var float alto = na
+    var float bajo = na
+    var int eA = 0
+    var int eB = 0
+    if not na(ph)
+        alto := ph
+        eA := 0
+    if not na(pl)
+        bajo := pl
+        eB := 0
+    eA += 1
+    eB += 1
+    if eA > 35
+        alto := na
+    if eB > 35
+        bajo := na
+    bAlc = not na(bajo) and low < bajo and close > bajo
+    bBaj = not na(alto) and high > alto and close < alto
+    sube = z20 <= -1.5 or rsi2 <= 30
+    baja = z20 >= 1.5 or rsi2 >= 70
+    v1 = sube and not baja ? 1 : baja and not sube ? -1 : 0
+    v2 = pos <= 35 ? 1 : pos >= 65 ? -1 : 0
+    v3 = bAlc ? 1 : bBaj ? -1 : 0
+    v4 = low < prevL and z20 > prevZL and z20 < -0.8 ? 1 : high > prevH and z20 < prevZH and z20 > 0.8 ? -1 : 0
+    rA = (1.5 * (v1 == 1 ? 1 : 0) + (v2 == 1 ? 1 : 0) + 2 * (v3 == 1 ? 1 : 0) + 1.5 * (v4 == 1 ? 1 : 0)) / 6 * 100
+    rB = (1.5 * (v1 == -1 ? 1 : 0) + (v2 == -1 ? 1 : 0) + 2 * (v3 == -1 ? 1 : 0) + 1.5 * (v4 == -1 ? 1 : 0)) / 6 * 100
+    revD = rA - rB
+    pct = ta.percentrank(a, 700) / 100.0                  // versión ligera: último ~mes de velas de 1H
+    hU = hour(time, "UTC")
+    var float sPV = 0.0
+    var float sV = 0.0
+    if dayofmonth(time, "UTC") != dayofmonth(time[1], "UTC")
+        sPV := 0.0
+        sV := 0.0
+    if hU >= 14
+        sPV += close * volume
+        sV += volume
+    vwD = hU >= 14 and sV > 0 and a > 0 ? (close - sPV / sV) / a : na
+    var array<float> volH = array.new<float>(480, na)
+    var array<int> cntH = array.new<int>(24, 0)
+    nH = math.min(array.get(cntH, hU), 20)
+    float rv = na
+    if nH >= 10
+        tmp = array.new<float>()
+        for j = 0 to nH - 1
+            array.push(tmp, array.get(volH, hU * 20 + j))
+        med = array.median(tmp)
+        rv := med > 0 ? volume / med : na
+    array.set(volH, hU * 20 + array.get(cntH, hU) % 20, volume)
+    array.set(cntH, hU, array.get(cntH, hU) + 1)
+    [revD[1], pct[1], vwD[1], rv[1], hU[1], a[1], close[1], time[1]]
+[rev1, pct1, vwd1, rv1, h1, atr1, c1, tm1] = request.security(syminfo.tickerid, "60", f1h(), lookahead = lo_)
+sRev = math.abs(nz(rev1)) >= 10 ? math.sign(rev1) : 0.0
+finMes = dayofmonth(timestamp("UTC", year(tm1, "UTC"), month(tm1, "UTC") + 1, 1, 0, 0) - 86400000, "UTC") - dayofmonth(tm1, "UTC") <= 2
+comboDir = sLec != 0 and sLec == sRev ? sLec : 0.0
+horaOK = h1 >= 20
+comboHoy = comboDir != 0 and horaOK and not finMes
+
+// ───────────────────────────── 🚦 SENSORES y 🚦🚦 ADAPTADOS (día anterior ya cerrado)
+[btc5, btcVol, aB5sd, aBvMed] = request.security("BITSTAMP:BTCUSD", "D", [math.log(close / close[5])[1], ta.stdev(math.log(close / close[1]), 10)[1],
+     ta.stdev(math.log(close / close[5]), 250)[2], ta.median(ta.stdev(math.log(close / close[1]), 10), 250)[2]], lookahead = lo_, ignore_invalid_symbol = true)
+[vvix, vvMed] = request.security("CBOE:VVIX", "D", [close[1], ta.median(close, 250)[2]], lookahead = lo_, ignore_invalid_symbol = true)
+[eb5, ebMed] = request.security("BINANCE:ETHBTC", "D", [math.log(close / close[5])[1], ta.median(math.log(close / close[5]), 250)[2]], lookahead = lo_, ignore_invalid_symbol = true)
+[cr5, crSd] = request.security("AMEX:HYG/NASDAQ:IEF", "D", [math.log(close / close[5])[1], ta.stdev(math.log(close / close[5]), 250)[2]], lookahead = lo_, ignore_invalid_symbol = true)
+sensores(float d) =>
+    lado = alReves ? -d : d
+    int p = 0
+    int n = 0
+    int q = 0
+    int m = 0
+    if not na(btc5)
+        n += 1
+        p += math.sign(btc5) * lado > 0 ? 1 : 0
+        if not na(aB5sd)
+            m += 1
+            q += btc5 * lado > 0.25 * aB5sd ? 1 : 0
+    if not na(btcVol)
+        n += 1
+        p += btcVol <= 0.0202 ? 1 : 0
+        if not na(aBvMed)
+            m += 1
+            q += btcVol <= aBvMed ? 1 : 0
+    if not na(cr5)
+        n += 1
+        p += math.sign(cr5) * lado > 0 ? 1 : 0
+        if not na(crSd)
+            m += 1
+            q += cr5 * lado > 0.25 * crSd ? 1 : 0
+    if not na(vvix)
+        n += 1
+        p += vvix <= 98.7 ? 1 : 0
+        if not na(vvMed)
+            m += 1
+            q += vvix <= vvMed ? 1 : 0
+    if not na(eb5)
+        n += 1
+        p += eb5 > -0.00646 ? 1 : 0
+        if not na(ebMed)
+            m += 1
+            q += eb5 > ebMed ? 1 : 0
+    [n >= 4 ? int(math.round(p * 6.0 / n)) : -1, m >= 4 ? int(math.round(q * 6.0 / m)) : -1]
+rayo(float d) =>
+    int p = 0
+    int n = 0
+    if not na(pct1)
+        n += 1
+        p += pct1 > 0.62 ? 1 : 0
+    if not na(vwd1) and d != 0
+        n += 1
+        p += d * vwd1 <= -0.44 ? 1 : 0
+    if not na(rv1)
+        n += 1
+        p += rv1 <= 1.03 ? 1 : 0
+    [p, n]
+
+// ───────────────────────────── 📐 CRT: rango activo H12 → Diario → 2 Días (velas en hora de Nueva York)
+okCRT = timeframe.in_seconds() <= 3600
+tNYc = timestamp("UTC", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York"),
+     hour(time, "America/New_York"), minute(time, "America/New_York"))
+H_MS = 3600000.0
+kH12 = int(math.floor((tNYc - 5 * H_MS) / (12 * H_MS)))
+kD   = int(math.floor((tNYc - 17 * H_MS) / (24 * H_MS)))
+k2D  = int(math.floor((tNYc - 17 * H_MS) / (48 * H_MS)))
+crtVela(int key) =>
+    var float h0 = na
+    var float l0 = na
+    var float c0 = na
+    var float hS = na
+    var float lS = na
+    var float cS = na
+    var float hM = na
+    var float lM = na
+    var int ini = 0
+    var int iniS = 0
+    var int iniM = 0
+    if key != nz(key[1], -1)
+        hM := hS
+        lM := lS
+        iniM := iniS
+        hS := h0
+        lS := l0
+        cS := c0
+        iniS := ini
+        h0 := high
+        l0 := low
+        ini := bar_index
+    else
+        h0 := math.max(h0, high)
+        l0 := math.min(l0, low)
+    c0 := close
+    [hS, lS, cS, hM, lM, iniM]
+rangoCRT(float hS, float lS, float cS, float hM, float lM) =>
+    sbArr = hS > hM and lS >= lM and cS < hM and cS > lM      // barrió el máximo de la madre y cerró dentro → VENTAS
+    sbAba = lS < lM and hS <= hM and cS > lM and cS < hM      // barrió el mínimo de la madre y cerró dentro → COMPRAS
+    dd = sbArr ? -1.0 : sbAba ? 1.0 : 0.0
+    [dd, sbArr ? lM : sbAba ? hM : na]
+[sA, lA, cA, mHA, mLA, iMA] = crtVela(kH12)
+[sB, lB, cB, mHB, mLB, iMB] = crtVela(kD)
+[sC, lC, cC, mHC, mLC, iMC] = crtVela(k2D)
+[dA, oA] = rangoCRT(sA, lA, cA, mHA, mLA)
+[dB, oB] = rangoCRT(sB, lB, cB, mHB, mLB)
+[dC, oC] = rangoCRT(sC, lC, cC, mHC, mLC)
+crtDir = not okCRT ? 0.0 : dA != 0 ? dA : dB != 0 ? dB : dC
+crtObj = dA != 0 ? oA : dB != 0 ? oB : oC
+crtSrc = not okCRT ? "" : dA != 0 ? "H12" : dB != 0 ? "Diario" : dC != 0 ? "2 Días" : ""
+crtMH  = dA != 0 ? mHA : dB != 0 ? mHB : mHC
+crtML  = dA != 0 ? mLA : dB != 0 ? mLB : mLC
+crtSH  = dA != 0 ? sA : dB != 0 ? sB : sC
+crtSL  = dA != 0 ? lA : dB != 0 ? lB : lC
+crtIni = dA != 0 ? iMA : dB != 0 ? iMB : iMC
+revMarca = crtDir != 0 and (crtDir > 0 ? low < low[1] and close > low[1] : high > high[1] and close < high[1]) and
+     not na(crtObj) and (crtObj - close) * crtDir > 0
+plotshape(marcas and revMarca and crtDir > 0, "↩ reversión compra", shape.labelup, location.belowbar, color.new(color.purple, 0), text = "↩", textcolor = color.white, size = size.tiny)
+plotshape(marcas and revMarca and crtDir < 0, "↩ reversión venta", shape.labeldown, location.abovebar, color.new(color.purple, 0), text = "↩", textcolor = color.white, size = size.tiny)
+
+// ───────────────────────────── DECISIÓN
+dirDec = comboDir != 0 ? comboDir : crtDir                 // lado a evaluar: el del COMBO; si no hay, el del rango CRT
+[sem6, ad6] = sensores(dirDec)
+[rP, rN] = rayo(dirDec)
+semOK = sem6 < 0 or sem6 >= 3
+entra = comboHoy and semOK and rP >= 2
+crtAFavor = crtDir != 0 and crtDir == comboDir
+ladoTxt = dirDec > 0 ? "▲ COMPRA" : dirDec < 0 ? "▼ VENTA" : ""
+veredicto = entra ? "✅ ENTRA " + ladoTxt + (ad6 >= 4 ? " · 🚦🚦 FUERTE" : "") + (crtAFavor ? " · CRT a favor" : "") :
+     comboHoy ? "⚠️ " + ladoTxt + " solo 0.01 · falta " + (not semOK ? "🚦 " : "") + (rP < 2 ? "⚡" : "") :
+     "⏸ ESPERA · " + (comboDir == 0 ? "sin ⭐ COMBO (Lectura " + flecha(sLec) + " Reversión " + flecha(sRev) + ")" :
+     finMes ? "fin de mes: no opera" : "⭐ " + flecha(comboDir) + " listo, espera vela 20-23 UTC")
+colV = entra ? color.lime : comboHoy ? color.orange : color.yellow
+
+// tendencias: hasta la temporalidad donde se encontró el rango
+tendTxt() =>
+    string t = "5m " + flecha(t5) + " 15m " + flecha(t15) + " 1H " + flecha(t60) + " 12H " + flecha(t720)
+    int si = (t5 * crtDir > 0 ? 1 : 0) + (t15 * crtDir > 0 ? 1 : 0) + (t60 * crtDir > 0 ? 1 : 0) + (t720 * crtDir > 0 ? 1 : 0)
+    int tot = 4
+    if crtSrc != "H12"
+        t += " 1D " + flecha(tD)
+        si += tD * crtDir > 0 ? 1 : 0
+        tot += 1
+    if crtSrc == "2 Días" or crtSrc == ""
+        t += " 2D " + flecha(t2D)
+        si += t2D * crtDir > 0 ? 1 : 0
+        tot += 1
+    t + (crtDir != 0 ? " · " + str.tostring(si) + "/" + str.tostring(tot) + " a favor del rango" : "")
+
+nuevo1H = tm1 != tm1[1]
+if nuevo1H and comboHoy and barstate.isconfirmed
+    alert("🐋 " + syminfo.ticker + ": " + veredicto + " · 🚦 " + (sem6 < 0 ? "?" : str.tostring(sem6)) + "/6 · ⚡ " + str.tostring(rP) + "/" +
+         str.tostring(rN) + " · SL 1 ATR " + str.tostring(c1 - comboDir * atr1, format.mintick), alert.freq_once_per_bar_close)
+
+var table tb = table.new(posTb, 2, 8, bgcolor = color.new(#0b0f19, 0), frame_color = color.new(#3a4256, 0), frame_width = 1,
+     border_color = color.new(#1f2533, 0), border_width = 1)
+fila(int i, string a, string b, color c) =>
+    table.cell(tb, 0, i, a, text_color = color.white, text_size = tamTb, text_halign = text.align_left)
+    table.cell(tb, 1, i, b, text_color = c, text_size = tamTb, text_halign = text.align_left)
+if barstate.islast
+    fila(0, "🐋 DECISIÓN", veredicto, colV)
+    alcanzado = crtDir != 0 and (crtObj - close) * crtDir <= 0
+    fila(1, "📐 Rango CRT", not okCRT ? "usa gráfico de 1H o menos" : crtDir == 0 ? "sin rango H12 / 1D / 2D → no hay dirección" :
+         crtSrc + " · " + (crtDir > 0 ? "▲ COMPRAS" : "▼ VENTAS") + " → " + str.tostring(crtObj, format.mintick) +
+         (alcanzado ? " (ya alcanzado)" : " (" + pctTxt(crtObj, close) + ")"), crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
+    fila(2, "📈 Tendencias", tendTxt(), color.white)
+    fila(3, "⭐ COMBO 1H", comboDir == 0 ? "Lectura " + flecha(sLec) + " · Reversión " + flecha(sRev) + " ✖ no coinciden" :
+         flecha(comboDir) + " de acuerdo · vela " + str.tostring(h1) + " UTC" + (horaOK ? " ✅" : " (espera 20-23)"), comboDir != 0 ? color.lime : color.gray)
+    fila(4, "🚦 · ⚡ · 🚦🚦", "🚦 " + (sem6 < 0 ? "?" : str.tostring(sem6)) + "/6 " + (semOK ? "✅" : "❌") + " · ⚡ " + str.tostring(rP) + "/" +
+         str.tostring(rN) + (rP >= 2 ? " ✅" : " ❌") + " · 🚦🚦 " + (ad6 < 0 ? "?" : str.tostring(ad6)) + "/6" + (ad6 >= 4 ? " FUERTE" : ""),
+         semOK and rP >= 2 ? color.lime : color.orange)
+    fila(5, "🏋️ Pesa más", "⚡ > 🚦🚦 > 🚦 > ⭐ base · CRT y tendencias = contexto", color.aqua)
+    slTxt = dirDec != 0 and atr1 > 0 ? str.tostring(c1 - dirDec * atr1, format.mintick) : "—"
+    fila(6, "🛑 Riesgo", "SL 1 ATR (1H) " + slTxt + " · trailing desde +1 ATR · lote " + (semOK ? "normal" : "0.01"), semOK ? color.white : color.orange)
+
+// ───────────────────────────── DIBUJO: rango, zona morada de reversión y hacia dónde va
+var line l1 = na
+var line l2 = na
+var line l3 = na
+var line fl = na
+var box bx = na
+var label e1 = na
+var label e2 = na
+if barstate.islast and verCRT
+    line.delete(l1)
+    line.delete(l2)
+    line.delete(l3)
+    line.delete(fl)
+    box.delete(bx)
+    label.delete(e1)
+    label.delete(e2)
+    if crtDir != 0
+        ini_ = math.max(crtIni, bar_index - 300)
+        colD = crtDir > 0 ? color.teal : color.maroon
+        fin = bar_index + proy + 5
+        l1 := line.new(ini_, crtMH, fin, crtMH, color = color.new(color.gray, 30), style = line.style_dashed)
+        l2 := line.new(ini_, crtML, fin, crtML, color = color.new(color.gray, 30), style = line.style_dashed)
+        l3 := line.new(ini_, crtObj, fin, crtObj, color = colD, width = 2)
+        if (crtObj - close) * crtDir > 0
+            fl := line.new(bar_index, close, bar_index + proy, crtObj, color = colD, width = 3, style = line.style_arrow_right)
+        e1 := label.new(fin, crtObj, "🎯 va hacia " + str.tostring(crtObj, format.mintick) + " (" + crtSrc + ")", style = label.style_label_left,
+             color = colD, textcolor = color.white, size = size.small)
+        zTop = crtDir > 0 ? crtML : crtSH
+        zBot = crtDir > 0 ? crtSL : crtMH
+        bx := box.new(ini_, zTop, fin, zBot, border_color = color.purple, bgcolor = color.new(color.purple, 70))
+        e2 := label.new(fin, (zTop + zBot) / 2, "↩ reversión si barre y cierra de vuelta", style = label.style_label_left,
+             color = color.purple, textcolor = color.white, size = size.tiny)
