@@ -1,0 +1,29 @@
+name: Estudio PROYECCION 2 (Sundial Tsinghua, Moirai 2.0)
+
+# Las mejores IA de proyeccion de series de tiempo examinadas con precios reales en 15m, 1H, 4H y 1D. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_proyeccion2.py, .github/workflows/estudio-proyeccion2.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  proyeccion2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install chronos-forecasting || echo "sin Chronos"
+      - name: Sundial (Tsinghua)
+        run: pip install "transformers>=4.40" || echo "sin transformers"
+      - name: Moirai 2.0 (Salesforce)
+        run: pip install "uni2ts" || pip install "git+https://github.com/SalesforceAIResearch/uni2ts.git" || echo "sin Moirai"
+      - run: python estudio_proyeccion2.py
