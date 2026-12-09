@@ -22,7 +22,10 @@ from estudio_scalping import mercados_usuario
 RNG = np.random.default_rng(91)
 
 
-def operaciones(h1, sp, azar=False):
+SALIDAS = {"mitad+2R": dict(tp_r=2, mitad=True), "trailing": dict(trail=True), "TP 2R": dict(tp_r=2)}
+
+
+def operaciones(h1, sp, azar=False, salida="mitad+2R"):
     h, l, c = (h1[k].to_numpy(float) for k in ("high", "low", "close"))
     a = bd.atr(h1).to_numpy()
     out = []
@@ -36,7 +39,7 @@ def operaciones(h1, sp, azar=False):
         e = c[i + 1]
         sl = (l[i] - 0.1 * a[i]) if d > 0 else (h[i] + 0.1 * a[i])
         R = max(abs(e - sl), 0.2 * a[i])
-        r = cs.gestionar(h, l, c, i + 1, d, e, R, tp_r=2, mitad=True) - sp / R
+        r = cs.gestionar(h, l, c, i + 1, d, e, R, **SALIDAS[salida]) - sp / R
         out.append((h1.index[i + 1], r))
     return out
 
@@ -52,6 +55,11 @@ def main():
             continue
         datos[m] = (h1, sp)
         filas += [(m, t, r) for t, r in operaciones(h1, sp)]
+    print("\n================ 0) LAS 3 SALIDAS, TODOS LOS MERCADOS (tras corregir el error de la mitad en ventas) ================")
+    for sal in SALIDAS:
+        x = pd.DataFrame([(m, t, r) for m, (h1, sp) in datos.items() for t, r in operaciones(h1, sp, salida=sal)],
+                         columns=["m", "t", "r"])
+        c2.linea(x, f"confirmación · {sal}")
     T = pd.DataFrame(filas, columns=["m", "t", "r"])
     print(f"\n================ 1) CRT + CONFIRMACIÓN + MITAD · {len(datos)} MERCADOS ================")
     for m, y in T.groupby("m", sort=False):

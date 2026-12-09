@@ -47,7 +47,7 @@ def gestionar(h, l, c, i, d, e, R, tp_r=None, tp_px=None, be=False, mitad=False,
     for k in range(i + 1, min(i + 1 + H, len(c))):
         if (l[k] <= sl) if d > 0 else (h[k] >= sl):
             return cobrado + resto * (sl - e) * d / R
-        if mitad and resto == 1.0 and ((h[k] >= e + d * R) if d > 0 else (l[k] <= e - d * R)):
+        if mitad and resto == 1.0 and ((h[k] >= e + R) if d > 0 else (l[k] <= e - R)):
             cobrado, resto, sl = 0.5, 0.5, e
         if tp is not None and ((h[k] >= tp) if d > 0 else (l[k] <= tp)):
             return cobrado + resto * (tp - e) * d / R
