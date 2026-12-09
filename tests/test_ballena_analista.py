@@ -1036,6 +1036,7 @@ def test_brujula_todas_las_temporalidades(monkeypatch):
                      registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")},
                      diario=lambda t: d1)
         assert n == sum("DIRECCIÓN CORRECTA" in m for m in enviados) and all("🛑 SL" in m for m in enviados)
+        assert not any("(4H)" in m or "(1D)" in m for m in enviados)      # solo avisos de 15m y 1H
         assert bj.ronda(mem, lambda m, mandar=True: enviados.append(m), True, "2026-06-01 12:05",
                         registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")},
                         diario=lambda t: d1) == 0          # misma franja de 15 min: no repite

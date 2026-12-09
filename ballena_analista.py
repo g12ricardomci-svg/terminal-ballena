@@ -3225,7 +3225,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
-               "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CHF, Nasdaq, Plata, Petróleo): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D) y cuando se cumple.\n"
+               "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CHF, Nasdaq, Plata, Petróleo): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA en 15m y 1H, y cuando se cumple.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
