@@ -715,7 +715,7 @@ if barstate.islast and verPanel and not compacto
 G8 = "🧭 Brújula (todo unido)"
 verBru   = input.bool(true, "Mostrar la brújula", group = G8)
 bruH     = input.int(8, "Examinar la dirección a (velas)", minval = 2, maxval = 48, group = G8)
-bruNivel = input.bool(true, "Dibujar hasta dónde llega (+1 y +2 ATR)", group = G8)
+bruNivel = input.bool(true, "Dibujar con líneas hasta dónde llega (meta 1, meta 2 y dónde se equivoca)", group = G8)
 
 // sensores diarios (día anterior ya cerrado, igual que el examen)
 lo_ = barmerge.lookahead_on
@@ -817,10 +817,20 @@ alertcondition(bruDir != 0 and bruDir != bruDir[1], "🧭 Brújula cambia de dir
 var label bruLbl = na
 var line bruL1 = na
 var line bruL2 = na
+var line bruL3 = na
+var line bruL4 = na
+var label bruT1 = na
+var label bruT2 = na
+var label bruT3 = na
 if barstate.islast and verBru
     label.delete(bruLbl)
     line.delete(bruL1)
     line.delete(bruL2)
+    line.delete(bruL3)
+    line.delete(bruL4)
+    label.delete(bruT1)
+    label.delete(bruT2)
+    label.delete(bruT3)
     nB_ = array.get(bN, bruB)
     acierto = nB_ > 0 ? 100 * array.get(bHit, bruB) / nB_ : na
     nFin = array.get(bLlega, bruB)
@@ -850,8 +860,21 @@ if barstate.islast and verBru
             col := color.new(color.yellow, 0)
         if bruNivel
             vel = na(velas1) ? 8 : math.max(int(velas1), 2)
-            bruL1 := line.new(bar_index, close, bar_index + vel, close + bruDir * atr, color = col, width = 2, style = line.style_arrow_right)
-            bruL2 := line.new(bar_index, close + 2 * bruDir * atr, bar_index + 2 * vel, close + 2 * bruDir * atr, color = color.new(col, 50),
-                 width = 1, style = line.style_dashed)
-    bruLbl := label.new(bar_index + 2, bruDir >= 0 ? high + atr : low - atr, txt, style = label.style_label_left, color = color.new(#0b0f19, 0),
+            m1 = close + bruDir * atr
+            m2 = close + 2 * bruDir * atr
+            st = close - bruDir * atr
+            // flecha del camino: desde el precio de ahora hasta donde llega
+            bruL1 := line.new(bar_index, close, bar_index + vel, m1, color = col, width = 3, style = line.style_arrow_right)
+            // líneas horizontales hacia la derecha: meta 1, meta 2 y donde se equivoca
+            bruL2 := line.new(bar_index, m1, bar_index + 1, m1, extend = extend.right, color = col, width = 2)
+            bruL3 := line.new(bar_index, m2, bar_index + 1, m2, extend = extend.right, color = color.new(col, 40), width = 2, style = line.style_dashed)
+            bruL4 := line.new(bar_index, st, bar_index + 1, st, extend = extend.right, color = color.new(color.gray, 20), width = 1, style = line.style_dotted)
+            bruT1 := label.new(bar_index + vel, m1, "🎯 LLEGA AQUÍ " + str.tostring(m1, format.mintick) + " (" + pctTxt(m1, close) + ")" +
+                 (na(velas1) ? "" : " · ~" + str.tostring(velas1, "#") + " velas"), style = label.style_label_left,
+                 color = col, textcolor = color.black, size = size.normal)
+            bruT2 := label.new(bar_index + 2 * vel, m2, "🎯🎯 meta 2: " + str.tostring(m2, format.mintick) + " (" + pctTxt(m2, close) + ")",
+                 style = label.style_label_left, color = color.new(col, 40), textcolor = color.black, size = size.small)
+            bruT3 := label.new(bar_index + vel, st, "🛑 si cruza aquí se equivocó: " + str.tostring(st, format.mintick) + " (" + pctTxt(st, close) + ")",
+                 style = label.style_label_left, color = color.new(color.gray, 20), textcolor = color.white, size = size.small)
+    bruLbl := label.new(bar_index + 2, bruDir >= 0 ? low - 2 * atr : high + 2 * atr, txt, style = label.style_label_left, color = color.new(#0b0f19, 0),
          textcolor = col, size = size.normal)
