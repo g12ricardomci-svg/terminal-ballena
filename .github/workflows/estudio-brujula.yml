@@ -1,0 +1,23 @@
+name: Estudio BRUJULA: acierto real de los avisos
+
+# Busqueda masiva con validacion en 2026-1 y examen final en 2026-2. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_brujula.py, .github/workflows/estudio-brujula.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_brujula.py
