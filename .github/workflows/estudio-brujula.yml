@@ -1,6 +1,6 @@
-name: Estudio BRUJULA: acierto real de los avisos
+name: "Estudio BRUJULA - acierto real de los avisos"
 
-# Busqueda masiva con validacion en 2026-1 y examen final en 2026-2. No envia nada.
+# Acierto real de los avisos de la brujula con precios reales (sin mirar el futuro). No envia nada.
 on:
   workflow_dispatch: {}
   push:
