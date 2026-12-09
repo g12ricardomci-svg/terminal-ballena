@@ -3226,7 +3226,8 @@ def correr_jefa(a):
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
                "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO con 🚦 sensores, ⚡ intradía y 🚦🚦 adaptados.\n"
-               "🔕 La 🧭 brújula ya no manda mensajes: solo te llega lo que ganó en el examen con precios reales.\n"
+               "🔕 La 🧭 brújula ya no manda mensajes.\n"
+               "🟪 📐 MENSAJE CRT (EUR/USD, Bitcoin, Oro, S&P, Dow, Nasdaq y más, en 1H): activación, SL, TP y objetivo del rango H12/Diario/2 Días · es contexto, lote mínimo.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
@@ -3236,6 +3237,7 @@ def correr_jefa(a):
             ronda_estrella(mem, a.enviar)
             ronda_oro(mem, a.enviar)
             ronda_brujula(mem, a.enviar and BRUJULA_AVISOS)   # 🔕 se calcula en silencio (no paso el examen como entrada)
+            ronda_crt(mem, a.enviar and CRT_AVISOS)           # 📐 MENSAJE CRT (pedido del usuario)
             lecturas_programadas(mem, a.enviar and not SOLO_OPERAR)
             noticias_importantes(mem, a.enviar)                 # las noticias SI llegan
             resumen_algoritmos(mem, a.enviar and not SOLO_OPERAR)
@@ -3266,6 +3268,9 @@ ORO_RUPTURA_ACTIVA = True           # examen del codigo instalado: +0,22R · +0,
 # reales (⭐ COMBO con 🚦/⚡/🚦🚦, 🥇 ruptura de oro y las entradas de la jefa que aprueban su examen) + noticias.
 # La brujula se sigue calculando y queda en el registro. Para volver a recibirla: BRUJULA_AVISOS = True.
 BRUJULA_AVISOS = False
+# 📐 MENSAJE CRT por Telegram (pedido del usuario, 9-dic-2026): rango H12 -> Diario -> 2 Dias, activacion en 1H, SL y TP.
+# Es CONTEXTO (no paso el examen con precios reales): el mensaje lo dice y sugiere lote minimo. Apagar: CRT_AVISOS = False.
+CRT_AVISOS = True
 
 
 def con_banda(banda):
@@ -3303,6 +3308,20 @@ def ronda_estrella(mem, mandar=True, ahora=None):
         return n
     except Exception as e:
         print(f"  ! ⭐ COMBO: {e}", flush=True)
+        return 0
+
+
+def ronda_crt(mem, mandar=True, ahora=None):
+    """📐 MENSAJE CRT: activacion, SL, TP y objetivo del rango en los mercados de la brujula (1H)."""
+    try:
+        import crt_senal as cs
+        n = cs.ronda(mem, enviar, mandar, ahora, registrar=registrar, nombres=BRUJULA_MERCADOS,
+                     mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA})
+        if n:
+            print(f"  -> 📐 CRT: {n} mensajes", flush=True)
+        return n
+    except Exception as e:
+        print(f"  ! 📐 CRT: {e}", flush=True)
         return 0
 
 
