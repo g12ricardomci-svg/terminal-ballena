@@ -1,0 +1,23 @@
+name: "Estudio: scalping 15m y 5m (15 estrategias, tus mercados)"
+
+# Examen con precios reales: scalping en 15m y 5m. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_scalping.py, .github/workflows/estudio-scalping.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_scalping.py
