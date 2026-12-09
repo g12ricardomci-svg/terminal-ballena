@@ -1,0 +1,23 @@
+name: "Estudio 5m y 15m - plan COMBO y CRT"
+
+# Examen con precios reales en 5m y 15m del plan COMBO y del CRT. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_bajo.py, .github/workflows/estudio-bajo.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_bajo.py
