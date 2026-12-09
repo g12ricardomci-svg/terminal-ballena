@@ -1029,13 +1029,13 @@ G10 = "📐 Mapa CRT (contexto)"
 verCRT   = input.bool(true, "Dibujar rango, objetivo, reversión y continuación", group = G10)
 marcaCRT = input.bool(true, "Marcar en las velas dónde hubo barrido de reversión (↩) y de continuación (➡)", group = G10)
 okCRT = timeframe.in_seconds() <= 3600
-tNY = timestamp("UTC", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York"),
+tNYc = timestamp("UTC", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York"),
      hour(time, "America/New_York"), minute(time, "America/New_York"))
 H_MS = 3600000.0
-kH12 = int(math.floor((tNY - 5 * H_MS) / (12 * H_MS)))
-kD   = int(math.floor((tNY - 17 * H_MS) / (24 * H_MS)))
-k2D  = int(math.floor((tNY - 17 * H_MS) / (48 * H_MS)))
-k4H  = int(math.floor((tNY - 17 * H_MS) / (4 * H_MS)))
+kH12 = int(math.floor((tNYc - 5 * H_MS) / (12 * H_MS)))
+kD   = int(math.floor((tNYc - 17 * H_MS) / (24 * H_MS)))
+k2D  = int(math.floor((tNYc - 17 * H_MS) / (48 * H_MS)))
+k4H  = int(math.floor((tNYc - 17 * H_MS) / (4 * H_MS)))
 // vela de N horas armada con las velas del gráfico: devuelve la anterior (hija) y la de antes (madre) ya cerradas
 crtVela(int key) =>
     var float h0 = na
@@ -1066,14 +1066,14 @@ crtVela(int key) =>
     c0 := close
     [hS, lS, cS, hM, lM, iniM, ini]
 rangoCRT(float hS, float lS, float cS, float hM, float lM) =>
-    arriba = hS > hM and lS >= lM and cS < hM and cS > lM      // barrió el máximo de la madre y cerró dentro → VENTAS
-    abajo  = lS < lM and hS <= hM and cS > lM and cS < hM      // barrió el mínimo de la madre y cerró dentro → COMPRAS
-    dd = arriba ? -1.0 : abajo ? 1.0 : 0.0
-    [dd, arriba ? lM : abajo ? hM : na]
+    sbArr = hS > hM and lS >= lM and cS < hM and cS > lM      // barrió el máximo de la madre y cerró dentro → VENTAS
+    sbAba  = lS < lM and hS <= hM and cS > lM and cS < hM      // barrió el mínimo de la madre y cerró dentro → COMPRAS
+    dd = sbArr ? -1.0 : sbAba ? 1.0 : 0.0
+    [dd, sbArr ? lM : sbAba ? hM : na]
 [sA, lA, qcA, mHA, mLA, iMA, i0A] = crtVela(kH12)
 [sB, lB, cB, mHB, mLB, iMB, i0B] = crtVela(kD)
 [sC, lC, cC, mHC, mLC, iMC, i0C] = crtVela(k2D)
-[s4, l4, c4, m4H, m4L, i4M, i04] = crtVela(k4H)
+[h4s, h4l, h4c, h4mH, h4mL, h4iM, h4i0] = crtVela(k4H)
 [dA, oA] = rangoCRT(sA, lA, qcA, mHA, mLA)
 [dB, oB] = rangoCRT(sB, lB, cB, mHB, mLB)
 [dC, oC] = rangoCRT(sC, lC, cC, mHC, mLC)
@@ -1090,7 +1090,7 @@ var float contNiv = na
 var float contDir = 0.0
 if kD != nz(kD[1], -1)
     contDir := cB > mHB ? 1.0 : cB < mLB ? -1.0 : 0.0
-    contNiv := contDir > 0 ? l4 : contDir < 0 ? s4 : na
+    contNiv := contDir > 0 ? h4l : contDir < 0 ? h4s : na
 // marcas en las velas (lo que el estudio examinó: barrido de la vela anterior y cierre de vuelta)
 revMarca = okCRT and crtDir != 0 and (crtDir > 0 ? low < low[1] and close > low[1] : high > high[1] and close < high[1]) and
      not na(crtObj) and (crtObj - close) * crtDir > 0
