@@ -1075,3 +1075,29 @@ def test_brujula_avisa_cuando_se_cumple():
                                "st": 101.0, "t": idx[1].timestamp()}]
     bj.seguir(mem, "Oro (XAU)", h15, lambda m, mandar=True: msgs.append(m))
     assert "NO SE CUMPLIÓ" in msgs[-1] and mem.d["brujula_marcador"]["sl"] == 1
+
+
+def test_oro_ruptura_entrada_y_salida(monkeypatch):
+    import oro_ruptura as orr
+    n = 24 * 40
+    idx = pd.date_range("2026-03-01", periods=n, freq="1h", tz="UTC")
+    c = 2000 + np.arange(n) * 0.5                       # tendencia diaria al alza: cada vela rompe el maximo de 24 h
+    h1 = pd.DataFrame({"open": c - 0.2, "high": c + 0.3, "low": c - 0.3, "close": c, "volume": 1.0}, index=idx)
+    d, st, a = orr.senales(h1)
+    assert d[-1] == 1 and st[-1] < c[-1]
+    assert orr.historial(h1) and all(r > 0 for _t, _d, r, _m in orr.historial(h1))
+
+    class Mem:
+        d = {}
+    msgs = []
+    monkeypatch.setattr(orr.bd, "historial", lambda clave, tf: h1)
+    monkeypatch.setattr(orr.bd, "solo_cerradas", lambda df, tf, a=None: df)
+    monkeypatch.setattr(orr.bd, "mercado_abierto", lambda fam, a=None: True)
+    kw = dict(registrar=lambda x: x, mercados={"Oro (XAU)": ("XAU", "GC=F", None, "oro")}, valor_001=lambda x: 1.0)
+    assert orr.ronda(Mem, lambda m, mandar=True: msgs.append(m), **kw) == 1 and "COMPRA" in msgs[0]
+    assert orr.ronda(Mem, lambda m, mandar=True: msgs.append(m), **kw) == 0          # misma vela: nada
+    sube = h1.copy()
+    sube.loc[idx[-1] + pd.Timedelta(hours=1)] = [c[-1], c[-1] + 50, c[-1], c[-1] + 40, 1.0]
+    monkeypatch.setattr(orr.bd, "historial", lambda clave, tf: sube)
+    orr.ronda(Mem, lambda m, mandar=True: msgs.append(m), **kw)
+    assert any("🎯 TP" in m for m in msgs) and Mem.d["oro_rup_stats"]["g"] == 1
