@@ -3225,6 +3225,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
+               "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO · 🟦 🧭 brújula.\n"
                "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CHF, Nasdaq, Plata, Petróleo): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA en 15m y 1H, y cuando se cumple.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
@@ -3260,7 +3261,7 @@ def correr_jefa(a):
 BANDA_COMBO = "🟨🟨🟨🟨🟨 ⭐ COMBO ⭐ 🟨🟨🟨🟨🟨\n"
 BANDA_BRUJULA = "🟦🟦🟦 🧭 brújula (solo orienta) 🟦🟦🟦\n"
 BANDA_ORO = "🟧🟧🟧🟧 🥇 RUPTURA ORO 🥇 🟧🟧🟧🟧\n"
-ORO_RUPTURA_ACTIVA = False          # se enciende cuando el codigo instalado repite el examen con precios reales
+ORO_RUPTURA_ACTIVA = True           # examen del codigo instalado: +0,22R · +0,31R · +0,16R (precios reales)
 
 
 def con_banda(banda):
