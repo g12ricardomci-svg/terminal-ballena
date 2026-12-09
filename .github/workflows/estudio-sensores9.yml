@@ -1,0 +1,23 @@
+name: "Estudio SENSORES 9 - examen del codigo intradia instalado"
+
+# Sensores adaptables (cortes moviles, pesos que aprenden, regimen VIX, noticias) contra el COMBO. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_sensores9.py, .github/workflows/estudio-sensores9.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_sensores9.py
