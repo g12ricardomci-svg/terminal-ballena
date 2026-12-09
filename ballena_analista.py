@@ -3227,7 +3227,7 @@ def correr_jefa(a):
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
                "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO con 🚦 sensores, ⚡ intradía y 🚦🚦 adaptados.\n"
                "🔕 La 🧭 brújula ya no manda mensajes.\n"
-               "🟪 📐 MENSAJE CRT (EUR/USD, Bitcoin, Oro, S&P, Dow, Nasdaq y más, en 1H): activación, SL, TP y objetivo del rango H12/Diario/2 Días · es contexto, lote mínimo.\n"
+               "🟪 📐 MENSAJE CRT (EUR/USD, Bitcoin, Oro, S&P, Dow, Nasdaq y más, en 15m como el gráfico): activación, SL, TP y objetivo del rango H12/Diario/2 Días · es contexto, lote mínimo.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:

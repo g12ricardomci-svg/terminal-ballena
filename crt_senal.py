@@ -4,10 +4,10 @@
   DIRECCION: el primer RANGO ACTIVO buscando en orden H12 -> Diario -> 2 Dias (velas en hora de Nueva York:
              H12 abre 5:00 y 17:00, el dia 17:00-17:00). Rango activo = la vela anterior barrio un extremo de su vela
              madre y cerro dentro; el objetivo es el extremo opuesto de la madre.
-  ACTIVACION: una vela de 1H barre el extremo de la anterior a favor (compra: hace minimo mas bajo y cierra por encima
+  ACTIVACION: una vela (15m, la del grafico) barre el extremo de la anterior a favor (compra: hace minimo mas bajo y cierra por encima
              del minimo anterior) con el objetivo todavia por delante. Entrada al cierre.
   SL detras del barrido (0,1 ATR, minimo 0,2 ATR) · TP a 1:2 · y el objetivo del rango.
-  Un solo mensaje por rango y despues el resultado (TP, SL o 24 horas).
+  Un solo mensaje por rango y despues el resultado (TP, SL o 24 horas). Temporalidad: 15m (como el grafico).
 OJO: en el examen con precios reales (estudio_crt2.py) el CRT NO paso (-0,11R | -0,14R | -0,19R): es CONTEXTO,
 por eso el mensaje lo dice y sugiere lote minimo. El que gano es el ⭐ COMBO.
 """
@@ -18,7 +18,9 @@ import ballena_dorada as bd
 import estudio_crt as ecrt
 
 BANDA = "🟪🟪🟪🟪🟪🟪🟪🟪"
-VELAS_MAX = 24
+TF = "15m"                      # igual que el grafico de TradingView donde se ven las marcas ↩
+HORAS_MAX = 24
+BARRAS_HORA = {"5m": 12, "15m": 4, "1h": 1}
 
 
 def cadena(h1):
@@ -32,7 +34,7 @@ def cadena(h1):
 
 
 def activacion(h1):
-    """Si la ultima vela cerrada de 1H activa el CRT: (dir, entrada, sl, tp, objetivo, fuente, clave_rango)."""
+    """Si la ultima vela cerrada (15m) activa el CRT: (dir, entrada, sl, tp, objetivo, fuente, clave_rango)."""
     d, obj, fuente, clave = cadena(h1)
     if not d or len(h1) < 30:
         return None
@@ -50,9 +52,9 @@ def pct(x, ref):
     return f"{100 * (x / ref - 1):+.2f}%"
 
 
-def texto(nombre, d, e, sl, tp, obj, fuente, tend=""):
+def texto(nombre, d, e, sl, tp, obj, fuente, tend="", tf=TF):
     lado = "🟢 COMPRA" if d > 0 else "🔴 VENTA"
-    return (f"{BANDA}\n📐 MENSAJE CRT · {lado}\n{nombre.upper()} (1H)\n{BANDA}\n"
+    return (f"{BANDA}\n📐 MENSAJE CRT · {lado}\n{nombre.upper()} ({tf})\n{BANDA}\n"
             f"⚡ ACTIVACIÓN: {bd.fmt(e)} ({'barrió el mínimo y cerró arriba' if d > 0 else 'barrió el máximo y cerró abajo'})\n"
             f"🛑 SL: {bd.fmt(sl)} ({pct(sl, e)})\n"
             f"🎯 TP: {bd.fmt(tp)} (1:2, {pct(tp, e)})\n"
@@ -61,14 +63,26 @@ def texto(nombre, d, e, sl, tp, obj, fuente, tend=""):
             + "ℹ️ CRT = contexto: no pasó el examen con precios reales. Lote mínimo (0,01).")
 
 
-def tendencias(h1):
-    """Tendencia (EMA 50 de la vela cerrada) en 1H, 4H y diario, en una linea corta."""
+def tendencias(df, fuente, d5=None):
+    """Como el cuadro de TradingView: 5m · 15m · 1H · 12H, y 1D / 2D solo si el rango salio ahi. EMA 50 de la vela
+    ya cerrada. Al final, cuantas van a favor del rango."""
+    marcos = [("5m", d5, False), ("15m", df, False), ("1H", ecrt.velas(df, 1, 0), True), ("12H", ecrt.velas(df, 12, 5), True)]
+    if fuente != "H12":
+        marcos.append(("1D", ecrt.velas(df, 24, 17), True))
+    if fuente in ("2 Días", ""):
+        marcos.append(("2D", ecrt.velas(df, 48, 17), True))
     out = []
-    for nom, df in (("1H", h1), ("4H", ecrt.velas(h1, 4, 17)), ("1D", ecrt.velas(h1, 24, 17))):
-        if len(df) > 55:
-            x = df.close.iloc[:-1] if nom != "1H" else df.close
-            out.append(f"{nom} {'▲' if x.iloc[-1] > x.ewm(span=50).mean().iloc[-1] else '▼'}")
-    return " · ".join(out)
+    for nom, x, abierta in marcos:
+        if x is None or len(x) < 56:
+            continue
+        cl = x.close.iloc[:-1] if abierta else x.close
+        out.append((nom, 1 if cl.iloc[-1] > cl.ewm(span=50, adjust=False).mean().iloc[-1] else -1))
+    return out
+
+
+def tend_txt(t, d):
+    si = sum(1 for _n, v in t if v == d)
+    return " ".join(f"{n} {'▲' if v > 0 else '▼'}" for n, v in t) + (f" · {si}/{len(t)} a favor" if t else "")
 
 
 def seguir(op, h1):
@@ -81,13 +95,13 @@ def seguir(op, h1):
             return "sl", -1.0
         if (v.high >= tp) if d > 0 else (v.low <= tp):
             return "tp", 2.0
-        if k >= VELAS_MAX:
+        if k >= HORAS_MAX * BARRAS_HORA.get(op.get("tf", "1h"), 1):
             return "expira", d * (v.close - e) / riesgo
     return None, None
 
 
-def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None):
-    """Una pasada: sigue los CRT avisados y busca activaciones nuevas al cerrar cada vela de 1H."""
+def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tf=TF):
+    """Una pasada: sigue los CRT avisados y busca activaciones nuevas al cerrar cada vela (15m)."""
     est = mem.d.setdefault("crt", {})
     ult = mem.d.setdefault("crt_ult", {})
     usados = mem.d.setdefault("crt_rangos", {})
@@ -99,7 +113,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
         if not bd.mercado_abierto(fam, ahora) and nombre not in est:
             continue
         try:
-            h1 = bd.solo_cerradas(bd.historial(registrar(nombre), "1h"), "1h", ahora)
+            clave_m = registrar(nombre)
+            h1 = bd.solo_cerradas(bd.historial(clave_m, tf), tf, ahora)
             if h1 is None or len(h1) < 120:
                 continue
             op = est.get(nombre)
@@ -124,8 +139,12 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             if usados.get(nombre) == clave:           # un solo mensaje por rango
                 continue
             usados[nombre] = clave
-            enviar(texto(nombre, d, e, sl, tp, obj, fuente, tendencias(h1)), mandar)
-            est[nombre] = {"dir": d, "entrada": e, "sl": sl, "tp": tp, "t": t_ult}
+            try:
+                d5 = bd.solo_cerradas(bd.historial(clave_m, "5m"), "5m", ahora) if tf != "5m" else None
+            except Exception:  # noqa: BLE001
+                d5 = None
+            enviar(texto(nombre, d, e, sl, tp, obj, fuente, tend_txt(tendencias(h1, fuente, d5), d), tf), mandar)
+            est[nombre] = {"dir": d, "entrada": e, "sl": sl, "tp": tp, "t": t_ult, "tf": tf}
             mem.guardar()
             n_env += 1
         except Exception as ex:  # noqa: BLE001
