@@ -358,6 +358,11 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
             except Exception as e:
                 print(f"  ! semáforo {nombre}: {e}", flush=True)
                 pts, luz = None, ""
+            try:
+                _pa, luz2 = sc.adaptado(d, nombre, h1.index[-1])
+            except Exception as e:
+                print(f"  ! sensores adaptados {nombre}: {e}", flush=True)
+                luz2 = ""
             frena = pts is not None and pts < sc.MINIMO     # pedido de Riki: avisar IGUAL, con el semaforo a la vista
             if frena:
                 print(f"  ⭐ COMBO {nombre}: {luz} → aviso igual, con lote mínimo", flush=True)
@@ -389,7 +394,7 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
                    f"Cuando vaya +1 ATR a favor ({bd.fmt(c + d * at)}) te aviso para subir el SL: lo persigo a 1 ATR "
                    f"del mejor precio. Si sigue abierta, ciérrala en {VELAS_TRAIL} horas.\n"
                    f"🎯 {gtxt}\n"
-                   + (f"{ojos}\n" if ojos else "") + (f"{luz}\n" if luz else "")
+                   + (f"{ojos}\n" if ojos else "") + (f"{luz}\n" if luz else "") + (f"{luz2}\n" if luz2 else "")
                    + (f"⚠️ Semáforo en contra ({pts}/6): con menos de {sc.MINIMO} puntos el COMBO casi no ganaba en "
                       f"el examen. Te aviso igual: si entras, usa el lote mínimo (0,01).\n" if frena else "") +
                    f"Por qué: tendencias y reversión apuntan al mismo lado en la franja de 20-23 UTC "
