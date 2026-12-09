@@ -3,7 +3,7 @@
 //   📐 Rango CRT buscando en orden H12 → Diario → 2 Días (te quedas con el primero que aparece).
 //   📈 Tendencias 5m · 15m · 1H · 12H, y 1D / 2D SOLO si el rango se encontró ahí (no más de lo necesario).
 //   ⭐ COMBO 1H (Lectura + Reversión del mismo lado, vela de 20-23 UTC), 🚦 sensores, ⚡ intradía, 🚦🚦 adaptados.
-//   🏋️ Lo que pesa más según el examen con precios reales (hasta 2025 | 2026-1 | 2026-2).
+//   🔑 Pesa más: la pieza que más acierta EN ESTE GRÁFICO (Impulso, Reversión, Tendencia...) con su %.
 // En el gráfico: zona MORADA de reversión, rango y flecha hacia dónde va el precio (objetivo del rango).
 // Todo con velas YA CERRADAS (no repinta). El indicador grande "La Jefa" sigue existiendo; este es el ligero.
 // Nota: el CRT y las tendencias NO pasaron el examen solos: son contexto. La entrada la manda ⭐ + 🚦 + ⚡.
@@ -271,6 +271,57 @@ tendTxt() =>
         tot += 1
     t + (crtDir != 0 ? " · " + str.tostring(si) + "/" + str.tostring(tot) + " a favor del rango" : "")
 
+// ───────────────────────────── 🔑 PESA MÁS (como antes): aprende EN ESTE GRÁFICO qué pieza acierta hacia dónde va
+// 6 piezas votan ▲/▼. Cada una se examina sola: ¿acertó la dirección "proy" velas después? (memoria que se renueva).
+// La que más acierta (o más falla: entonces se usa al revés) es la que "pesa más" ahora en este mercado y temporalidad.
+e20c  = ta.ema(close, 20)
+e50c  = ta.ema(close, 50)
+e200c = ta.ema(close, 200)
+fondoC = e50c > e200c and close > e200c ? 1.0 : e50c < e200c and close < e200c ? -1.0 : 0.0
+sdC  = ta.stdev(close, 20)
+zC   = sdC > 0 ? (close - ta.sma(close, 20)) / sdC : 0.0
+r2C  = ta.rsi(close, 2)
+hiC  = ta.highest(high, 48)
+loC  = ta.lowest(low, 48)
+posC = hiC - loC > 0 ? (close - loC) / (hiC - loC) * 100 : 50.0
+revC = (zC <= -1.5 or r2C <= 30 ? 1 : zC >= 1.5 or r2C >= 70 ? -1 : 0) + (posC <= 35 ? 1 : posC >= 65 ? -1 : 0)
+p1 = sLec
+p2 = fondoC
+p3 = math.sign(revC)
+p4 = math.sign(close - close[proy])
+p5 = math.sign(e20c - e20c[4])
+p6 = nz(t60)
+votos(int k) => array.from(p1[k], p2[k], p3[k], p4[k], p5[k], p6[k])
+nomPz = array.from("Lectura", "Tendencia", "Reversión", "Impulso", "Pendiente EMA20", "Tendencia 1H")
+var array<float> pzHit = array.new_float(6, 0.0)
+var array<float> pzN = array.new_float(6, 0.0)
+movP = math.sign(close - close[proy])
+if barstate.isconfirmed and bar_index > proy + 10 and movP != 0
+    ant = votos(proy)
+    for i = 0 to 5
+        v = array.get(ant, i)
+        if v != 0
+            array.set(pzN, i, array.get(pzN, i) * 0.998 + 1)
+            array.set(pzHit, i, array.get(pzHit, i) * 0.998 + (v == movP ? 1 : 0))
+pesaTxt() =>
+    ahora = votos(0)
+    float wMax = 0.0
+    int iMax = -1
+    for i = 0 to 5
+        ni = array.get(pzN, i)
+        w = ni >= 30 ? array.get(pzHit, i) / ni - 0.5 : 0.0
+        if math.abs(w) > wMax
+            wMax := math.abs(w)
+            iMax := i
+    string t = "aprendiendo en este gráfico"
+    if iMax >= 0
+        acierto = 100 * array.get(pzHit, iMax) / array.get(pzN, iMax)
+        alRev = acierto < 50
+        v = array.get(ahora, iMax) * (alRev ? -1 : 1)
+        t := array.get(nomPz, iMax) + (alRev ? " (al revés)" : "") + " → " + (v > 0 ? "▲ SUBE" : v < 0 ? "▼ BAJA" : "· sin señal ahora") +
+             " · acierta " + str.tostring(alRev ? 100 - acierto : acierto, "#") + "% a " + str.tostring(proy) + " velas"
+    t
+
 // ───────────────────────────── 📲 SEÑAL AL BOT DE TELEGRAM
 // Crea UNA alerta en este indicador: Condición "Jefa · Decisión" → "Cualquier llamada a la función alert()".
 // Con el bot: en Notificaciones marca "URL del webhook" y pon  https://api.telegram.org/bot<TU_TOKEN>/sendMessage
@@ -320,7 +371,7 @@ if barstate.islast
     fila(4, "🚦 · ⚡ · 🚦🚦", "🚦 " + (sem6 < 0 ? "?" : str.tostring(sem6)) + "/6 " + (semOK ? "✅" : "❌") + " · ⚡ " + str.tostring(rP) + "/" +
          str.tostring(rN) + (rP >= 2 ? " ✅" : " ❌") + " · 🚦🚦 " + (ad6 < 0 ? "?" : str.tostring(ad6)) + "/6" + (ad6 >= 4 ? " FUERTE" : ""),
          semOK and rP >= 2 ? color.lime : color.orange)
-    fila(5, "🏋️ Pesa más", "⚡ > 🚦🚦 > 🚦 > ⭐ base · CRT y tendencias = contexto", color.aqua)
+    fila(5, "🔑 Pesa más", pesaTxt(), color.aqua)
     slTxt = dirDec != 0 and atr1 > 0 ? str.tostring(c1 - dirDec * atr1, format.mintick) : "—"
     fila(6, "🛑 Riesgo", "SL 1 ATR (1H) " + slTxt + " · trailing desde +1 ATR · lote " + (semOK ? "normal" : "0.01"), semOK ? color.white : color.orange)
 
