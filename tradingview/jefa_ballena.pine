@@ -866,7 +866,7 @@ if barstate.islast and verBru
             txt += "\n⏸ aún no es la correcta: " + (not ok ? "los sensores frenan" : bruB == 0 ? "fuerza débil" : "en este gráfico no acierta")
             col := color.new(color.yellow, 0)
         if bruNivel
-            vel = na(velas1) ? 8 : math.max(int(velas1), 2)
+            vel = na(velas1) ? 8 : math.min(math.max(int(velas1), 2), 150)   // TradingView no dibuja a más de 500 velas adelante
             m1 = close + bruDir * atr
             m2 = close + 2 * bruDir * atr
             st = close - bruDir * atr
