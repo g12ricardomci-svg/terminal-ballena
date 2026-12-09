@@ -63,19 +63,29 @@ def texto(nombre, d, e, sl, tp, obj, fuente, tend="", tf=TF):
             + "ℹ️ CRT = contexto: no pasó el examen con precios reales. Lote mínimo (0,01).")
 
 
-def tendencias(df, fuente, d5=None):
+def tendencias(df, fuente, d5=None, d1h=None, tf=TF):
     """Como el cuadro de TradingView: 5m · 15m · 1H · 12H, y 1D / 2D solo si el rango salio ahi. EMA 50 de la vela
-    ya cerrada. Al final, cuantas van a favor del rango."""
-    marcos = [("5m", d5, False), ("15m", df, False), ("1H", ecrt.velas(df, 1, 0), True), ("12H", ecrt.velas(df, 12, 5), True)]
+    ya cerrada. Al final, cuantas van a favor del rango.
+    Las temporalidades grandes salen del historial de 1H (365 dias): con solo 60 dias de 15m no hay 50 velas de 1D/2D."""
+    base = d1h if d1h is not None and len(d1h) > 0 else df
+    if len(df) == 0:
+        return []
+    fin = df.index[-1] + pd.Timedelta(minutes=bd.TF_MIN.get(tf, 15))   # cierre de la ultima vela del grafico
+    base = base[base.index < fin]
+    marcos = [("5m", d5, 0), ("15m", df, 0), ("1H", ecrt.velas(df, 1, 0), 1), ("12H", ecrt.velas(base, 12, 5), 12)]
     if fuente != "H12":
-        marcos.append(("1D", ecrt.velas(df, 24, 17), True))
+        marcos.append(("1D", ecrt.velas(base, 24, 17), 24))
     if fuente in ("2 Días", ""):
-        marcos.append(("2D", ecrt.velas(df, 48, 17), True))
+        marcos.append(("2D", ecrt.velas(base, 48, 17), 48))
     out = []
-    for nom, x, abierta in marcos:
-        if x is None or len(x) < 56:
+    for nom, x, horas in marcos:
+        if x is None or len(x) == 0:
             continue
-        cl = x.close.iloc[:-1] if abierta else x.close
+        if horas:                                   # solo velas grandes YA cerradas (como [1] en TradingView)
+            x = x[x.index + pd.Timedelta(hours=horas) <= fin]
+        if len(x) < 55:
+            continue
+        cl = x.close
         out.append((nom, 1 if cl.iloc[-1] > cl.ewm(span=50, adjust=False).mean().iloc[-1] else -1))
     return out
 
@@ -143,7 +153,11 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 d5 = bd.solo_cerradas(bd.historial(clave_m, "5m"), "5m", ahora) if tf != "5m" else None
             except Exception:  # noqa: BLE001
                 d5 = None
-            enviar(texto(nombre, d, e, sl, tp, obj, fuente, tend_txt(tendencias(h1, fuente, d5), d), tf), mandar)
+            try:
+                d1h = bd.solo_cerradas(bd.historial(clave_m, "1h"), "1h", ahora) if tf != "1h" else None
+            except Exception:  # noqa: BLE001
+                d1h = None
+            enviar(texto(nombre, d, e, sl, tp, obj, fuente, tend_txt(tendencias(h1, fuente, d5, d1h, tf), d), tf), mandar)
             est[nombre] = {"dir": d, "entrada": e, "sl": sl, "tp": tp, "t": t_ult, "tf": tf}
             mem.guardar()
             n_env += 1
