@@ -9,6 +9,10 @@ Examen, COMBO con el 🚦 semaforo >= 3 y el sensor a favor vs en contra (R por 
   volatilidad alta   +0,51R | +0,58R | +0,68R   frente a  +0,19R | +0,08R | +0,14R
   cerca del VWAP     +0,46R | +0,66R | +0,52R   frente a  +0,14R | +0,29R | +0,18R
   volumen bajo       +0,34R | +0,66R | +0,45R   frente a  +0,32R | +0,16R | +0,31R
+Examen del CODIGO INSTALADO (estudio_sensores9.py), COMBO con 🚦 >= 3:
+  ⚡ 2 o 3 de 3      +0,54R | +0,75R | +0,66R   (58 % | 62 % | 57 % ganadas)
+  ⚡ 0 o 1 de 3      +0,14R | +0,17R | +0,11R
+  ⚡ 3 de 3          +1,31R | +1,14R | +1,07R   (pocas: 19 | 9 | 22)
 """
 import numpy as np
 import pandas as pd
@@ -42,4 +46,5 @@ def lectura(h1, d, a):
         return None, 0, ""
     pts = sum(ok for _, ok in marcas)
     det = " · ".join(f"{n} {'✅' if ok else '❌'}" for n, ok in marcas)
-    return pts, len(marcas), f"⚡ Intradía {pts}/{len(marcas)}: {det}"
+    nota = (" → ⚡ A FAVOR (con 2+ ganó mucho más en el examen)" if pts >= 2 else " → normal")
+    return pts, len(marcas), f"⚡ Intradía {pts}/{len(marcas)}: {det}{nota}"
