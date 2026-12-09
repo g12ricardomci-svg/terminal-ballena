@@ -708,13 +708,20 @@ if barstate.islast and verPanel and not compacto
 // ───────────────────────────── 🧭 BRÚJULA: TODO UNIDO EN UNA SOLA FLECHA (hacia dónde va, con su %)
 // Une las piezas que pasaron el examen con precios reales (2025 · 2026-1 · 2026-2):
 //   ⭐ COMBO (peso 3) · Lectura de tendencias (1) · Mil ojos: tendencias de 3 temporalidades + la del gráfico (1)
-//   Ruptura real de 24 h (cierra fuera del máx/mín: ganó en Oro y Nasdaq) (1) · Efecto noche en índices y oro (0,5)
+//   Ruptura real de ~1 día (cierra fuera del máx/mín: ganó en Oro y Nasdaq) (1) · Efecto noche en índices y oro (0,5)
+// Se adapta sola a TODAS las temporalidades (el ⭐ COMBO solo vota en 1H, donde se examinó).
 // + 🚦 semáforo de sensores para esa dirección (Bitcoin 5d, Bitcoin tranquilo, crédito HYG/IEF, VVIX, ETH/BTC).
 // El % NO es inventado: la brújula se examina sola en este gráfico (¿acertó la dirección a N velas?) y muestra
 // su acierto real por fuerza, y cuántas velas tardó de media en llegar a +1 ATR.
 G8 = "🧭 Brújula (todo unido)"
 verBru   = input.bool(true, "Mostrar la brújula", group = G8)
-bruH     = input.int(8, "Examinar la dirección a (velas)", minval = 2, maxval = 48, group = G8)
+bruHin   = input.int(0, "Examinar la dirección a (velas; 0 = automático según la temporalidad)", minval = 0, maxval = 96, group = G8)
+// se adapta a CUALQUIER temporalidad: mira ~8 horas adelante en intradía (5m→96 velas máx, 15m→32, 1H→8, 4H→2)
+// y 5 velas en diario o más; la ruptura usa el máximo/mínimo de ~1 día (o 20 velas en diario o más)
+segB     = timeframe.in_seconds()
+intradia = segB < 86400
+bruH     = bruHin > 0 ? bruHin : intradia ? math.min(math.max(int(math.round(8 * 3600 / segB)), 2), 96) : 5
+rupN     = intradia ? math.min(math.max(int(math.round(86400 / segB)), 5), 288) : 20
 bruNivel = input.bool(true, "Dibujar con líneas hasta dónde llega (meta 1, meta 2 y dónde se equivoca)", group = G8)
 
 // sensores diarios (día anterior ya cerrado, igual que el examen)
@@ -749,24 +756,24 @@ semaforo(float d) =>
 // votos
 var float rupDir = 0.0
 var int rupIni = 0
-hi24 = ta.highest(high, 24)[1]
-lo24 = ta.lowest(low, 24)[1]
+hi24 = ta.highest(high, rupN)[1]
+lo24 = ta.lowest(low, rupN)[1]
 if close > hi24
     rupDir := 1.0
     rupIni := bar_index
 else if close < lo24
     rupDir := -1.0
     rupIni := bar_index
-vRup  = bar_index - rupIni <= 24 ? rupDir : 0.0
+vRup  = bar_index - rupIni <= rupN ? rupDir : 0.0
 hUTC  = hour(time, "UTC")
-vNoche = (familia == "indice" or familia == "oro") and (hUTC >= 20 or hUTC < 14) ? 1.0 : 0.0
+vNoche = intradia and (familia == "indice" or familia == "oro") and (hUTC >= 20 or hUTC < 14) ? 1.0 : 0.0
 vCombo = cD != 0 ? cD : comboDir
 vOjos  = math.sign(nz(t1D) + nz(t4H) + nz(t1H) + fondo)
 bruS   = 3 * vCombo + nz(sLec) + vOjos + vRup + 0.5 * vNoche
-bruW   = 6.5
+bruW   = (es1H ? 3.0 : 0.0) + 3.0 + (intradia and (familia == "indice" or familia == "oro") ? 0.5 : 0.0)   // máximo posible en esta temporalidad
 bruDir = math.abs(bruS) >= 1 ? math.sign(bruS) : 0.0
 bruFza = math.abs(bruS) / bruW * 100                       // acuerdo de las piezas (0-100 %)
-bruB   = math.abs(bruS) >= 3.5 ? 2 : math.abs(bruS) >= 2 ? 1 : 0
+bruB   = bruFza >= 55 ? 2 : bruFza >= 30 ? 1 : 0
 [semP, semN] = semaforo(bruDir)
 
 // la brújula se examina sola en este gráfico
@@ -792,7 +799,7 @@ if barstate.isconfirmed
                 b = array.get(pB, k)
                 array.set(bN, b, array.get(bN, b) + 1)
                 array.set(bHit, b, array.get(bHit, b) + (dk * (close - array.get(pP, k)) > 0 ? 1 : 0))
-            if edad >= math.max(bruH, 32)
+            if edad >= math.max(bruH, 4 * bruH)
                 b = array.get(pB, k)
                 if array.get(pT, k) >= 0
                     array.set(bLlega, b, array.get(bLlega, b) + 1)
@@ -848,9 +855,9 @@ if barstate.islast and verBru
         txt := (correcta ? "✅ DIRECCIÓN CORRECTA: " : "🧭 Dirección: ") + (sube ? "SUBE ▲ COMPRA" : "BAJA ▼ VENTA") +
              "\nFuerza " + fzaTxt + " · acuerdo " + str.tostring(bruFza, "#") + "%" +
              "\nAcertó " + (na(acierto) ? "midiendo" : str.tostring(acierto, "#") + "% de " + str.tostring(nB_, "#") + " veces") +
-             " a " + str.tostring(bruH) + " velas" +
+             " a " + str.tostring(bruH) + " velas de " + tfNom(timeframe.period) +
              (semN >= 4 ? "\n🚦 Sensores " + str.tostring(semP) + "/" + str.tostring(semN) + (semP >= 3 ? " ✅" : " ❌ frena") : "") +
-             "\n⭐ COMBO " + (vCombo != 0 ? flecha(vCombo) : "·") + " · Lectura " + flecha(nz(sLec)) + " · Ojos " + flecha(vOjos) +
+             "\n⭐ COMBO " + (es1H ? (vCombo != 0 ? flecha(vCombo) : "·") : "solo 1H") + " · Lectura " + flecha(nz(sLec)) + " · Ojos " + flecha(vOjos) +
              " · Ruptura " + flecha(vRup) + (vNoche > 0 ? " · 🌙 noche ▲" : "") +
              "\n+1 ATR → " + str.tostring(close + bruDir * atr, format.mintick) + " (" + pctTxt(close + bruDir * atr, close) + ")" +
              (na(velas1) ? "" : " en ~" + str.tostring(velas1, "#") + " velas (" + str.tostring(100 * nFin / math.max(nB_, 1), "#") + "% llegó)") +
