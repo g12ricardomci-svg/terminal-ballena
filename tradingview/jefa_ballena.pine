@@ -83,8 +83,6 @@ tfA = segTF <= 900 ? "D" : segTF <= 3600 ? "W" : "M"
 tfB = segTF <= 900 ? "240" : segTF <= 3600 ? "D" : "W"
 tfC = segTF <= 900 ? "60" : segTF <= 3600 ? "240" : "D"
 tfNom(string tf) => tf == "D" ? "1D" : tf == "W" ? "1S" : tf == "M" ? "1M" : tf == "240" ? "4H" : tf == "60" ? "1H" : tf + "m"
-t1D = tend(tfA)
-t4H = tend(tfB)
 t1H = tend(tfC)
 flecha(float t) => t > 0 ? "▲" : t < 0 ? "▼" : "·"
 pctTxt(float x, float ref) => str.tostring((x / ref - 1) * 100, "+#.00;-#.00") + "%"
@@ -93,8 +91,10 @@ momZ(n) =>
     lr = math.log(close / close[1])
     vol = ta.stdev(lr, 120) * math.sqrt(n)
     vol > 0 ? math.log(close / close[n]) / vol : 0.0
-m20 = request.security(syminfo.tickerid, "D", momZ(20)[1], lookahead = barmerge.lookahead_on)
-m60 = request.security(syminfo.tickerid, "D", momZ(60)[1], lookahead = barmerge.lookahead_on)
+// varios datos de la misma temporalidad en UN solo pedido (carga más rápido)
+[m20, m60] = request.security(syminfo.tickerid, "D", [momZ(20)[1], momZ(60)[1]], lookahead = barmerge.lookahead_on)
+[t1D, mA20, mA60] = request.security(syminfo.tickerid, tfA, [math.sign(close - ta.ema(close, 50))[1], momZ(20)[1], momZ(60)[1]], lookahead = barmerge.lookahead_on)
+[t4H, zB] = request.security(syminfo.tickerid, tfB, [math.sign(close - ta.ema(close, 50))[1], ((close - ta.sma(close, 20)) / ta.stdev(close, 20))[1]], lookahead = barmerge.lookahead_on)
 z4h = request.security(syminfo.tickerid, "240", ((close - ta.sma(close, 20)) / ta.stdev(close, 20))[1], lookahead = barmerge.lookahead_on)
 
 pct5(sym) => request.security(sym, "D", (100 * (close / close[5] - 1))[1], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
@@ -557,9 +557,6 @@ if barstate.isconfirmed and abDir == 0
 // No opera los 2 últimos días del mes (en 2026 perdía esos días). La nota de la IA y el ⭐⭐⭐ ALTA llegan por Telegram.
 G7 = "⭐ Combo examinado en 2026"
 verCombo = input.bool(true, "Mostrar y avisar el ⭐ COMBO (solo en gráfico de 1H)", group = G7)
-mA20 = request.security(syminfo.tickerid, tfA, momZ(20)[1], lookahead = barmerge.lookahead_on)
-mA60 = request.security(syminfo.tickerid, tfA, momZ(60)[1], lookahead = barmerge.lookahead_on)
-zB = request.security(syminfo.tickerid, tfB, ((close - ta.sma(close, 20)) / ta.stdev(close, 20))[1], lookahead = barmerge.lookahead_on)
 numT = 2.0 * nz(t1D) + 1.5 * nz(t4H) + nz(t1H) + (math.abs(nz(mA20)) >= 0.5 ? math.sign(mA20) : 0) +
      (math.abs(nz(mA60)) >= 0.5 ? math.sign(mA60) : 0) - (nz(zB) >= 2 ? 1 : 0) + (nz(zB) <= -2 ? 1 : 0)
 lecT = 100 * numT / (6.5 + (math.abs(nz(zB)) >= 2 ? 1 : 0))
@@ -726,8 +723,7 @@ bruNivel = input.bool(true, "Dibujar con líneas hasta dónde llega (meta 1, met
 
 // sensores diarios (día anterior ya cerrado, igual que el examen)
 lo_ = barmerge.lookahead_on
-btc5   = request.security("BITSTAMP:BTCUSD", "D", (close / close[5] - 1)[1], lookahead = lo_, ignore_invalid_symbol = true)
-btcVol = request.security("BITSTAMP:BTCUSD", "D", ta.stdev(math.log(close / close[1]), 10)[1], lookahead = lo_, ignore_invalid_symbol = true)
+[btc5, btcVol] = request.security("BITSTAMP:BTCUSD", "D", [(close / close[5] - 1)[1], ta.stdev(math.log(close / close[1]), 10)[1]], lookahead = lo_, ignore_invalid_symbol = true)
 hyg5   = request.security("AMEX:HYG", "D", (close / close[5])[1], lookahead = lo_, ignore_invalid_symbol = true)
 ief5   = request.security("NASDAQ:IEF", "D", (close / close[5])[1], lookahead = lo_, ignore_invalid_symbol = true)
 vvix   = request.security("CBOE:VVIX", "D", close[1], lookahead = lo_, ignore_invalid_symbol = true)
