@@ -16,11 +16,8 @@ NOMBRE = "Oro (XAU)"
 N, SL_ATR, TP_R, H = 24, 1.5, 2.0, 24
 
 
-def _atr(df, n=14):
-    h, l, c = (df[k].to_numpy(float) for k in ("high", "low", "close"))
-    pc = np.r_[c[0], c[:-1]]
-    tr = np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc)))
-    return pd.Series(tr, index=df.index).rolling(n, min_periods=5).mean().to_numpy()
+def _atr(df):
+    return np.asarray(bd.atr(df), float)          # el mismo ATR que uso el examen
 
 
 def senales(h1):
