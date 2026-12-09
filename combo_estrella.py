@@ -23,6 +23,7 @@ import pandas as pd
 
 import ballena_dorada as bd
 import sensores_combo as sc
+import sensores_intradia as si
 import estudio_tabla as et
 
 MERCADOS_COMBO = ("NASDAQ 100", "Dow Jones (US30)", "S&P 500", "Oro (XAU)", "Russell 2000")
@@ -363,6 +364,11 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
             except Exception as e:
                 print(f"  ! sensores adaptados {nombre}: {e}", flush=True)
                 luz2 = ""
+            try:
+                _pi, _ni, luz3 = si.lectura(h1, d, bd.atr(h1).to_numpy())
+            except Exception as e:
+                print(f"  ! sensores intradía {nombre}: {e}", flush=True)
+                luz3 = ""
             frena = pts is not None and pts < sc.MINIMO     # pedido de Riki: avisar IGUAL, con el semaforo a la vista
             if frena:
                 print(f"  ⭐ COMBO {nombre}: {luz} → aviso igual, con lote mínimo", flush=True)
@@ -394,7 +400,7 @@ def ronda_combo(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=N
                    f"Cuando vaya +1 ATR a favor ({bd.fmt(c + d * at)}) te aviso para subir el SL: lo persigo a 1 ATR "
                    f"del mejor precio. Si sigue abierta, ciérrala en {VELAS_TRAIL} horas.\n"
                    f"🎯 {gtxt}\n"
-                   + (f"{ojos}\n" if ojos else "") + (f"{luz}\n" if luz else "") + (f"{luz2}\n" if luz2 else "")
+                   + (f"{ojos}\n" if ojos else "") + (f"{luz}\n" if luz else "") + (f"{luz2}\n" if luz2 else "") + (f"{luz3}\n" if luz3 else "")
                    + (f"⚠️ Semáforo en contra ({pts}/6): con menos de {sc.MINIMO} puntos el COMBO casi no ganaba en "
                       f"el examen. Te aviso igual: si entras, usa el lote mínimo (0,01).\n" if frena else "") +
                    f"Por qué: tendencias y reversión apuntan al mismo lado en la franja de 20-23 UTC "
