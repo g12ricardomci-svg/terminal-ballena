@@ -1048,3 +1048,29 @@ def test_brujula_todas_las_temporalidades(monkeypatch):
                  registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")}, diario=lambda t: d1,
                  resumen=True)
         assert any("BRÚJULA DE LA JEFA" in m for m in enviados)
+
+
+def test_brujula_avisa_cuando_se_cumple():
+    import brujula as bj
+
+    class Mem:
+        def __init__(self):
+            self.d = {}
+    idx = pd.date_range("2026-06-01 10:00", periods=6, freq="15min", tz="UTC")
+    #            aviso   sube a m1   sube a m2
+    hi = [100.5, 100.5, 101.2, 101.5, 102.3, 102.0]
+    lo = [99.5, 99.8, 100.2, 100.9, 101.6, 101.5]
+    h15 = pd.DataFrame({"open": 100.0, "high": hi, "low": lo, "close": 100.0, "volume": 1.0}, index=idx)
+    mem, msgs = Mem(), []
+    mem.d["brujula_vivas"] = [{"nombre": "S&P 500", "tf": "15m", "dir": 1, "c": 100.0, "m1": 101.0, "m2": 102.0,
+                               "st": 99.0, "t": idx[1].timestamp()}]
+    mem.d["brujula_marcador"] = {"n": 1, "m1": 0, "m2": 0, "sl": 0, "nada": 0}
+    bj.seguir(mem, "S&P 500", h15.iloc[:3], lambda m, mandar=True: msgs.append(m))
+    assert len(msgs) == 1 and "SE CUMPLIÓ" in msgs[0] and mem.d["brujula_vivas"]
+    bj.seguir(mem, "S&P 500", h15, lambda m, mandar=True: msgs.append(m))
+    assert "META 2 CUMPLIDA" in msgs[-1] and not mem.d["brujula_vivas"] and "1 de 1" in msgs[-1]
+    # venta que toca el SL antes que la meta
+    mem.d["brujula_vivas"] = [{"nombre": "Oro (XAU)", "tf": "1h", "dir": -1, "c": 100.0, "m1": 99.0, "m2": 98.0,
+                               "st": 101.0, "t": idx[1].timestamp()}]
+    bj.seguir(mem, "Oro (XAU)", h15, lambda m, mandar=True: msgs.append(m))
+    assert "NO SE CUMPLIÓ" in msgs[-1] and mem.d["brujula_marcador"]["sl"] == 1
