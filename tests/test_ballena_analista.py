@@ -1035,7 +1035,16 @@ def test_brujula_todas_las_temporalidades(monkeypatch):
         n = bj.ronda(mem, lambda m, mandar=True: enviados.append(m), True, "2026-06-01 12:00",
                      registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")},
                      diario=lambda t: d1)
-        assert n == 1 and "BRÚJULA" in enviados[0] and "4H" in enviados[0] and "1D" in enviados[0]
-        assert bj.ronda(mem, lambda m, mandar=True: enviados.append(m), True, "2026-06-01 13:00",
+        assert n == sum("DIRECCIÓN CORRECTA" in m for m in enviados) and all("🛑 SL" in m for m in enviados)
+        assert bj.ronda(mem, lambda m, mandar=True: enviados.append(m), True, "2026-06-01 12:05",
                         registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")},
-                        diario=lambda t: d1) == 0          # una sola vez cada 4 horas
+                        diario=lambda t: d1) == 0          # misma franja de 15 min: no repite
+        k = len(enviados)
+        bj.ronda(mem, lambda m, mandar=True: enviados.append(m), True, "2026-06-01 12:30",
+                 registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")}, diario=lambda t: d1)
+        assert len(enviados) == k                            # misma direccion correcta: no avisa dos veces
+        mem.d["brujula_r"] = None
+        bj.ronda(mem, lambda m, mandar=True: enviados.append(m), True, "2026-06-01 16:00",
+                 registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")}, diario=lambda t: d1,
+                 resumen=True)
+        assert any("BRÚJULA DE LA JEFA" in m for m in enviados)

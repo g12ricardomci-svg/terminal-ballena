@@ -3218,6 +3218,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
+               "🧭 Brújula: te aviso cuando Nasdaq, Dow, S&P, Oro o Russell pasan a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D).\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
@@ -3225,7 +3226,7 @@ def correr_jefa(a):
         try:
             print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)     # primero las entradas: sin demora
             ronda_estrella(mem, a.enviar)
-            ronda_brujula(mem, a.enviar and not SOLO_OPERAR)     # SOLO_OPERAR: se calcula pero no se manda
+            ronda_brujula(mem, a.enviar)          # solo avisa cuando aparece una ✅ DIRECCION CORRECTA nueva
             lecturas_programadas(mem, a.enviar and not SOLO_OPERAR)
             noticias_importantes(mem, a.enviar)                 # las noticias SI llegan
             resumen_algoritmos(mem, a.enviar and not SOLO_OPERAR)
@@ -3266,14 +3267,14 @@ def ronda_estrella(mem, mandar=True, ahora=None):
 
 
 def ronda_brujula(mem, mandar=True, ahora=None):
-    """🧭 Brújula (lo mismo que en TradingView): dirección, % de acierto real y meta en 15m, 1H, 4H y 1D, cada 4 horas."""
+    """🧭 Brújula (lo mismo que en TradingView): aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA en 15m, 1H, 4H o 1D."""
     try:
         import brujula as bj
         import combo_estrella as ce
         n = bj.ronda(mem, enviar, mandar, ahora, registrar=registrar, mercados={**MERCADOS, **COMBO_EXTRA},
-                     diario=ce.diario, nombres=list(ce.MERCADOS_COMBO))
+                     diario=ce.diario, nombres=list(ce.MERCADOS_COMBO), resumen=not SOLO_OPERAR, valor_001=valor_001)
         if n:
-            print("  -> 🧭 Brújula enviada", flush=True)
+            print(f"  -> 🧭 Brújula: {n} avisos", flush=True)
         return n
     except Exception as e:
         print(f"  ! 🧭 Brújula: {e}", flush=True)
