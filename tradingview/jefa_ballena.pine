@@ -14,7 +14,7 @@
 // y el EXAMEN que elige solo las piezas que ganan en cada mercado. Aquí esas piezas se encienden a mano.
 //@version=6
 indicator("La Jefa · Ballena Analista (15M)", shorttitle = "Jefa", overlay = true, max_labels_count = 300,
-     max_lines_count = 300, calc_bars_count = 2000)   // solo las últimas 2000 velas: entra en el límite de tiempo del plan gratis
+     max_lines_count = 300, calc_bars_count = 4000)   // solo las últimas 4000 velas: entra en el límite de tiempo del plan gratis
 
 // ───────────────────────────── AJUSTES
 G1 = "Lectura"
