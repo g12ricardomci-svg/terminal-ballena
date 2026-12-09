@@ -66,7 +66,7 @@ def semaforo(d, nombre, ahora=None, S=None):
     S = datos() if S is None else S
     hoy = pd.Timestamp(ahora if ahora is not None else pd.Timestamp.now(tz="UTC"))
     hoy = (hoy.tz_convert("UTC") if hoy.tzinfo else hoy.tz_localize("UTC")).floor("D")
-    lado = -d if "Oro" in nombre else d          # riesgo-on a favor de comprar indices; en oro al reves
+    lado = -d if ("Oro" in nombre or "Plata" in nombre) else d          # riesgo-on a favor de comprar indices; en oro al reves
     A = {k: _hasta_ayer(v, hoy) for k, v in S.items()}
     marcas = []
 

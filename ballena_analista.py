@@ -3218,7 +3218,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
-               "🧭 Brújula: te aviso cuando Nasdaq, Dow, S&P, Oro o Russell pasan a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D).\n"
+               "🧭 Brújula: te aviso cuando CUALQUIER mercado pasa a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D) y cuando se cumple.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
@@ -3272,7 +3272,8 @@ def ronda_brujula(mem, mandar=True, ahora=None):
         import brujula as bj
         import combo_estrella as ce
         n = bj.ronda(mem, enviar, mandar, ahora, registrar=registrar, mercados={**MERCADOS, **COMBO_EXTRA},
-                     diario=ce.diario, nombres=list(ce.MERCADOS_COMBO), resumen=not SOLO_OPERAR, valor_001=valor_001)
+                     diario=lambda t: ce.diario(t) if t else None, nombres=list({**MERCADOS, **COMBO_EXTRA}),
+                     resumen=not SOLO_OPERAR, valor_001=valor_001)          # TODOS los mercados, como en TradingView
         if n:
             print(f"  -> 🧭 Brújula: {n} avisos", flush=True)
         return n
