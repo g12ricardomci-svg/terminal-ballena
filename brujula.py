@@ -8,7 +8,7 @@ Votos (las piezas que pasaron el examen con precios reales):
 + 🚦 semaforo de sensores (sensores_combo) para esa direccion.
 El % no es inventado: con el historial se mira, cada 4 velas, que direccion daba la brujula y si a H velas el precio
 habia ido hacia ese lado (por fuerza: debil / media / fuerte), y cuantas velas tardo en tocar +1 ATR.
-Se envia un resumen cada 4 horas (un solo mensaje para todos los mercados).
+Avisa por Telegram cada vez que un mercado/temporalidad pasa a ✅ DIRECCION CORRECTA (igual que el grafico).
 """
 import time
 
@@ -156,14 +156,39 @@ def texto_mercado(nombre, lect):
     return t
 
 
-def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, diario=None, nombres=None):
-    """Resumen de la brujula cada 4 horas (un solo mensaje)."""
+def texto_aviso(nombre, L, valor_001=None):
+    """Aviso para operar cuando la brujula marca ✅ DIRECCION CORRECTA (igual que en TradingView)."""
+    pc = lambda x: f"{100 * (x / L['c'] - 1):+.2f}%".replace(".", ",")
+    d = L["dir"]
+    t = (f"🧭 BRÚJULA ✅ DIRECCIÓN CORRECTA · {'🟢 COMPRA' if d > 0 else '🔴 VENTA'} {nombre} ({NOMBRE_TF[L['tf']]})\n"
+         f"Precio {bd.fmt(L['c'])}\n"
+         f"🎯 Meta 1: {bd.fmt(L['m1'])} ({pc(L['m1'])})" + (f" en ~{L['velas1']:.0f} velas" if L["velas1"] else "") + "\n"
+         f"🎯🎯 Meta 2: {bd.fmt(L['m2'])} ({pc(L['m2'])})\n"
+         f"🛑 SL: {bd.fmt(L['st'])} ({pc(L['st'])}) · si cruza aquí se equivocó\n")
+    t += (f"📊 Acertó {L['acierto']:.0f}% de {L['n']} veces en su historial" if L["acierto"] is not None
+          else "📊 Acierto: midiendo")
+    t += (f" · fuerza {L['fza']:.0f}%" + (f" · 🚦 {L['sensores']}/6" if L["sensores"] is not None else ""))
+    if valor_001:
+        try:
+            r = abs(L["c"] - L["st"]) * valor_001(nombre)
+            t += f"\n💵 Con 0,01 lotes arriesgas ${r:.2f} y la meta 1 paga ${r:.2f}"
+        except Exception:  # noqa: BLE001
+            pass
+    return t + "\nEs la misma brújula del gráfico. Vale más cuando coincide con el ⭐ COMBO."
+
+
+def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, diario=None, nombres=None,
+          resumen=False, valor_001=None, cada_min=15):
+    """Cada 15 min: avisa por Telegram cuando un mercado/temporalidad pasa a ✅ DIRECCION CORRECTA (una vez por
+    cambio). `resumen=True` manda ademas el resumen de todas las temporalidades cada 4 horas."""
     t = time.time() if ahora is None else pd.Timestamp(ahora).timestamp()
-    tramo = int(t // (CADA_H * 3600))
-    if mem.d.get("brujula_t") == tramo:
+    tramo = int(t // (cada_min * 60))
+    if mem.d.get("brujula_r") == tramo:
         return 0
+    mem.d["brujula_r"] = tramo
     combo = mem.d.get("combo", {})
-    lineas = []
+    estado = mem.d.setdefault("brujula_ok", {})
+    lineas, n_av = [], 0
     for nombre in nombres or list(mercados):
         if nombre not in mercados:
             continue
@@ -184,13 +209,23 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, d
             lect = {"15m": leer(h15, "15m", fam, nombre, d1, 0, ahora), "1h": leer(h1, "1h", fam, nombre, d1, cd, ahora),
                     "4h": leer(h4, "4h", fam, nombre, d1, 0, ahora), "1d": leer(d1, "1d", fam, nombre, d1, 0, ahora)}
             lineas.append(texto_mercado(nombre, lect))
+            est = estado.setdefault(nombre, {})
+            for tf, L in lect.items():
+                if L is None:
+                    continue
+                ok = L["dir"] if L["correcta"] else 0
+                if ok and est.get(tf) != ok:
+                    enviar(texto_aviso(nombre, L, valor_001), mandar)
+                    n_av += 1
+                est[tf] = ok
         except Exception as e:  # noqa: BLE001
             print(f"  ! brújula {nombre}: {e}", flush=True)
-    mem.d["brujula_t"] = tramo
+    if resumen and lineas and mem.d.get("brujula_t") != int(t // (CADA_H * 3600)):
+        mem.d["brujula_t"] = int(t // (CADA_H * 3600))
+        enviar("🧭 BRÚJULA DE LA JEFA (todas las temporalidades)\n" + "\n".join(lineas) +
+               "\n\n▲ sube · ▼ baja · % = cuántas veces acertó esa dirección en su historial · ✅ = dirección correcta "
+               "(fuerza suficiente, sensores a favor y acierta más del 50 %).", mandar)
+    else:
+        print("\n".join(lineas), flush=True)
     mem.guardar()
-    if not lineas:
-        return 0
-    enviar("🧭 BRÚJULA DE LA JEFA (todas las temporalidades)\n" + "\n".join(lineas) +
-           "\n\n▲ sube · ▼ baja · % = cuántas veces acertó esa dirección en su historial · ✅ = dirección correcta "
-           "(fuerza suficiente, sensores a favor y acierta más del 50 %). Solo orienta: entra con el ⭐ COMBO.", mandar)
-    return 1
+    return n_av
