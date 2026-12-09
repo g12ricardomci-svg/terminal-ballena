@@ -78,7 +78,7 @@ COMBO_EXTRA = {"Russell 2000": (None, "RTY=F", None, "indice")}
 BRUJULA_EXTRA = {"Ethereum": (None, "ETH-USD", "ETH/USDT", "cripto"), "FTSE 100 (UK100)": (None, "^FTSE", None, "indice"),
                  "NZD/USD": (None, "NZDUSD=X", None, "forex"), "USD/CHF": (None, "CHF=X", None, "forex")}
 BRUJULA_MERCADOS = ["EUR/USD", "Bitcoin", "USD/CAD", "Oro (XAU)", "S&P 500", "Dow Jones (US30)", "FTSE 100 (UK100)", "Ethereum", "GBP/USD", "USD/JPY",
-                    "AUD/USD", "NZD/USD", "USD/CHF"]
+                    "AUD/USD", "NZD/USD", "USD/CHF", "NASDAQ 100", "Plata (XAG)", "Petróleo WTI"]
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
 EXTRA_DORADA = {"Russell 2000": {"tipo": "indice", "yf": "RTY=F", "spread": 0.4, "valor": 0.01},   # US2000 en Vantage
                 "S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
@@ -3225,7 +3225,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
-               "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CHF): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D) y cuando se cumple.\n"
+               "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CHF, Nasdaq, Plata, Petróleo): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D) y cuando se cumple.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
