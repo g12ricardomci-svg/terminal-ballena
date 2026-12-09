@@ -1,0 +1,23 @@
+name: Estudio BARRIDOS de liquidez y reloj de velas
+
+# Caza de stops del creador de mercado y cuantas velas tarda en llegar. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_barridos.py, .github/workflows/estudio-barridos.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_barridos.py

@@ -1,0 +1,23 @@
+name: Estudio ANOMALIAS 2 (verificacion dura indices EE.UU.)
+
+# LightGBM mes a mes, una operacion a la vez, con swap. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_anomalias2.py, .github/workflows/estudio-anomalias2.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_anomalias2.py
