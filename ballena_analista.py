@@ -3227,7 +3227,7 @@ def correr_jefa(a):
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
                "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO con 🚦 sensores, ⚡ intradía y 🚦🚦 adaptados.\n"
                "🔕 La 🧭 brújula ya no manda mensajes.\n"
-               "🟦 📦 INSIDE BAR diario (Oro, Bitcoin, Ethereum, USD/JPY): 2 órdenes pendientes al cierre de 17:00 NY, SL al otro lado, TP 2R · pasó las 2 pruebas con precios reales.\n"
+
                "🟪 📐 MENSAJE CRT (EUR/USD, Bitcoin, Oro, S&P, Dow, Nasdaq y más, en 15m como el gráfico): activación, SL, TP y objetivo del rango H12/Diario/2 Días · es contexto, lote mínimo.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
@@ -3275,7 +3275,7 @@ BRUJULA_AVISOS = False
 CRT_AVISOS = True
 # 🟦 INSIDE BAR diario (pedido del usuario, 9-dic-2026): paso estudio_mundo + estudio_insidebar SOLO en Oro, BTC, ETH y
 # USD/JPY. Ordenes pendientes OCO al cierre de la vela diaria (17:00 NY). Apagar: IB_AVISOS = False.
-IB_AVISOS = True
+IB_AVISOS = False          # apagado a pedido del usuario (9-dic-2026): solo CRT y COMBO
 
 
 def con_banda(banda):
