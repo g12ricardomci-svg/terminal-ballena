@@ -75,8 +75,10 @@ MERCADOS = {
 # mercados que SOLO usa el ⭐ COMBO (no entran en las operaciones normales de la jefa)
 COMBO_EXTRA = {"Russell 2000": (None, "RTY=F", None, "indice")}
 # 🧭 Mercados de la brujula que elige Riki (avisos por Telegram). Ethereum solo existe aqui.
-BRUJULA_EXTRA = {"Ethereum": (None, "ETH-USD", "ETH/USDT", "cripto"), "FTSE 100 (UK100)": (None, "^FTSE", None, "indice")}
-BRUJULA_MERCADOS = ["EUR/USD", "Bitcoin", "USD/CAD", "Oro (XAU)", "S&P 500", "Dow Jones (US30)", "FTSE 100 (UK100)", "Ethereum", "GBP/USD", "USD/JPY"]
+BRUJULA_EXTRA = {"Ethereum": (None, "ETH-USD", "ETH/USDT", "cripto"), "FTSE 100 (UK100)": (None, "^FTSE", None, "indice"),
+                 "NZD/USD": (None, "NZDUSD=X", None, "forex"), "USD/CHF": (None, "CHF=X", None, "forex")}
+BRUJULA_MERCADOS = ["EUR/USD", "Bitcoin", "USD/CAD", "Oro (XAU)", "S&P 500", "Dow Jones (US30)", "FTSE 100 (UK100)", "Ethereum", "GBP/USD", "USD/JPY",
+                    "AUD/USD", "NZD/USD", "USD/CHF"]
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
 EXTRA_DORADA = {"Russell 2000": {"tipo": "indice", "yf": "RTY=F", "spread": 0.4, "valor": 0.01},   # US2000 en Vantage
                 "S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
@@ -88,6 +90,8 @@ EXTRA_DORADA = {"Russell 2000": {"tipo": "indice", "yf": "RTY=F", "spread": 0.4,
                 "AUD/USD": {"tipo": "forex", "yf": "AUDUSD=X", "spread": 0.00015, "valor": 1000.0},
                 "USD/JPY": {"tipo": "forex", "yf": "JPY=X", "spread": 0.015, "valor": 6.7},      # 1.000 JPY ≈ $6,7
                 "USD/CAD": {"tipo": "forex", "yf": "CAD=X", "spread": 0.0002, "valor": 730.0},   # 1.000 CAD ≈ $730
+                "NZD/USD": {"tipo": "forex", "yf": "NZDUSD=X", "spread": 0.0002, "valor": 1000.0},
+                "USD/CHF": {"tipo": "forex", "yf": "CHF=X", "spread": 0.0002, "valor": 1250.0},  # 1.000 CHF ≈ $1.250
                 # plata: 0,01 lotes = 50 onzas (Vantage 1 lote = 5.000 oz) · petroleo: 0,01 lotes = 10 barriles
                 "Plata (XAG)": {"tipo": "oro", "yf": "SI=F", "spread": 0.03, "valor": 50.0},
                 "Petróleo WTI": {"tipo": "energia", "yf": "CL=F", "spread": 0.03, "valor": 10.0}}
@@ -3221,7 +3225,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
-               "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D) y cuando se cumple.\n"
+               "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CHF): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA (15m, 1H, 4H, 1D) y cuando se cumple.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
