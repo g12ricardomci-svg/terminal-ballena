@@ -272,7 +272,7 @@ tendTxt() =>
     t + (crtDir != 0 ? " · " + str.tostring(si) + "/" + str.tostring(tot) + " a favor del rango" : "")
 
 // ───────────────────────────── 🔑 PESA MÁS (como antes): aprende EN ESTE GRÁFICO qué pieza acierta hacia dónde va
-// 10 piezas votan ▲/▼ (todo lo que se ve en el gráfico: CRT, reversión morada, COMBO, tendencias, impulso...). Cada una se examina sola: ¿acertó la dirección "proy" velas después? (memoria que se renueva).
+// 9 piezas votan ▲/▼ (lo que se ve en el gráfico: CRT, reversión morada, tendencias, impulso...; el ⭐ COMBO va aparte). Cada una se examina sola: ¿acertó la dirección "proy" velas después? (memoria que se renueva).
 // La que más acierta (o más falla: entonces se usa al revés) es la que "pesa más" ahora en este mercado y temporalidad.
 e20c  = ta.ema(close, 20)
 e50c  = ta.ema(close, 50)
@@ -293,16 +293,17 @@ p5 = math.sign(e20c - e20c[4])
 p6 = nz(t60)
 p7 = crtDir                                               // 📐 dirección del rango CRT
 p8 = revMarca ? crtDir : 0.0                              // ↩ marca morada de reversión CRT
-p9 = comboDir                                             // ⭐ COMBO (Lectura + Reversión de acuerdo)
-p10 = math.sign(nz(t5) + nz(t15) + nz(t60) + nz(t720))    // 📈 tendencias 5m-15m-1H-12H juntas
-votos(int k) => array.from(p1[k], p2[k], p3[k], p4[k], p5[k], p6[k], p7[k], p8[k], p9[k], p10[k])
-nomPz = array.from("Lectura", "Tendencia", "Reversión", "Impulso", "Pendiente EMA20", "Tendencia 1H", "📐 Rango CRT", "↩ Reversión CRT (morada)", "⭐ COMBO", "📈 Tendencias juntas")
-var array<float> pzHit = array.new_float(10, 0.0)
-var array<float> pzN = array.new_float(10, 0.0)
+// ⭐ COMBO NO entra aquí: es una señal de 1H que se mide con su trailing de 16-32 horas (examen con precios reales);
+// medirlo a 10 velas del gráfico lo hace parecer "al revés" sin serlo.
+p9 = math.sign(nz(t5) + nz(t15) + nz(t60) + nz(t720))    // 📈 tendencias 5m-15m-1H-12H juntas
+votos(int k) => array.from(p1[k], p2[k], p3[k], p4[k], p5[k], p6[k], p7[k], p8[k], p9[k])
+nomPz = array.from("Lectura", "Tendencia", "Reversión", "Impulso", "Pendiente EMA20", "Tendencia 1H", "📐 Rango CRT", "↩ Reversión CRT (morada)", "📈 Tendencias juntas")
+var array<float> pzHit = array.new_float(9, 0.0)
+var array<float> pzN = array.new_float(9, 0.0)
 movP = math.sign(close - close[proy])
 if barstate.isconfirmed and bar_index > proy + 10 and movP != 0
     ant = votos(proy)
-    for i = 0 to 9
+    for i = 0 to 8
         v = array.get(ant, i)
         if v != 0
             array.set(pzN, i, array.get(pzN, i) * 0.998 + 1)
@@ -311,9 +312,9 @@ pesaTxt() =>
     ahora = votos(0)
     float wMax = 0.0
     int iMax = -1
-    for i = 0 to 9
+    for i = 0 to 8
         ni = array.get(pzN, i)
-        w = ni >= 20 ? array.get(pzHit, i) / ni - 0.5 : 0.0
+        w = ni >= 40 ? array.get(pzHit, i) / ni - 0.5 : 0.0
         if math.abs(w) > wMax
             wMax := math.abs(w)
             iMax := i
