@@ -1,0 +1,30 @@
+name: Estudio PROYECCION (Chronos-2, TimesFM 2.5, TiRex)
+
+# Las mejores IA de proyeccion de series de tiempo examinadas con precios reales en 15m, 1H, 4H y 1D. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_proyeccion.py, .github/workflows/estudio-proyeccion.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  proyeccion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Chronos-2 y Chronos-Bolt (Amazon)
+        run: pip install -U chronos-forecasting || echo "sin Chronos"
+      - name: TimesFM 2.5 (Google)
+        run: pip install "timesfm[torch]" || pip install "git+https://github.com/google-research/timesfm.git" || echo "sin TimesFM"
+      - name: TiRex (NX-AI)
+        run: pip install tirex-ts || echo "sin TiRex"
+      - run: python estudio_proyeccion.py
