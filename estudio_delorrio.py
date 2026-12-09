@@ -22,6 +22,8 @@ from estudio_mercados import CANDIDATOS
 
 C1, C2 = pd.Timestamp("2026-01-01", tz="UTC"), pd.Timestamp("2026-07-01", tz="UTC")
 H = 48
+SEGUIMIENTO = pd.Timestamp("2026-12-10", tz="UTC")   # observacion en silencio desde aqui (datos nuevos)
+VIGILADOS = {"Oro (XAU)": ("toque 3", "1R"), "Bitcoin (BTC)": ("toque 3", "2R")}
 METAS = (("1R", 1.0, False), ("2R", 2.0, False), ("2R+BE", 2.0, True))
 
 
@@ -81,8 +83,8 @@ def evaluar(df, sp, tramos=True):
             if r is not None:
                 t = df.index[i]
                 tr = ("hasta 2025" if t < C1 else ("2026-1" if t < C2 else "2026-2")) if tramos else "59 dias"
-                filas.append((tr, f"toque {n if n < 4 else '4+'}", etq, r))
-    return pd.DataFrame(filas, columns=["tramo", "toque", "meta", "r"])
+                filas.append((tr, f"toque {n if n < 4 else '4+'}", etq, r, t))
+    return pd.DataFrame(filas, columns=["tramo", "toque", "meta", "r", "t"])
 
 
 def m30(yf_t):
@@ -138,6 +140,14 @@ def main():
     if todo30:
         print("\n================ TODOS LOS MERCADOS JUNTOS (M30, 59 dias) ================")
         tabla(pd.concat(todo30), ["59 dias"])
+    print(f"\n================ OBSERVACION EN SILENCIO desde {SEGUIMIENTO:%Y-%m-%d} ================")
+    for T in todo1:
+        nom = T.mercado.iloc[0] if len(T) else ""
+        if nom in VIGILADOS:
+            tq, mt = VIGILADOS[nom]
+            y = T[(T.toque == tq) & (T.meta == mt) & (T.t >= SEGUIMIENTO)]
+            print(f"   {nom} {tq} meta {mt}: " + (f"{y.r.mean():+.2f}R · gana {100 * (y.r > 0).mean():.0f}% · n {len(y)} · "
+                  f"suma {y.r.sum():+.1f}R" if len(y) else "todavía sin operaciones cerradas"))
     print("\nControl: un 'PASA' necesita R medio > 0 en los 3 tramos (ya descontado el spread).")
 
 
