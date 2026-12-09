@@ -9,7 +9,9 @@
 //   4) REVERSIÓN a la media cuando no hay entrada de tendencia, y MOMENTUM DE CIERRE (opcional).
 //   5) Seguimiento: SL, TP, break-even en 1R, estadística de resultados y ALERTAS para el móvil.
 // 6) 🧭 BRÚJULA: todo unido en una sola flecha (hacia dónde va, % de acierto medido en el propio gráfico,
-//    sensores, y hasta dónde llega +1/+2 ATR en cuántas velas). Va al final del código.
+//    sensores, y hasta dónde llega +1/+2 ATR en cuántas velas).
+// 7) ✅ PLAN DE 10 CHECKS + 🏋️ QUÉ PESA MÁS (gráfico de 1H): ⭐ COMBO, 🚦 sensores, ⚡ intradía y 🚦🚦 sensores
+//    adaptados, con los números del examen con precios reales. Va al final del código.
 // Lo que NO puede hacer TradingView (y sí la jefa en Python): noticias, Polymarket, opciones, ballenas, el modelo
 // y el EXAMEN que elige solo las piezas que ganan en cada mercado. Aquí esas piezas se encienden a mano.
 //@version=6
@@ -723,11 +725,15 @@ bruNivel = input.bool(true, "Dibujar con líneas hasta dónde llega (meta 1, met
 
 // sensores diarios (día anterior ya cerrado, igual que el examen)
 lo_ = barmerge.lookahead_on
-[btc5, btcVol] = request.security("BITSTAMP:BTCUSD", "D", [(close / close[5] - 1)[1], ta.stdev(math.log(close / close[1]), 10)[1]], lookahead = lo_, ignore_invalid_symbol = true)
+// (los valores "a…" son para 🚦🚦 sensores adaptados: corte móvil = mediana o desviación de los 250 días anteriores)
+[btc5, btcVol, aB5, aB5sd, aBv, aBvMed] = request.security("BITSTAMP:BTCUSD", "D", [(close / close[5] - 1)[1], ta.stdev(math.log(close / close[1]), 10)[1],
+     math.log(close / close[5])[1], ta.stdev(math.log(close / close[5]), 250)[2],
+     ta.stdev(math.log(close / close[1]), 10)[1], ta.median(ta.stdev(math.log(close / close[1]), 10), 250)[2]], lookahead = lo_, ignore_invalid_symbol = true)
 hyg5   = request.security("AMEX:HYG", "D", (close / close[5])[1], lookahead = lo_, ignore_invalid_symbol = true)
 ief5   = request.security("NASDAQ:IEF", "D", (close / close[5])[1], lookahead = lo_, ignore_invalid_symbol = true)
-vvix   = request.security("CBOE:VVIX", "D", close[1], lookahead = lo_, ignore_invalid_symbol = true)
-ethbtc = request.security("BINANCE:ETHBTC", "D", math.log(close / close[5])[1], lookahead = lo_, ignore_invalid_symbol = true)
+[vvix, aVvMed] = request.security("CBOE:VVIX", "D", [close[1], ta.median(close, 250)[2]], lookahead = lo_, ignore_invalid_symbol = true)
+[ethbtc, aEbMed] = request.security("BINANCE:ETHBTC", "D", [math.log(close / close[5])[1], ta.median(math.log(close / close[5]), 250)[2]], lookahead = lo_, ignore_invalid_symbol = true)
+[aCr5, aCrSd] = request.security("AMEX:HYG/NASDAQ:IEF", "D", [math.log(close / close[5])[1], ta.stdev(math.log(close / close[5]), 250)[2]], lookahead = lo_, ignore_invalid_symbol = true)
 semaforo(float d) =>
     lado = familia == "oro" ? -d : d
     int p = 0
@@ -881,3 +887,269 @@ if barstate.islast and verBru
                  style = label.style_label_left, color = color.new(color.gray, 20), textcolor = color.white, size = size.small)
     bruLbl := label.new(bar_index + 2, bruDir >= 0 ? low - 2 * atr : high + 2 * atr, txt, style = label.style_label_left, color = color.new(#0b0f19, 0),
          textcolor = col, size = size.normal)
+
+// ───────────────────────────── 7) ✅ PLAN DE 10 CHECKS + 🏋️ QUÉ PESA MÁS (gráfico de 1H)
+// Solo reglas que pasaron el examen con precios reales en los 3 tramos (hasta 2025 · 2026-1 · 2026-2):
+//   ⭐ COMBO 1H 20-23 UTC (la base) · 🚦 sensores ≥3 · ⚡ intradía 2+ · 🚦🚦 sensores adaptados FUERTE (extra).
+// Lo que NO pasó y por eso no está: CRT (H12→D→2D, continuación, BE por tiempo), COMBO en 15m y 5m,
+// estrategia de EMAs de Delorrio y los 64 sensores mundiales.
+G9 = "✅ Plan de 10 checks"
+verPlan = input.bool(true, "Mostrar el plan de 10 checks y qué pesa más", group = G9)
+posPlanTxt = input.string("Abajo izquierda", "Posición del plan", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G9)
+posPlan = posPlanTxt == "Arriba derecha" ? position.top_right : posPlanTxt == "Abajo derecha" ? position.bottom_right :
+     posPlanTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
+esPlata = str.contains(syminfo.ticker, "XAG") or str.contains(syminfo.ticker, "SILVER") or str.contains(syminfo.ticker, "SI1")
+
+// ⚡ INTRADÍA (sensores_intradia.py): volatilidad alta (ATR 1H en percentil > 62 %), cerca del VWAP de la sesión NY
+// (desde las 14 UTC: precio a 0,44 ATR o más POR DEBAJO del VWAP si compras, por encima si vendes) y volumen bajo
+// (volumen ≤ 1,03 veces la mediana de las últimas 20 velas a la misma hora). 2 de 3 = ⚡ A FAVOR.
+atrPct = ta.percentrank(atr, 3000) / 100.0
+var float sPV = 0.0
+var float sV = 0.0
+if dayofmonth(time, "UTC") != dayofmonth(time[1], "UTC")
+    sPV := 0.0
+    sV := 0.0
+if hUTC >= 14
+    sPV += close * volume
+    sV += volume
+vwapNY = hUTC >= 14 and sV > 0 ? sPV / sV : na
+var array<float> volH = array.new<float>(480, na)
+var array<int> cntH = array.new<int>(24, 0)
+nH = math.min(array.get(cntH, hUTC), 20)
+float rvol = na
+if nH >= 10
+    tmpV = array.new<float>()
+    for j = 0 to nH - 1
+        array.push(tmpV, array.get(volH, hUTC * 20 + j))
+    medV = array.median(tmpV)
+    rvol := medV > 0 ? volume / medV : na
+if barstate.isconfirmed
+    array.set(volH, hUTC * 20 + array.get(cntH, hUTC) % 20, volume)
+    array.set(cntH, hUTC, array.get(cntH, hUTC) + 1)
+rayo(float d) =>
+    int p = 0
+    int n = 0
+    if not na(atrPct) and atr > 0
+        n += 1
+        p += atrPct > 0.62 ? 1 : 0
+    if not na(vwapNY) and atr > 0 and d != 0
+        n += 1
+        p += d * (close - vwapNY) / atr <= -0.44 ? 1 : 0
+    if not na(rvol)
+        n += 1
+        p += rvol <= 1.03 ? 1 : 0
+    [p, n]
+
+// 🚦🚦 SENSORES ADAPTADOS (sensores_combo.adaptado): los mismos sensores con cortes que se mueven con el último año;
+// los de 5 días solo cuentan si el movimiento es CLARO (> 0,25 desviaciones). 4 o más de 6 = FUERTE.
+adapt(float d) =>
+    lado = familia == "oro" or esPlata ? -d : d
+    int p = 0
+    int n = 0
+    if not na(aB5) and not na(aB5sd)
+        n += 1
+        p += aB5 * lado > 0.25 * aB5sd ? 1 : 0
+    if not na(aBv) and not na(aBvMed)
+        n += 1
+        p += aBv <= aBvMed ? 1 : 0
+    if not na(aCr5) and not na(aCrSd)
+        n += 1
+        p += aCr5 * lado > 0.25 * aCrSd ? 1 : 0
+    if not na(vvix) and not na(aVvMed)
+        n += 1
+        p += vvix <= aVvMed ? 1 : 0
+    if not na(ethbtc) and not na(aEbMed)
+        n += 1
+        p += ethbtc > aEbMed ? 1 : 0
+    [n >= 4 ? int(math.round(p * 6.0 / n)) : -1, n]
+
+// los 10 checks para la dirección del COMBO (la abierta, o la que está armando Lectura + Reversión)
+planDir = cD != 0 ? cD : (sLec != 0 and sLec == sRev ? sLec : 0.0)
+[spP, spN] = semaforo(planDir)
+sem6 = spN >= 4 ? int(math.round(spP * 6.0 / spN)) : -1
+[rP, rN] = rayo(planDir)
+[aP, aN] = adapt(planDir)
+k1 = es1H and planDir != 0
+k2 = sem6 < 0 or sem6 >= 3                          // sin datos de sensores no frena (igual que la jefa)
+k3 = not finMes
+k4 = es1H and hUTC >= 20
+k5 = rP >= 2
+k6 = aP >= 4
+obliga = k1 and k2 and k3 and k4 and k5
+veredicto = not es1H ? "ponlo en gráfico de 1H (ahí se examinó)" :
+     obliga ? "✅ ENTRA · los 5 obligatorios OK" + (k6 ? " + 🚦🚦 FUERTE" : "") :
+     k1 and k3 and k4 ? "⏸ NO: falta " + (not k2 ? "🚦 " : "") + (not k5 ? "⚡" : "") + " · si entras, solo 0.01" :
+     "⏸ ESPERA · " + (not k1 ? "Lectura y Reversión no coinciden" : not k3 ? "fin de mes" : "fuera de 20-23 UTC")
+if comboNueva
+    alert("✅ PLAN " + syminfo.ticker + " " + (comboDir > 0 ? "COMPRA" : "VENTA") + ": " + veredicto +
+         " · 🚦 " + (sem6 < 0 ? "sin datos" : str.tostring(sem6) + "/6") + " · ⚡ " + str.tostring(rP) + "/" + str.tostring(rN) +
+         " · 🚦🚦 " + (aP < 0 ? "sin datos" : str.tostring(aP) + "/6"), alert.freq_once_per_bar_close)
+
+var table tbP = table.new(posPlan, 3, 19, bgcolor = color.new(#0b0f19, 0), frame_color = color.new(#3a4256, 0), frame_width = 1,
+     border_color = color.new(#1f2533, 0), border_width = 1)
+ck(bool b) => b ? "✅" : "❌"
+filaP(int i, string a, string b, string c, color col) =>
+    table.cell(tbP, 0, i, a, text_color = color.white, text_size = tamPanel, text_halign = text.align_left)
+    table.cell(tbP, 1, i, b, text_color = col, text_size = tamPanel)
+    table.cell(tbP, 2, i, c, text_color = col, text_size = tamPanel, text_halign = text.align_left)
+if barstate.islast and verPlan
+    table.clear(tbP, 0, 0, 2, 18)
+    cV = obliga ? color.lime : color.yellow
+    lado_ = planDir > 0 ? "🟢 COMPRA" : planDir < 0 ? "🔴 VENTA" : "· sin lado"
+    filaP(0, "✅ PLAN 1H", lado_, veredicto, cV)
+    filaP(1, "1 ⭐ COMBO", ck(k1), "Lectura " + flecha(sLec) + " · Reversión " + flecha(sRev), k1 ? color.lime : color.red)
+    filaP(2, "2 🚦 Sensores ≥3", ck(k2), sem6 < 0 ? "sin datos (no frena)" : str.tostring(sem6) + "/6", k2 ? color.lime : color.red)
+    filaP(3, "3 No fin de mes", ck(k3), k3 ? "día válido" : "últimos 2 días: no opera", k3 ? color.lime : color.red)
+    filaP(4, "4 Hora 20-23 UTC", ck(k4), "ahora " + str.tostring(hUTC) + " UTC", k4 ? color.lime : color.red)
+    filaP(5, "5 ⚡ Intradía 2+", ck(k5), str.tostring(rP) + "/" + str.tostring(rN) + " · vol " + (na(atrPct) ? "?" : str.tostring(100 * atrPct, "#") + "%") +
+         " · VWAP " + (na(vwapNY) or atr <= 0 ? "?" : str.tostring(planDir * (close - vwapNY) / atr, "+#.00;-#.00") + " ATR") +
+         " · rvol " + (na(rvol) ? "?" : str.tostring(rvol, "#.00")), k5 ? color.lime : color.red)
+    filaP(6, "6 🚦🚦 FUERTE (extra)", k6 ? "✅" : "➖", aP < 0 ? "sin datos" : str.tostring(aP) + "/6" + (k6 ? " · más calidad" : " · normal"), k6 ? color.lime : color.gray)
+    filaP(7, "7 Entrada", "➡️", "al cierre de la vela 1H (llega la alerta), sin perseguir", color.white)
+    slTxt = atr > 0 and planDir != 0 ? str.tostring(close - planDir * atr, format.mintick) + " (" + pctTxt(close - planDir * atr, close) + ")" : "—"
+    filaP(8, "8 Stop 1 ATR", "🛑", slTxt + " · ponlo antes de entrar", color.white)
+    trTxt = atr > 0 and planDir != 0 ? str.tostring(close + planDir * atr, format.mintick) : "—"
+    filaP(9, "9 Trailing", "🔒", "desde +1 ATR (" + trTxt + ") el SL persigue a 1 ATR · no lo muevas a mano", color.white)
+    filaP(10, "10 Lote", k2 ? "✅" : "⚠️", k2 ? "normal" : "solo 0.01 (sensores en contra)", k2 ? color.lime : color.orange)
+    filaP(11, "🏋️ QUÉ PESA MÁS", "R/op", "examen precios reales: hasta 2025 | 2026-1 | 2026-2", color.aqua)
+    filaP(12, "1º ⚡ Intradía 2+", "+0.6", "+0.54 | +0.75 | +0.66  (con 0-1: +0.14 | +0.17 | +0.11)", color.lime)
+    filaP(13, "2º 🚦🚦 FUERTE", "+0.6", "+0.38 | +1.01 | +0.46  (menos de 4: +0.13 | +0.16 | +0.06)", color.lime)
+    filaP(14, "3º 🚦 Sensores ≥3", "+0.4", "+0.30 | +0.46 | +0.36  (menos de 3: 0.00 | +0.11 | -0.03)", color.lime)
+    filaP(15, "4º ⭐ COMBO 1H", "base", "la entrada; con peor deslizamiento + 🚦 + ⚡: +0.38 | +0.61 | +0.51", color.white)
+    filaP(16, "✖ No suma", "❌", "CRT · 15m y 5m · EMAs Delorrio · sensores mundiales (perdieron o no aportan)", color.gray)
+
+// ───────────────────────────── 8) 📐 MAPA CRT EN EL GRÁFICO (video "CRT no te funciona por estos 3 errores")
+// Dibuja lo del video: el RANGO ACTIVO buscando en orden ascendente H12 → Diario → 2 Días (te quedas con el primero;
+// si no hay, no hay dirección), su OBJETIVO (DOL), la ZONA DE REVERSIÓN (donde se barrió el extremo de la vela madre)
+// y el NIVEL DE CONTINUACIÓN (si el día anterior cerró con cuerpo fuera del día previo: el mínimo/máximo de la última
+// vela de 4H de ese día). Velas en hora de Nueva York: H12 abre 5:00 y 17:00, el día 17:00-17:00.
+// OJO, examen con precios reales: el CRT NO pasó (1H, 15m y 5m pierden en los 3 tramos). Es CONTEXTO, no señal.
+G10 = "📐 Mapa CRT (contexto)"
+verCRT   = input.bool(true, "Dibujar rango, objetivo, reversión y continuación", group = G10)
+marcaCRT = input.bool(true, "Marcar en las velas dónde hubo barrido de reversión (↩) y de continuación (➡)", group = G10)
+okCRT = timeframe.in_seconds() <= 3600
+tNY = timestamp("UTC", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York"),
+     hour(time, "America/New_York"), minute(time, "America/New_York"))
+H_MS = 3600000.0
+kH12 = int(math.floor((tNY - 5 * H_MS) / (12 * H_MS)))
+kD   = int(math.floor((tNY - 17 * H_MS) / (24 * H_MS)))
+k2D  = int(math.floor((tNY - 17 * H_MS) / (48 * H_MS)))
+k4H  = int(math.floor((tNY - 17 * H_MS) / (4 * H_MS)))
+// vela de N horas armada con las velas del gráfico: devuelve la anterior (hija) y la de antes (madre) ya cerradas
+crtVela(int key) =>
+    var float h0 = na
+    var float l0 = na
+    var float c0 = na
+    var float hS = na
+    var float lS = na
+    var float cS = na
+    var float hM = na
+    var float lM = na
+    var int ini = 0
+    var int iniS = 0
+    var int iniM = 0
+    if key != nz(key[1], -1)
+        hM := hS
+        lM := lS
+        iniM := iniS
+        hS := h0
+        lS := l0
+        cS := c0
+        iniS := ini
+        h0 := high
+        l0 := low
+        ini := bar_index
+    else
+        h0 := math.max(h0, high)
+        l0 := math.min(l0, low)
+    c0 := close
+    [hS, lS, cS, hM, lM, iniM, ini]
+rangoCRT(float hS, float lS, float cS, float hM, float lM) =>
+    arriba = hS > hM and lS >= lM and cS < hM and cS > lM      // barrió el máximo de la madre y cerró dentro → VENTAS
+    abajo  = lS < lM and hS <= hM and cS > lM and cS < hM      // barrió el mínimo de la madre y cerró dentro → COMPRAS
+    dd = arriba ? -1.0 : abajo ? 1.0 : 0.0
+    [dd, arriba ? lM : abajo ? hM : na]
+[sA, lA, qcA, mHA, mLA, iMA, i0A] = crtVela(kH12)
+[sB, lB, cB, mHB, mLB, iMB, i0B] = crtVela(kD)
+[sC, lC, cC, mHC, mLC, iMC, i0C] = crtVela(k2D)
+[s4, l4, c4, m4H, m4L, i4M, i04] = crtVela(k4H)
+[dA, oA] = rangoCRT(sA, lA, qcA, mHA, mLA)
+[dB, oB] = rangoCRT(sB, lB, cB, mHB, mLB)
+[dC, oC] = rangoCRT(sC, lC, cC, mHC, mLC)
+crtDir = dA != 0 ? dA : dB != 0 ? dB : dC
+crtObj = dA != 0 ? oA : dB != 0 ? oB : oC
+crtSrc = dA != 0 ? "H12" : dB != 0 ? "Diario" : dC != 0 ? "2 Días" : ""
+crtMH  = dA != 0 ? mHA : dB != 0 ? mHB : mHC
+crtML  = dA != 0 ? mLA : dB != 0 ? mLB : mLC
+crtSH  = dA != 0 ? sA : dB != 0 ? sB : sC
+crtSL  = dA != 0 ? lA : dB != 0 ? lB : lC
+crtIni = dA != 0 ? iMA : dB != 0 ? iMB : iMC
+// continuación: el día anterior cerró con cuerpo más allá del extremo del día previo → nivel de la última vela 4H de ese día
+var float contNiv = na
+var float contDir = 0.0
+if kD != nz(kD[1], -1)
+    contDir := cB > mHB ? 1.0 : cB < mLB ? -1.0 : 0.0
+    contNiv := contDir > 0 ? l4 : contDir < 0 ? s4 : na
+// marcas en las velas (lo que el estudio examinó: barrido de la vela anterior y cierre de vuelta)
+revMarca = okCRT and crtDir != 0 and (crtDir > 0 ? low < low[1] and close > low[1] : high > high[1] and close < high[1]) and
+     not na(crtObj) and (crtObj - close) * crtDir > 0
+conMarca = okCRT and contDir != 0 and not na(contNiv) and (contDir > 0 ? low < contNiv and close > contNiv : high > contNiv and close < contNiv)
+plotshape(marcaCRT and revMarca and crtDir > 0, "CRT ↩ reversión compra", shape.labelup, location.belowbar, color.new(color.purple, 0), text = "↩", textcolor = color.white, size = size.tiny)
+plotshape(marcaCRT and revMarca and crtDir < 0, "CRT ↩ reversión venta", shape.labeldown, location.abovebar, color.new(color.purple, 0), text = "↩", textcolor = color.white, size = size.tiny)
+plotshape(marcaCRT and conMarca and contDir > 0, "CRT ➡ continuación compra", shape.labelup, location.belowbar, color.new(color.blue, 20), text = "➡", textcolor = color.white, size = size.tiny)
+plotshape(marcaCRT and conMarca and contDir < 0, "CRT ➡ continuación venta", shape.labeldown, location.abovebar, color.new(color.blue, 20), text = "➡", textcolor = color.white, size = size.tiny)
+
+var line crtL1 = na
+var line crtL2 = na
+var line crtL3 = na
+var line crtL4 = na
+var box crtBx = na
+var line crtFl = na
+var label crtT1 = na
+var label crtT2 = na
+var label crtT3 = na
+var label crtT4 = na
+if barstate.islast and verCRT and okCRT
+    line.delete(crtL1)
+    line.delete(crtL2)
+    line.delete(crtL3)
+    line.delete(crtL4)
+    box.delete(crtBx)
+    line.delete(crtFl)
+    label.delete(crtT1)
+    label.delete(crtT2)
+    label.delete(crtT3)
+    label.delete(crtT4)
+    ini_ = math.max(crtIni, bar_index - 400)
+    if crtDir != 0
+        colD = crtDir > 0 ? color.teal : color.maroon
+        // vela madre del rango (máximo y mínimo)
+        crtL1 := line.new(ini_, crtMH, bar_index + 30, crtMH, color = color.new(color.gray, 20), width = 1, style = line.style_dashed)
+        crtL2 := line.new(ini_, crtML, bar_index + 30, crtML, color = color.new(color.gray, 20), width = 1, style = line.style_dashed)
+        crtT1 := label.new(bar_index + 30, crtDir > 0 ? crtML : crtMH, "📐 rango " + crtSrc + " · " + (crtDir > 0 ? "COMPRAS" : "VENTAS") +
+             " (contexto, el CRT no pasó el examen)", style = label.style_label_left, color = color.new(#0b0f19, 0), textcolor = colD, size = size.small)
+        // objetivo (DOL)
+        crtL3 := line.new(ini_, crtObj, bar_index + 30, crtObj, color = colD, width = 2)
+        alcanzado = (crtObj - close) * crtDir <= 0
+        crtT2 := label.new(bar_index + 30, crtObj, "🎯 AQUÍ VA EL PRECIO · objetivo " + crtSrc + " " + str.tostring(crtObj, format.mintick) +
+             (alcanzado ? " · YA ALCANZADO" : " (" + pctTxt(crtObj, close) + ")"), style = label.style_label_left, color = colD,
+             textcolor = color.white, size = size.small)
+        // zona de reversión: donde la vela hija barrió el extremo de la madre
+        zTop = crtDir > 0 ? crtML : crtSH
+        zBot = crtDir > 0 ? crtSL : crtMH
+        crtBx := box.new(ini_, zTop, bar_index + 30, zBot, border_color = color.new(color.purple, 0), bgcolor = color.new(color.purple, 70))
+        crtT3 := label.new(bar_index + 30, (zTop + zBot) / 2, "↩️ REVERSIÓN: si barre esta zona morada y cierra de vuelta → " +
+             (crtDir > 0 ? "compra" : "venta"), style = label.style_label_left, color = color.new(color.purple, 0), textcolor = color.white, size = size.small)
+        // hacia dónde va el precio: flecha desde ahora hasta el objetivo del rango
+        if not alcanzado
+            crtFl := line.new(bar_index, close, bar_index + 20, crtObj, color = colD, width = 3, style = line.style_arrow_right)
+    if contDir != 0 and not na(contNiv)
+        colC = color.blue
+        crtL4 := line.new(bar_index - 24, contNiv, bar_index + 30, contNiv, color = colC, width = 2, style = line.style_dotted)
+        crtT4 := label.new(bar_index + 30, contNiv, "➡️ continuación " + (contDir > 0 ? "COMPRA" : "VENTA") + ": " +
+             (contDir > 0 ? "si abre/barre por debajo y cierra arriba" : "si abre/barre por encima y cierra abajo") + " (" +
+             str.tostring(contNiv, format.mintick) + ")", style = label.style_label_left, color = color.new(colC, 30), textcolor = color.white, size = size.tiny)
+if barstate.islast and verPlan
+    filaP(17, "📐 CRT (contexto)", crtDir > 0 ? "▲" : crtDir < 0 ? "▼" : "·",
+         okCRT ? (crtDir != 0 ? "rango " + crtSrc + " → objetivo " + str.tostring(crtObj, format.mintick) : "sin rango H12/D/2D: no hay dirección") +
+         (contDir != 0 ? " · ➡ continuación " + flecha(contDir) : "") + " · no pasó examen, no suma" : "usa gráfico de 1H o menos", color.gray)
