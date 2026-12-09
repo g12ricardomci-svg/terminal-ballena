@@ -3225,8 +3225,8 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
-               "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO · 🟦 🧭 brújula.\n"
-               "🧭 Brújula (EUR/USD, Bitcoin, USD/CAD, Oro, S&P 500, Dow, FTSE 100, Ethereum, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CHF, Nasdaq, Plata, Petróleo): te aviso cuando un mercado pasa a ✅ DIRECCIÓN CORRECTA en 15m y 1H, y cuando se cumple.\n"
+               "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO con 🚦 sensores, ⚡ intradía y 🚦🚦 adaptados.\n"
+               "🔕 La 🧭 brújula ya no manda mensajes: solo te llega lo que ganó en el examen con precios reales.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
@@ -3235,7 +3235,7 @@ def correr_jefa(a):
             print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)     # primero las entradas: sin demora
             ronda_estrella(mem, a.enviar)
             ronda_oro(mem, a.enviar)
-            ronda_brujula(mem, a.enviar)          # solo avisa cuando aparece una ✅ DIRECCION CORRECTA nueva
+            ronda_brujula(mem, a.enviar and BRUJULA_AVISOS)   # 🔕 se calcula en silencio (no paso el examen como entrada)
             lecturas_programadas(mem, a.enviar and not SOLO_OPERAR)
             noticias_importantes(mem, a.enviar)                 # las noticias SI llegan
             resumen_algoritmos(mem, a.enviar and not SOLO_OPERAR)
@@ -3262,6 +3262,10 @@ BANDA_COMBO = "🟨🟨🟨🟨🟨 ⭐ COMBO ⭐ 🟨🟨🟨🟨🟨\n"
 BANDA_BRUJULA = "🟦🟦🟦 🧭 brújula (solo orienta) 🟦🟦🟦\n"
 BANDA_ORO = "🟧🟧🟧🟧 🥇 RUPTURA ORO 🥇 🟧🟧🟧🟧\n"
 ORO_RUPTURA_ACTIVA = True           # examen del codigo instalado: +0,22R · +0,31R · +0,16R (precios reales)
+# 🔕 Pedido del usuario (9-dic-2026): la brujula ya NO manda mensajes; solo llega lo que paso el examen con precios
+# reales (⭐ COMBO con 🚦/⚡/🚦🚦, 🥇 ruptura de oro y las entradas de la jefa que aprueban su examen) + noticias.
+# La brujula se sigue calculando y queda en el registro. Para volver a recibirla: BRUJULA_AVISOS = True.
+BRUJULA_AVISOS = False
 
 
 def con_banda(banda):
