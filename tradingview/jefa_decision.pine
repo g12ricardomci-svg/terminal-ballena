@@ -272,7 +272,7 @@ tendTxt() =>
     t + (crtDir != 0 ? " · " + str.tostring(si) + "/" + str.tostring(tot) + " a favor del rango" : "")
 
 // ───────────────────────────── 🔑 PESA MÁS (como antes): aprende EN ESTE GRÁFICO qué pieza acierta hacia dónde va
-// 6 piezas votan ▲/▼. Cada una se examina sola: ¿acertó la dirección "proy" velas después? (memoria que se renueva).
+// 10 piezas votan ▲/▼ (todo lo que se ve en el gráfico: CRT, reversión morada, COMBO, tendencias, impulso...). Cada una se examina sola: ¿acertó la dirección "proy" velas después? (memoria que se renueva).
 // La que más acierta (o más falla: entonces se usa al revés) es la que "pesa más" ahora en este mercado y temporalidad.
 e20c  = ta.ema(close, 20)
 e50c  = ta.ema(close, 50)
@@ -291,14 +291,18 @@ p3 = math.sign(revC)
 p4 = math.sign(close - close[proy])
 p5 = math.sign(e20c - e20c[4])
 p6 = nz(t60)
-votos(int k) => array.from(p1[k], p2[k], p3[k], p4[k], p5[k], p6[k])
-nomPz = array.from("Lectura", "Tendencia", "Reversión", "Impulso", "Pendiente EMA20", "Tendencia 1H")
-var array<float> pzHit = array.new_float(6, 0.0)
-var array<float> pzN = array.new_float(6, 0.0)
+p7 = crtDir                                               // 📐 dirección del rango CRT
+p8 = revMarca ? crtDir : 0.0                              // ↩ marca morada de reversión CRT
+p9 = comboDir                                             // ⭐ COMBO (Lectura + Reversión de acuerdo)
+p10 = math.sign(nz(t5) + nz(t15) + nz(t60) + nz(t720))    // 📈 tendencias 5m-15m-1H-12H juntas
+votos(int k) => array.from(p1[k], p2[k], p3[k], p4[k], p5[k], p6[k], p7[k], p8[k], p9[k], p10[k])
+nomPz = array.from("Lectura", "Tendencia", "Reversión", "Impulso", "Pendiente EMA20", "Tendencia 1H", "📐 Rango CRT", "↩ Reversión CRT (morada)", "⭐ COMBO", "📈 Tendencias juntas")
+var array<float> pzHit = array.new_float(10, 0.0)
+var array<float> pzN = array.new_float(10, 0.0)
 movP = math.sign(close - close[proy])
 if barstate.isconfirmed and bar_index > proy + 10 and movP != 0
     ant = votos(proy)
-    for i = 0 to 5
+    for i = 0 to 9
         v = array.get(ant, i)
         if v != 0
             array.set(pzN, i, array.get(pzN, i) * 0.998 + 1)
@@ -307,9 +311,9 @@ pesaTxt() =>
     ahora = votos(0)
     float wMax = 0.0
     int iMax = -1
-    for i = 0 to 5
+    for i = 0 to 9
         ni = array.get(pzN, i)
-        w = ni >= 30 ? array.get(pzHit, i) / ni - 0.5 : 0.0
+        w = ni >= 20 ? array.get(pzHit, i) / ni - 0.5 : 0.0
         if math.abs(w) > wMax
             wMax := math.abs(w)
             iMax := i
@@ -319,7 +323,8 @@ pesaTxt() =>
         alRev = acierto < 50
         v = array.get(ahora, iMax) * (alRev ? -1 : 1)
         t := array.get(nomPz, iMax) + (alRev ? " (al revés)" : "") + " → " + (v > 0 ? "▲ SUBE" : v < 0 ? "▼ BAJA" : "· sin señal ahora") +
-             " · acierta " + str.tostring(alRev ? 100 - acierto : acierto, "#") + "% a " + str.tostring(proy) + " velas"
+             " · acierta " + str.tostring(alRev ? 100 - acierto : acierto, "#") + "% a " + str.tostring(proy) + " velas (" +
+             str.tostring(array.get(pzN, iMax), "#") + " casos)"
     t
 
 // ───────────────────────────── 📲 SEÑAL AL BOT DE TELEGRAM
@@ -371,7 +376,7 @@ if barstate.islast
     fila(4, "🚦 · ⚡ · 🚦🚦", "🚦 " + (sem6 < 0 ? "?" : str.tostring(sem6)) + "/6 " + (semOK ? "✅" : "❌") + " · ⚡ " + str.tostring(rP) + "/" +
          str.tostring(rN) + (rP >= 2 ? " ✅" : " ❌") + " · 🚦🚦 " + (ad6 < 0 ? "?" : str.tostring(ad6)) + "/6" + (ad6 >= 4 ? " FUERTE" : ""),
          semOK and rP >= 2 ? color.lime : color.orange)
-    fila(5, "🔑 Pesa más", pesaTxt(), color.aqua)
+    fila(5, "🏆 Mejor %", pesaTxt(), color.aqua)
     slTxt = dirDec != 0 and atr1 > 0 ? str.tostring(c1 - dirDec * atr1, format.mintick) : "—"
     fila(6, "🛑 Riesgo", "SL 1 ATR (1H) " + slTxt + " · trailing desde +1 ATR · lote " + (semOK ? "normal" : "0.01"), semOK ? color.white : color.orange)
 
