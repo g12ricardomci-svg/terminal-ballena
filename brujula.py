@@ -251,6 +251,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, d
         return 0
     mem.d["brujula_r"] = tramo
     combo = mem.d.get("combo", {})
+    if mem.d.get("brujula_v") != 2:              # Riki pidio recibir YA las senales activas: se mandan una vez
+        mem.d["brujula_ok"] = {}
+        mem.d["brujula_v"] = 2
     estado = mem.d.setdefault("brujula_ok", {})
     lineas, n_av = [], 0
     for nombre in nombres or list(mercados):
