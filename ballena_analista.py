@@ -2497,6 +2497,11 @@ def franja(d, operar=True):
     return "🟩🟩🟩 ¡OPERA AHORA! · COMPRA 🟩🟩🟩" if d > 0 else "🟥🟥🟥 ¡OPERA AHORA! · VENTA 🟥🟥🟥"
 
 
+# 🔕 Pedido de Riki: por Telegram SOLO lo que es para operar (entradas, salidas, mover SL) y las noticias.
+# Lecturas, panel, examenes, brujula y resumenes se siguen calculando y quedan en el registro, sin mandarse.
+SOLO_OPERAR = True
+
+
 def enviar(msg, mandar=True, encabezado=None):
     print("\n" + (encabezado + "\n" if encabezado else "") + msg, flush=True)
     if mandar:
@@ -2877,7 +2882,7 @@ def _decidir_tf(mem, nombre, clave, tf, eventos, mandar, ahora, comun):
     bloqueo_capital = motivo_sin_capital(mem, nombre, abs(p["entrada"] - p["sl"]) * v)
     if bloqueo_capital:
         enviar("📋 SEÑAL SOLO PARA MIRAR (no la cuento como operación)\n" + texto_decision(nombre, dec, L, mem.d["capital"])
-               + f"\n⛔ {bloqueo_capital}", mandar, encabezado=franja(dec["dir"], operar=False))
+               + f"\n⛔ {bloqueo_capital}", mandar and not SOLO_OPERAR, encabezado=franja(dec["dir"], operar=False))
         return 1, False
     enviar(texto_decision(nombre, dec, L, mem.d["capital"]), mandar, encabezado=franja(dec["dir"]) + f" · {NTF}")
     if ahora is None:
@@ -2977,7 +2982,7 @@ def tfs_activos(mem, nombre, clave, mandar=True):
                   for tf in TFS_JEFA if tf != "15m"]
         enviar((f"⏱ {nombre}: opero en {', '.join(bd.NOMBRE_TF[t] for t in activas)} · " if activas else
                 f"👀 {nombre}: lo vigilo sin operar (aún no gana en su examen) · ")
-               + ("" if "15m" in activas else "15M ❌ · ") + " · ".join(partes), mandar)
+               + ("" if "15m" in activas else "15M ❌ · ") + " · ".join(partes), mandar and not SOLO_OPERAR)
     mem.d["tfs"][nombre] = activas
     return activas
 
@@ -3005,7 +3010,7 @@ def examen_cacheado(mem, nombre, clave, mandar=True, horas=12):
                            + [k for k in ("enjambre", "intradia", "transformer", "flujo", "meta", "trailing", "calma", "squeeze",
                                           "velas", "estacional") if ((r or {}).get(k) or {}).get("usa")])
     if res and (not x or usa(x.get("res")) != usa(res)):
-        enviar(texto_examen(nombre, res), mandar)
+        enviar(texto_examen(nombre, res), mandar and not SOLO_OPERAR)
     exs[nombre] = {"t": time.time(), "res": res}
     print(f"  {nombre}: examen en línea → usa {', '.join(usa(res)) or 'ninguna pieza nueva'}", flush=True)
     return res
@@ -3212,7 +3217,7 @@ def correr_jefa(a):
                f"riesgo {CAPITAL['riesgo_pct']:g}% por operación, máximo {CAPITAL['max_stops_dia']} stops al día.\n"
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
-               "🧭 Brújula cada 4 horas en 15m, 1H, 4H y 1D: hacia dónde va, % de acierto real y hasta dónde llega.\n"
+               "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
@@ -3220,10 +3225,10 @@ def correr_jefa(a):
         try:
             print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)     # primero las entradas: sin demora
             ronda_estrella(mem, a.enviar)
-            ronda_brujula(mem, a.enviar)
-            lecturas_programadas(mem, a.enviar)
-            noticias_importantes(mem, a.enviar)
-            resumen_algoritmos(mem, a.enviar)
+            ronda_brujula(mem, a.enviar and not SOLO_OPERAR)     # SOLO_OPERAR: se calcula pero no se manda
+            lecturas_programadas(mem, a.enviar and not SOLO_OPERAR)
+            noticias_importantes(mem, a.enviar)                 # las noticias SI llegan
+            resumen_algoritmos(mem, a.enviar and not SOLO_OPERAR)
             panel_periodico(mem, a.enviar, cada=a.panel)
         except Exception as e:
             print(f"  ! Error en la ronda: {e}", flush=True)
@@ -3290,7 +3295,7 @@ def main():
     ap.add_argument("--minutos", type=float, default=0, help="bucle durante N minutos (GitHub Actions)")
     ap.add_argument("--una-vez", action="store_true")
     ap.add_argument("--ping", action="store_true")
-    ap.add_argument("--panel", type=int, default=5, help="estado de la jefa cada N minutos (0 = no)")
+    ap.add_argument("--panel", type=int, default=0, help="estado de la jefa cada N minutos (0 = no: solo avisos para operar)")
     ap.add_argument("--estado", default="estado_analista.json")
     ap.add_argument("--estado-riki", default="estado_analista_riki.json")
     a = ap.parse_args()
