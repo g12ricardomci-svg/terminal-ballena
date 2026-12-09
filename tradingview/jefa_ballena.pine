@@ -8,6 +8,8 @@
 //   3) GATILLO 15M: retroceso (2 de las 4 velas anteriores en contra) + vela con cuerpo >= 40 % que rompe la anterior.
 //   4) REVERSIÓN a la media cuando no hay entrada de tendencia, y MOMENTUM DE CIERRE (opcional).
 //   5) Seguimiento: SL, TP, break-even en 1R, estadística de resultados y ALERTAS para el móvil.
+// 6) 🧭 BRÚJULA: todo unido en una sola flecha (hacia dónde va, % de acierto medido en el propio gráfico,
+//    sensores, y hasta dónde llega +1/+2 ATR en cuántas velas). Va al final del código.
 // Lo que NO puede hacer TradingView (y sí la jefa en Python): noticias, Polymarket, opciones, ballenas, el modelo
 // y el EXAMEN que elige solo las piezas que ganan en cada mercado. Aquí esas piezas se encienden a mano.
 //@version=6
@@ -702,3 +704,154 @@ if barstate.islast and verPanel and not compacto
          str.tostring(100 * (0.5 + wMax), "#") + "%" + (array.get(dHit, iMax) / array.get(dN, iMax) < 0.5 ? ", al revés" : "") + ")", color.white)
     if verCombo
         fila(15, "⭐ COMBO", comboTxt(), cD > 0 ? color.lime : cD < 0 ? color.red : color.yellow)
+
+// ───────────────────────────── 🧭 BRÚJULA: TODO UNIDO EN UNA SOLA FLECHA (hacia dónde va, con su %)
+// Une las piezas que pasaron el examen con precios reales (2025 · 2026-1 · 2026-2):
+//   ⭐ COMBO (peso 3) · Lectura de tendencias (1) · Mil ojos: tendencias de 3 temporalidades + la del gráfico (1)
+//   Ruptura real de 24 h (cierra fuera del máx/mín: ganó en Oro y Nasdaq) (1) · Efecto noche en índices y oro (0,5)
+// + 🚦 semáforo de sensores para esa dirección (Bitcoin 5d, Bitcoin tranquilo, crédito HYG/IEF, VVIX, ETH/BTC).
+// El % NO es inventado: la brújula se examina sola en este gráfico (¿acertó la dirección a N velas?) y muestra
+// su acierto real por fuerza, y cuántas velas tardó de media en llegar a +1 ATR.
+G8 = "🧭 Brújula (todo unido)"
+verBru   = input.bool(true, "Mostrar la brújula", group = G8)
+bruH     = input.int(8, "Examinar la dirección a (velas)", minval = 2, maxval = 48, group = G8)
+bruNivel = input.bool(true, "Dibujar hasta dónde llega (+1 y +2 ATR)", group = G8)
+
+// sensores diarios (día anterior ya cerrado, igual que el examen)
+lo_ = barmerge.lookahead_on
+btc5   = request.security("BITSTAMP:BTCUSD", "D", (close / close[5] - 1)[1], lookahead = lo_, ignore_invalid_symbol = true)
+btcVol = request.security("BITSTAMP:BTCUSD", "D", ta.stdev(math.log(close / close[1]), 10)[1], lookahead = lo_, ignore_invalid_symbol = true)
+hyg5   = request.security("AMEX:HYG", "D", (close / close[5])[1], lookahead = lo_, ignore_invalid_symbol = true)
+ief5   = request.security("NASDAQ:IEF", "D", (close / close[5])[1], lookahead = lo_, ignore_invalid_symbol = true)
+vvix   = request.security("CBOE:VVIX", "D", close[1], lookahead = lo_, ignore_invalid_symbol = true)
+ethbtc = request.security("BINANCE:ETHBTC", "D", math.log(close / close[5])[1], lookahead = lo_, ignore_invalid_symbol = true)
+semaforo(float d) =>
+    lado = familia == "oro" ? -d : d
+    int p = 0
+    int n = 0
+    if not na(btc5)
+        n += 1
+        p += math.sign(btc5) * lado > 0 ? 1 : 0
+    if not na(btcVol)
+        n += 1
+        p += btcVol <= 0.0202 ? 1 : 0
+    if not na(hyg5) and not na(ief5)
+        n += 1
+        p += math.sign(hyg5 / ief5 - 1) * lado > 0 ? 1 : 0
+    if not na(vvix)
+        n += 1
+        p += vvix <= 98.7 ? 1 : 0
+    if not na(ethbtc)
+        n += 1
+        p += ethbtc > -0.00646 ? 1 : 0
+    [p, n]
+
+// votos
+var float rupDir = 0.0
+var int rupIni = 0
+hi24 = ta.highest(high, 24)[1]
+lo24 = ta.lowest(low, 24)[1]
+if close > hi24
+    rupDir := 1.0
+    rupIni := bar_index
+else if close < lo24
+    rupDir := -1.0
+    rupIni := bar_index
+vRup  = bar_index - rupIni <= 24 ? rupDir : 0.0
+hUTC  = hour(time, "UTC")
+vNoche = (familia == "indice" or familia == "oro") and (hUTC >= 20 or hUTC < 14) ? 1.0 : 0.0
+vCombo = cD != 0 ? cD : comboDir
+vOjos  = math.sign(nz(t1D) + nz(t4H) + nz(t1H) + fondo)
+bruS   = 3 * vCombo + nz(sLec) + vOjos + vRup + 0.5 * vNoche
+bruW   = 6.5
+bruDir = math.abs(bruS) >= 1 ? math.sign(bruS) : 0.0
+bruFza = math.abs(bruS) / bruW * 100                       // acuerdo de las piezas (0-100 %)
+bruB   = math.abs(bruS) >= 3.5 ? 2 : math.abs(bruS) >= 2 ? 1 : 0
+[semP, semN] = semaforo(bruDir)
+
+// la brújula se examina sola en este gráfico
+var array<int>   pI = array.new<int>()
+var array<float> pD = array.new<float>()
+var array<float> pP = array.new<float>()
+var array<float> pA = array.new<float>()
+var array<int>   pB = array.new<int>()
+var array<int>   pT = array.new<int>()
+var array<float> bHit = array.from(0.0, 0.0, 0.0)
+var array<float> bN   = array.from(0.0, 0.0, 0.0)
+var array<float> bLlega = array.from(0.0, 0.0, 0.0)
+var array<float> bVelas = array.from(0.0, 0.0, 0.0)
+var int ultReg = 0
+if barstate.isconfirmed
+    if array.size(pI) > 0
+        for k = array.size(pI) - 1 to 0
+            edad = bar_index - array.get(pI, k)
+            dk = array.get(pD, k)
+            if array.get(pT, k) < 0 and dk * ((dk > 0 ? high : low) - array.get(pP, k)) >= array.get(pA, k)
+                array.set(pT, k, edad)
+            if edad == bruH
+                b = array.get(pB, k)
+                array.set(bN, b, array.get(bN, b) + 1)
+                array.set(bHit, b, array.get(bHit, b) + (dk * (close - array.get(pP, k)) > 0 ? 1 : 0))
+            if edad >= math.max(bruH, 32)
+                b = array.get(pB, k)
+                if array.get(pT, k) >= 0
+                    array.set(bLlega, b, array.get(bLlega, b) + 1)
+                    array.set(bVelas, b, array.get(bVelas, b) + array.get(pT, k))
+                array.remove(pI, k)
+                array.remove(pD, k)
+                array.remove(pP, k)
+                array.remove(pA, k)
+                array.remove(pB, k)
+                array.remove(pT, k)
+    if bruDir != 0 and bar_index - ultReg >= 4 and atr > 0
+        array.push(pI, bar_index)
+        array.push(pD, bruDir)
+        array.push(pP, close)
+        array.push(pA, atr)
+        array.push(pB, bruB)
+        array.push(pT, -1)
+        ultReg := bar_index
+
+alertcondition(bruDir != 0 and bruDir != bruDir[1], "🧭 Brújula cambia de dirección", "🧭 La brújula de la Jefa cambió en {{ticker}}")
+
+var label bruLbl = na
+var line bruL1 = na
+var line bruL2 = na
+if barstate.islast and verBru
+    label.delete(bruLbl)
+    line.delete(bruL1)
+    line.delete(bruL2)
+    nB_ = array.get(bN, bruB)
+    acierto = nB_ > 0 ? 100 * array.get(bHit, bruB) / nB_ : na
+    nFin = array.get(bLlega, bruB)
+    velas1 = nFin > 0 ? array.get(bVelas, bruB) / nFin : na
+    fzaTxt = bruB == 2 ? "FUERTE" : bruB == 1 ? "MEDIA" : "DÉBIL"
+    string txt = ""
+    color col = color.yellow
+    if bruDir == 0
+        txt := "🧭 SIN DIRECCIÓN CLARA\n⏸ no operes: las piezas no se ponen de acuerdo"
+    else
+        sube = bruDir > 0
+        ok = semN < 4 or semP >= 3
+        correcta = ok and bruB >= 1 and (na(acierto) or acierto > 50)
+        col := sube ? color.lime : color.red
+        txt := (correcta ? "✅ DIRECCIÓN CORRECTA: " : "🧭 Dirección: ") + (sube ? "SUBE ▲ COMPRA" : "BAJA ▼ VENTA") +
+             "\nFuerza " + fzaTxt + " · acuerdo " + str.tostring(bruFza, "#") + "%" +
+             "\nAcertó " + (na(acierto) ? "midiendo" : str.tostring(acierto, "#") + "% de " + str.tostring(nB_, "#") + " veces") +
+             " a " + str.tostring(bruH) + " velas" +
+             (semN >= 4 ? "\n🚦 Sensores " + str.tostring(semP) + "/" + str.tostring(semN) + (semP >= 3 ? " ✅" : " ❌ frena") : "") +
+             "\n⭐ COMBO " + (vCombo != 0 ? flecha(vCombo) : "·") + " · Lectura " + flecha(nz(sLec)) + " · Ojos " + flecha(vOjos) +
+             " · Ruptura " + flecha(vRup) + (vNoche > 0 ? " · 🌙 noche ▲" : "") +
+             "\n+1 ATR → " + str.tostring(close + bruDir * atr, format.mintick) + " (" + pctTxt(close + bruDir * atr, close) + ")" +
+             (na(velas1) ? "" : " en ~" + str.tostring(velas1, "#") + " velas (" + str.tostring(100 * nFin / math.max(nB_, 1), "#") + "% llegó)") +
+             "\n+2 ATR → " + str.tostring(close + 2 * bruDir * atr, format.mintick) + " (" + pctTxt(close + 2 * bruDir * atr, close) + ")"
+        if not correcta
+            txt += "\n⏸ aún no es la correcta: " + (not ok ? "los sensores frenan" : bruB == 0 ? "fuerza débil" : "en este gráfico no acierta")
+            col := color.new(color.yellow, 0)
+        if bruNivel
+            vel = na(velas1) ? 8 : math.max(int(velas1), 2)
+            bruL1 := line.new(bar_index, close, bar_index + vel, close + bruDir * atr, color = col, width = 2, style = line.style_arrow_right)
+            bruL2 := line.new(bar_index, close + 2 * bruDir * atr, bar_index + 2 * vel, close + 2 * bruDir * atr, color = color.new(col, 50),
+                 width = 1, style = line.style_dashed)
+    bruLbl := label.new(bar_index + 2, bruDir >= 0 ? high + atr : low - atr, txt, style = label.style_label_left, color = color.new(#0b0f19, 0),
+         textcolor = col, size = size.normal)
