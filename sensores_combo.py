@@ -110,7 +110,7 @@ def semaforo(d, nombre, ahora=None, S=None):
 # cuentan si el movimiento es CLARO (mas de 0,25 desviaciones de su propio ultimo ano). Con 4 o mas de 6 = FUERTE.
 # Examen con precios reales (R por COMBO):          hasta 2025 | 2026-1 | 2026-2
 #   semaforo instalado >=3 (entra)                     +0,30R    | +0,46R | +0,36R
-#   adaptado FUERTE >=4                                +0,36R    | +1,06R | +0,54R   (51 % | 71 % | 54 % ganadas)
+#   adaptado FUERTE >=4                                +0,36R    | +1,06R | +0,54R   (codigo instalado: +0,38R | +1,01R | +0,46R)
 #   adaptado < 4                                       +0,13R    | +0,16R | +0,06R
 # No cambia quien entra: solo marca los COMBO de mas calidad.
 FUERTE_MIN, FUERZA_SD, VENTANA = 4, 0.25, 250
