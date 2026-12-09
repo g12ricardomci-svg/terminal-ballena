@@ -177,6 +177,70 @@ def texto_aviso(nombre, L, valor_001=None):
     return t + "\nEs la misma brújula del gráfico. Vale más cuando coincide con el ⭐ COMBO."
 
 
+SEG_TF = {"15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
+
+
+def seguir(mem, nombre, h15, enviar, mandar=True):
+    """Sigue cada aviso ✅ con las velas cerradas de 15m y avisa cuando SE CUMPLE: meta 1, meta 2 o SL.
+    Si en la misma vela toca la meta y el SL, cuenta el SL (lo prudente)."""
+    vivas = mem.d.setdefault("brujula_vivas", [])
+    marc = mem.d.setdefault("brujula_marcador", {"n": 0, "m1": 0, "m2": 0, "sl": 0, "nada": 0})
+    if h15 is None or not len(h15):
+        return 0
+    n_env, quedan = 0, []
+    for v in vivas:
+        if v["nombre"] != nombre:
+            quedan.append(v)
+            continue
+        d, tfn = v["dir"], NOMBRE_TF[v["tf"]]
+        cab = f"{'🟢 COMPRA' if d > 0 else '🔴 VENTA'} {nombre} ({tfn}) · aviso a {bd.fmt(v['c'])}"
+        nuevas = h15[h15.index > pd.Timestamp(v["t"], unit="s", tz="UTC")]
+        fin = None
+        for ts, x in nuevas.iterrows():
+            hi, lo = float(x["high"]), float(x["low"])
+            toca = (lambda nivel: hi >= nivel) if d > 0 else (lambda nivel: lo <= nivel)
+            contra = (lambda nivel: lo <= nivel) if d > 0 else (lambda nivel: hi >= nivel)
+            velas = max(1, round((ts.timestamp() + 900 - v["t"]) / SEG_TF[v["tf"]]))
+            if not v.get("m1_ok"):
+                if contra(v["st"]):
+                    fin = ("sl", f"🛑 NO SE CUMPLIÓ · {cab}\nTocó el SL {bd.fmt(v['st'])}: esta vez se equivocó. Si entraste, ya "
+                                 f"saliste con la pérdida pequeña que estaba prevista.")
+                    break
+                if toca(v["m1"]):
+                    v["m1_ok"] = True
+                    marc["m1"] += 1
+                    enviar(f"🎯 ¡SE CUMPLIÓ! · {cab}\nLlegó a la META 1 {bd.fmt(v['m1'])} en ~{velas} velas de {tfn}.\n"
+                           f"👉 Si entraste: cobra la mitad o sube el SL a la entrada ({bd.fmt(v['c'])}) y deja correr "
+                           f"a la meta 2 {bd.fmt(v['m2'])}.", mandar)
+                    n_env += 1
+            if v.get("m1_ok"):
+                if toca(v["m2"]):
+                    marc["m2"] += 1
+                    fin = ("m2", f"🎯🎯 ¡META 2 CUMPLIDA! · {cab}\nLlegó a {bd.fmt(v['m2'])} en ~{velas} velas de {tfn}. "
+                                 f"Cierra lo que te quede: operación completa ✅")
+                    break
+                if contra(v["c"]):
+                    fin = ("ok", None)                  # volvio a la entrada tras la meta 1: sale sin riesgo, sin mensaje
+                    break
+        if fin is None and h15.index[-1].timestamp() + 900 - v["t"] > 4 * TFS[v["tf"]][0] * SEG_TF[v["tf"]]:
+            fin = ("nada", None if v.get("m1_ok") else
+                   f"⌛ SE ACABÓ EL PLAZO · {cab}\nNo llegó ni a la meta 1 ni al SL. Si sigue abierta, ciérrala.")
+        if fin is None:
+            quedan.append(v)
+            continue
+        if fin[0] == "sl":
+            marc["sl"] += 1
+        elif fin[0] == "nada" and not v.get("m1_ok"):
+            marc["nada"] += 1
+        if fin[1]:
+            ac = 100 * marc["m1"] / marc["n"] if marc["n"] else 0
+            enviar(fin[1] + f"\n📊 Marcador en vivo de la brújula: {marc['m1']} de {marc['n']} llegaron a la meta 1 "
+                            f"({ac:.0f}%) · {marc['m2']} a la meta 2 · {marc['sl']} SL", mandar)
+            n_env += 1
+    mem.d["brujula_vivas"] = quedan
+    return n_env
+
+
 def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, diario=None, nombres=None,
           resumen=False, valor_001=None, cada_min=15):
     """Cada 15 min: avisa por Telegram cuando un mercado/temporalidad pasa a ✅ DIRECCION CORRECTA (una vez por
@@ -209,6 +273,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, d
             lect = {"15m": leer(h15, "15m", fam, nombre, d1, 0, ahora), "1h": leer(h1, "1h", fam, nombre, d1, cd, ahora),
                     "4h": leer(h4, "4h", fam, nombre, d1, 0, ahora), "1d": leer(d1, "1d", fam, nombre, d1, 0, ahora)}
             lineas.append(texto_mercado(nombre, lect))
+            n_av += seguir(mem, nombre, h15, enviar, mandar)
             est = estado.setdefault(nombre, {})
             for tf, L in lect.items():
                 if L is None:
@@ -217,6 +282,11 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, d
                 if ok and est.get(tf) != ok:
                     enviar(texto_aviso(nombre, L, valor_001), mandar)
                     n_av += 1
+                    if h15 is not None and len(h15):             # lo sigo para avisar cuando se cumpla
+                        mem.d.setdefault("brujula_vivas", []).append(
+                            {"nombre": nombre, "tf": tf, "dir": L["dir"], "c": L["c"], "m1": L["m1"], "m2": L["m2"],
+                             "st": L["st"], "t": h15.index[-1].timestamp()})
+                        mem.d.setdefault("brujula_marcador", {"n": 0, "m1": 0, "m2": 0, "sl": 0, "nada": 0})["n"] += 1
                 est[tf] = ok
         except Exception as e:  # noqa: BLE001
             print(f"  ! brújula {nombre}: {e}", flush=True)
