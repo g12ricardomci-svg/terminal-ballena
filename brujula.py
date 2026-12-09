@@ -242,7 +242,7 @@ def seguir(mem, nombre, h15, enviar, mandar=True):
 
 
 def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, diario=None, nombres=None,
-          resumen=False, valor_001=None, cada_min=15):
+          resumen=False, valor_001=None, cada_min=15, tfs_aviso=("15m", "1h")):
     """Cada 15 min: avisa por Telegram cuando un mercado/temporalidad pasa a ✅ DIRECCION CORRECTA (una vez por
     cambio). `resumen=True` manda ademas el resumen de todas las temporalidades cada 4 horas."""
     t = time.time() if ahora is None else pd.Timestamp(ahora).timestamp()
@@ -270,13 +270,14 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, mercados=None, d
             if d1 is not None and len(d1) > 1:
                 d1 = d1.iloc[:-1]
             cd = combo.get(nombre, {}).get("dir", 0)
-            lect = {"15m": leer(h15, "15m", fam, nombre, d1, 0, ahora), "1h": leer(h1, "1h", fam, nombre, d1, cd, ahora),
-                    "4h": leer(h4, "4h", fam, nombre, d1, 0, ahora), "1d": leer(d1, "1d", fam, nombre, d1, 0, ahora)}
+            datos = {"15m": (h15, 0), "1h": (h1, cd), "4h": (h4, 0), "1d": (d1, 0)}
+            lect = {tf: (leer(datos[tf][0], tf, fam, nombre, d1, datos[tf][1], ahora) if (resumen or tf in tfs_aviso)
+                         else None) for tf in TFS}          # Riki: solo avisos de 15m y 1H
             lineas.append(texto_mercado(nombre, lect))
             n_av += seguir(mem, nombre, h15, enviar, mandar)
             est = estado.setdefault(nombre, {})
             for tf, L in lect.items():
-                if L is None:
+                if L is None or tf not in tfs_aviso:
                     continue
                 ok = L["dir"] if L["correcta"] else 0
                 if ok and est.get(tf) != ok:
