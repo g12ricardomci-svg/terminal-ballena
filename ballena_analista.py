@@ -3212,6 +3212,7 @@ def correr_jefa(a):
                f"riesgo {CAPITAL['riesgo_pct']:g}% por operación, máximo {CAPITAL['max_stops_dia']} stops al día.\n"
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
+               "🧭 Brújula cada 4 horas en 15m, 1H, 4H y 1D: hacia dónde va, % de acierto real y hasta dónde llega.\n"
                "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
                a.enviar)
     while True:
@@ -3219,6 +3220,7 @@ def correr_jefa(a):
         try:
             print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)     # primero las entradas: sin demora
             ronda_estrella(mem, a.enviar)
+            ronda_brujula(mem, a.enviar)
             lecturas_programadas(mem, a.enviar)
             noticias_importantes(mem, a.enviar)
             resumen_algoritmos(mem, a.enviar)
@@ -3255,6 +3257,21 @@ def ronda_estrella(mem, mandar=True, ahora=None):
         return n
     except Exception as e:
         print(f"  ! ⭐ COMBO: {e}", flush=True)
+        return 0
+
+
+def ronda_brujula(mem, mandar=True, ahora=None):
+    """🧭 Brújula (lo mismo que en TradingView): dirección, % de acierto real y meta en 15m, 1H, 4H y 1D, cada 4 horas."""
+    try:
+        import brujula as bj
+        import combo_estrella as ce
+        n = bj.ronda(mem, enviar, mandar, ahora, registrar=registrar, mercados={**MERCADOS, **COMBO_EXTRA},
+                     diario=ce.diario, nombres=list(ce.MERCADOS_COMBO))
+        if n:
+            print("  -> 🧭 Brújula enviada", flush=True)
+        return n
+    except Exception as e:
+        print(f"  ! 🧭 Brújula: {e}", flush=True)
         return 0
 
 

@@ -1004,3 +1004,38 @@ def test_sombra_ballenas_aprende_a_cual_creer():
     p = sb.pesos(mem, "NASDAQ 100")
     assert p["ballena Riki CRT"] > 1.5 and p["ballena Pips CRT"] < 0.5
     assert "Riki CRT" in sb.ranking(mem).split("\n")[1]
+
+
+def test_brujula_todas_las_temporalidades(monkeypatch):
+    import brujula as bj
+    monkeypatch.setattr(bj.sc, "semaforo", lambda *a, **k: (4, 6, ""))
+    from unittest import mock
+    rng = np.random.default_rng(3)
+
+    def velas(freq, n):
+        idx = pd.date_range("2026-01-05", periods=n, freq=freq, tz="UTC")
+        c = 100 + np.cumsum(rng.normal(0.02, 0.5, n))
+        return pd.DataFrame({"open": c, "high": c + 0.4, "low": c - 0.4, "close": c, "volume": 1.0}, index=idx)
+    h15, h1, d1 = velas("15min", 3000), velas("1h", 2000), velas("1D", 400)
+    L = bj.leer(h1, "1h", "indice", "S&P 500", d1, combo_dir=1)
+    assert L["dir"] in (-1, 0, 1) and L["n"] >= 0
+    if L["dir"]:
+        assert (L["m1"] - L["c"]) * L["dir"] > 0 and (L["st"] - L["c"]) * L["dir"] < 0
+    assert bj.leer(h1.iloc[:50], "1h", "indice", "S&P 500") is None
+
+    class Mem:
+        d = {"combo": {"S&P 500": {"dir": 1}}}
+        def guardar(self):
+            pass
+    enviados = []
+    mem = Mem()
+    with mock.patch.object(bj.bd, "historial", side_effect=lambda c, tf: h15 if tf == "15m" else h1), \
+         mock.patch.object(bj.bd, "solo_cerradas", side_effect=lambda df, tf, a=None: df), \
+         mock.patch.object(bj.bd, "mercado_abierto", return_value=True):
+        n = bj.ronda(mem, lambda m, mandar=True: enviados.append(m), True, "2026-06-01 12:00",
+                     registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")},
+                     diario=lambda t: d1)
+        assert n == 1 and "BRÚJULA" in enviados[0] and "4H" in enviados[0] and "1D" in enviados[0]
+        assert bj.ronda(mem, lambda m, mandar=True: enviados.append(m), True, "2026-06-01 13:00",
+                        registrar=lambda x: x, mercados={"S&P 500": (None, "ES=F", None, "indice")},
+                        diario=lambda t: d1) == 0          # una sola vez cada 4 horas
