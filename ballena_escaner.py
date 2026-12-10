@@ -331,6 +331,52 @@ def que_hacer_lectura(x, lado):
             "(no persigas la vela grande). SL detrás del último retroceso · TP en la 1ª zona. Lote mínimo.")
 
 
+def _px(v):
+    v = float(v)
+    return f"{v:,.2f}" if abs(v) >= 100 else (f"{v:.3f}" if abs(v) >= 10 else f"{v:.5f}")
+
+
+def plan_lectura(x, lado):
+    """📍 Entrada, SL y TP del aviso. Rebote: TP = media 50 · tendencia: TP = 1ª zona (TP2 = 2ª zona).
+    SL detrás del extremo de las últimas 20 velas (+0,1 ATR), entre 1 y 3 ATR. None si no hay lado claro."""
+    c, a = x.get("close"), x.get("atr", 0)
+    if c is None or not a > 0:
+        return None
+    if lado == 1:
+        dm = x.get("dist_m", 0.0)
+        if abs(dm) < 0.5:
+            return None                                   # pegado a la media: no hay lado
+        d = -1 if dm > 0 else 1
+        tp, tp2 = x["media50"], None
+    else:
+        d = x.get("dir_t", 0)
+        if d == 0:
+            return None
+        ext = x["max50"] if d > 0 else x["min50"]
+        tp = ext if (ext - c) * d > 0.3 * a else c + d * 2 * a
+        tp2 = max(tp, c + 2 * a) + a if d > 0 else min(tp, c - 2 * a) - a
+    ext_sl = x["min20"] if d > 0 else x["max20"]
+    riesgo_ = min(max(abs(c - ext_sl) + 0.1 * a, 1.0 * a), 3.0 * a)
+    sl = c - d * riesgo_
+    return {"dir": d, "entrada": c, "sl": sl, "tp": tp, "tp2": tp2, "rr": abs(tp - c) / riesgo_}
+
+
+def plan_txt(p):
+    if not p:
+        return "📍 Sin entrada todavía: el precio está pegado a la media; espera que se aleje."
+    c = p["entrada"]
+    pct = lambda v: f"{(v / c - 1) * 100:+.2f}%"
+    t = (f"📍 {'🟢 COMPRA ▲' if p['dir'] > 0 else '🔴 VENTA ▼'}\n"
+         f"   Entrada {_px(c)}\n"
+         f"   🛑 SL {_px(p['sl'])} ({pct(p['sl'])})\n"
+         f"   ✅ TP {_px(p['tp'])} ({pct(p['tp'])}) · R:R 1:{p['rr']:.1f}")
+    if p.get("tp2") is not None:
+        t += f"\n   ✅ TP2 {_px(p['tp2'])} ({pct(p['tp2'])})"
+    if p["rr"] < 1:
+        t += "\n   ⚠️ El TP queda más cerca que el SL: mejor esperar un precio mejor."
+    return t
+
+
 def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tfs=TF_LECTURAS):
     """🟢 Avisos de lectura clara con confianza ALTA, por mercado y temporalidad (velas cerradas)."""
     import ballena_dorada as bd
@@ -372,7 +418,7 @@ def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres
                        + (f"🔄 REBOTE claro · {v}/4 votos de rebote" if lado == 1 else f"📈 TENDENCIA clara · {4 - v}/4 votos de tendencia")
                        + f" · índice {indice(x):+.0f}\n")
                 multi = multi_tf({t2: dfs[t2] for t2 in tfs})
-                enviar(cab + texto(x, 0, multi).replace(f"🧭 {consejo(modo(x), 0, x['panico'] >= P_PANICO)}",
+                enviar(cab + plan_txt(plan_lectura(x, lado)) + "\n" + texto(x, 0, multi).replace(f"🧭 {consejo(modo(x), 0, x['panico'] >= P_PANICO)}",
                                                         f"🧭 QUÉ HACER: {que_hacer_lectura(x, lado)}")
                        + "\n⚠️ El índice es un resumen: todavía no pasó el examen con precios reales como señal.", mandar)
                 n_env += 1
