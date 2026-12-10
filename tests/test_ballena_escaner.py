@@ -129,3 +129,14 @@ def test_ronda_lecturas_solo_confianza_alta(monkeypatch):
     assert be.ronda_lecturas(mem, envia, **kw) == 0          # misma vela: nada
     datos["df"] = velas(e[1:] - 0.8 * e[:-1], inicio="2026-01-01 01:00")
     assert be.ronda_lecturas(mem, envia, **kw) == 0          # sigue igual: no repite
+
+
+def test_solo_riesgo_verde_y_mercados():
+    g = np.random.default_rng(2)
+    e = g.normal(0, 0.001, 1201)
+    x = be.medir_tv(velas(e[1:] - 0.8 * e[:-1]))
+    assert be.lectura_clara(x) == 1
+    assert be.lectura_clara(dict(x, vol=1.8)) == 0          # riesgo alto: no avisa
+    assert be.lectura_clara(dict(x, panico=0.9)) == 0       # pánico: no avisa
+    import ballena_analista as a
+    assert not set(a.ESCANER_FUERA) & set(a.ESCANER_MERCADOS) and len(a.ESCANER_MERCADOS) == 15

@@ -81,6 +81,9 @@ BRUJULA_MERCADOS = ["EUR/USD", "Bitcoin", "USD/CAD", "Oro (XAU)", "S&P 500", "Do
                     "AUD/USD", "NZD/USD", "USD/CHF", "NASDAQ 100", "Plata (XAG)", "Petróleo WTI"]
 # 🐋🔬 BALLENA ESCÁNER (pedido del usuario, 10-dic-2026): analiza TODOS los mercados del bot (los 18).
 ESCANER_MERCADOS = list(dict.fromkeys(BRUJULA_MERCADOS + list(MERCADOS) + list(COMBO_EXTRA) + list(BRUJULA_EXTRA)))
+# 🔕 Pedido del usuario (10-dic-2026): el Ballena Escáner ya no lee Petróleo, Plata ni Russell (para volver: vaciar la lista)
+ESCANER_FUERA = ["Petróleo WTI", "Plata (XAG)", "Russell 2000"]
+ESCANER_MERCADOS = [m for m in ESCANER_MERCADOS if m not in ESCANER_FUERA]
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
 EXTRA_DORADA = {"Russell 2000": {"tipo": "indice", "yf": "RTY=F", "spread": 0.4, "valor": 0.01},   # US2000 en Vantage
                 "S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
@@ -3228,10 +3231,10 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Ahora SOLO te llegan dos cosas: ⭐ COMBO (entrada y salida) y 🐋🔬 BALLENA ESCÁNER.\n"
-               "🟪 🐋🔬 BALLENA ESCÁNER (TODOS los mercados: Oro, Plata, Petróleo, Nasdaq, Dow, S&P, Russell, DAX, FTSE, Bitcoin, Ethereum y 7 pares de forex, en 15m como el gráfico): señal CRT con "
+               "🟪 🐋🔬 BALLENA ESCÁNER (15 mercados: Oro, Nasdaq, Dow, S&P, DAX, FTSE, Bitcoin, Ethereum y 7 pares de forex): señal CRT con "
                "activación, SL, TP, objetivo del rango y la 🔬 naturaleza del mercado (rebote/tendencia, régimen calma/pánico) "
                "+ aviso cuando un mercado entra en 😰 pánico o vuelve a la calma · es contexto, lote mínimo.\n"
-               "🟢 Escáner CONFIANZA ALTA: en 5m, 15m y 1H, solo cuando los votos son claros (3/4-4/4 rebote o 1/4-0/4 tendencia).\n"
+               "🟢 Escáner CONFIANZA ALTA: en 5m, 15m y 1H, solo cuando los votos son claros (3/4-4/4 rebote o 1/4-0/4 tendencia) y el riesgo está 🟢 NORMAL.\n"
                "🔕 Jefa, ruptura de oro, brújula, noticias y paneles siguen calculando en silencio.",
                a.enviar)
     while True:

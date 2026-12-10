@@ -302,11 +302,12 @@ def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(
 # (3/4 o 4/4 de rebote · 1/4 o 0/4 = tendencia) y el índice dice lo mismo. Un aviso por episodio, con espera mínima.
 TF_LECTURAS = ("5m", "15m", "1h")   # 5m vuelto a poner a pedido del usuario (10-dic-2026)
 ESPERA_VELAS = 24          # mínimo de velas entre dos avisos del mismo mercado y temporalidad
+SOLO_RIESGO_VERDE = True   # pedido del usuario (10-dic-2026): solo avisar con riesgo 🟢 NORMAL (sin pánico ni vol. rara)
 
 
 def lectura_clara(x):
     """1 = rebote claro · -1 = tendencia clara · 0 = no avisar."""
-    if not x or confianza(x) != 2:
+    if not x or confianza(x) != 2 or (SOLO_RIESGO_VERDE and riesgo(x) != 0):
         return 0
     v, m = votos(x), modo(x)
     if v >= 3 and m == 1:
