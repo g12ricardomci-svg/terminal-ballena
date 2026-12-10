@@ -9,17 +9,17 @@
 //     a favor y cierra de vuelta. Entrada al cierre · SL detrás del barrido (0,1 ATR, mínimo 0,2 ATR) · TP 1:2.
 //
 //  🔬 ESCÁNER (velas YA CERRADAS de la temporalidad del escáner, 1H por defecto, ventana de 512 velas):
-//     • Hurst (DFA) corregido: se le resta el Hurst que da un paseo al azar del mismo tamaño.
+//     • Hurst (varianza agregada, versión ligera) corregido: se le resta el Hurst que da un paseo al azar del mismo tamaño.
 //          < 0 → el precio tiende a REBOTAR · > 0 → tiende a SEGUIR (tendencia)
 //     • Variance Ratio (Lo y MacKinlay, q = 4): < 1 rebote · > 1 tendencia
 //     • Autocorrelación (lag 1, 200 velas): < 0 rebote · > 0 tendencia
 //     • Eficiencia de Kaufman (20 velas): 0 = serrucho · 1 = línea recta
+//          y comparada con SU PROPIO PROMEDIO de 500 velas (lo que recomienda la literatura, no un número fijo)
 //     • Entropía de permutación (orden 3, 200 velas): 1 = azar puro · más baja = hay orden
-//          y comparada con SU PROPIA MEDIANA de 500 velas (lo que recomienda la literatura, no un número fijo)
-//     • Volatilidad relativa: ATR 14 / su mediana de 500 velas (>1,5 agitado · <0,7 comprimido)
+//     • Volatilidad relativa: ATR 14 / su promedio de 500 velas (>1,5 agitado · <0,7 comprimido)
 //     • RÉGIMEN 😌 CALMA ↔ 😰 PÁNICO: modelo oculto de Markov de 2 estados (HMM) FILTRADO, vela a vela, solo con el
 //       pasado (sin la trampa del "suavizado" que mira el futuro). Sirve para cuidar el riesgo, no para entrar.
-//     MODO: votos de rebote (Hurst<0, VR<1, autocorr<0, eficiencia bajo su mediana): 3-4 🔄 REBOTE · 2 ⚖️ MIXTO · 0-1 📈 TENDENCIA
+//     MODO: votos de rebote (Hurst<0, VR<1, autocorr<0, eficiencia bajo su promedio): 3-4 🔄 REBOTE · 2 ⚖️ MIXTO · 0-1 📈 TENDENCIA
 //     El CRT es de REVERSIÓN (le conviene 🔄). El ⭐ COMBO es de TENDENCIA (le conviene 📈).
 //
 //  📊 EXAMEN CON PRECIOS REALES (10-dic-2026, 19 mercados, 1H, hasta 2025 | 2026-1 | 2026-2, control del azar):
@@ -32,7 +32,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 //@version=6
 indicator("CRT + Naturaleza del mercado", shorttitle = "CRT 🔬", overlay = true, max_lines_count = 60,
-     max_labels_count = 120, max_boxes_count = 10, max_bars_back = 1200)
+     max_labels_count = 120, max_boxes_count = 10, calc_bars_count = 5000)
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── ENTRADAS
 G1 = "🔬 Escáner"
@@ -40,7 +40,6 @@ tfEsc    = input.timeframe("60", "Temporalidad del escáner", group = G1,
      tooltip = "El examen se hizo con 1H. Si el gráfico es mayor que esta temporalidad, se usa la última lectura.")
 nEsc     = input.int(512, "Ventana (velas)", options = [256, 512], group = G1,
      tooltip = "512 = como el examen. Con menos velas el Hurst se equivoca más (sesgo de muestra pequeña).")
-diasCalc = input.int(45, "Calcular los últimos N días (rendimiento)", minval = 5, maxval = 400, group = G1)
 fondo    = input.bool(true, "Colorear el fondo según el modo", group = G1)
 pPanico  = input.float(0.7, "Régimen: probabilidad para llamar PÁNICO", minval = 0.5, maxval = 0.95, step = 0.05, group = G1)
 
@@ -60,21 +59,47 @@ posTb = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo derec
 tamTb = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── 🔬 ESCÁNER
-// Hurst DFA medio de un paseo al azar (calibrado por simulación, 2.000 series): la "vara de medir"
-hurstAzar(int n) => n == 256 ? 0.496 : 0.504
+plogp(float p) => p > 0 ? p * math.log(p) : 0.0
+
+// Hurst por VARIANZA AGREGADA (sumas de 2, 4, 8, 16 y 32 velas). Al de un paseo al azar del mismo tamaño
+// (calibrado por simulación, 3.000 series) se le resta: es la "vara de medir" del sesgo de muestra pequeña.
+hurstAzar(int n) => n == 256 ? 0.466 : 0.484
 
 escaner(int N) =>
-    float hAdj = na
-    float vr   = na
-    float ac   = na
-    float ent  = na
-    float erV  = math.abs(close - close[20]) / math.sum(math.abs(close - close[1]), 20)
-    float atrS = ta.sma(ta.tr(true), 14)
-    float volV = atrS / ta.median(atrS, 500)
-    float erMed = ta.median(erV, 500)                       // la eficiencia "normal" de ESTE mercado
-    // ── RÉGIMEN: HMM de 2 estados (calma σ baja / pánico σ alta), filtro hacia adelante (solo pasado)
+    // VERSIÓN LIGERA: todo con funciones internas de TradingView (sin bucles), O(1) o casi por vela
     float ret = math.log(close / close[1])
-    float sigB = ta.stdev(ret, 500)
+    float v1  = ta.variance(ret, N)
+    float y2  = math.log(ta.variance(math.sum(ret, 2), N) / (2 * v1))
+    float y4  = math.log(ta.variance(math.sum(ret, 4), N) / (4 * v1))
+    float y8  = math.log(ta.variance(math.sum(ret, 8), N) / (8 * v1))
+    float y16 = math.log(ta.variance(math.sum(ret, 16), N) / (16 * v1))
+    float y32 = math.log(ta.variance(math.sum(ret, 32), N) / (32 * v1))
+    // pendiente de log(varianza relativa) contra log(q): vale 2H − 1
+    float pend = (-2 * y2 - y4 + y16 + 2 * y32) / (10 * math.log(2))
+    float hAdj = 0.5 + 0.5 * pend - hurstAzar(N)
+    float vr   = math.exp(y4)                                   // Variance Ratio q = 4 (Lo y MacKinlay)
+    float ac   = ta.correlation(ret, ret[1], 199)               // autocorrelación lag 1
+    float erV  = math.abs(close - close[20]) / math.sum(math.abs(close - close[1]), 20)
+    float erMed = ta.sma(erV, 500)                              // la eficiencia "normal" de ESTE mercado
+    float atrS = ta.sma(ta.tr(true), 14)
+    float volV = atrS / ta.sma(atrS, 500)
+    // ── Entropía de permutación (orden 3): patrón de las 3 últimas velas, contado en 198 ventanas
+    float pa = ret[2]
+    float pb = ret[1]
+    float pc = ret
+    int rA = (pb < pa ? 1 : 0) + (pc < pa ? 1 : 0)
+    int rB = (pa <= pb ? 1 : 0) + (pc < pb ? 1 : 0)
+    int pid = rA * 3 + rB                                       // 6 patrones posibles: 1, 2, 3, 5, 6, 7
+    float c1 = math.sum(pid == 1 ? 1 : 0, 198)
+    float c2 = math.sum(pid == 2 ? 1 : 0, 198)
+    float c3 = math.sum(pid == 3 ? 1 : 0, 198)
+    float c5 = math.sum(pid == 5 ? 1 : 0, 198)
+    float c6 = math.sum(pid == 6 ? 1 : 0, 198)
+    float c7 = math.sum(pid == 7 ? 1 : 0, 198)
+    float ent = -(plogp(c1 / 198) + plogp(c2 / 198) + plogp(c3 / 198) + plogp(c5 / 198) + plogp(c6 / 198) +
+         plogp(c7 / 198)) / math.log(6)
+    // ── RÉGIMEN: HMM de 2 estados (calma σ baja / pánico σ alta), filtro hacia adelante (solo pasado)
+    float sigB = math.sqrt(v1)
     var float pPan = 0.1
     if not na(ret) and sigB > 0
         float s1 = 0.7 * sigB
@@ -84,109 +109,6 @@ escaner(int N) =>
         float L2 = math.exp(-ret * ret / (2 * s2 * s2)) / s2
         float den = prior * L2 + (1 - prior) * L1
         pPan := den > 0 ? prior * L2 / den : pPan
-    bool calc = bar_index > N + 25 and time >= timenow - diasCalc * 86400000.0
-    if calc
-        // retornos logarítmicos, del más viejo (j = 0) al más nuevo (j = N - 1)
-        array<float> r = array.new<float>(N, 0.0)
-        float media = 0.0
-        for j = 0 to N - 1
-            int k = N - 1 - j
-            float v = math.log(close[k] / close[k + 1])
-            r.set(j, v)
-            media += v
-        media /= N
-        // ── Hurst por DFA: perfil acumulado, tramos de 8 a 128 velas, recta quitada en cada tramo
-        array<float> y = array.new<float>(N, 0.0)
-        float acum = 0.0
-        for j = 0 to N - 1
-            acum += r.get(j) - media
-            y.set(j, acum)
-        float sx = 0.0
-        float sy = 0.0
-        float sxx = 0.0
-        float sxy = 0.0
-        int np = 0
-        for esc = 3 to 7
-            int n = int(math.pow(2, esc))
-            int m = int(math.floor(N / n))
-            if m >= 2
-                float xm = (n - 1) / 2.0
-                float xss = n * (n * n - 1) / 12.0
-                float tot = 0.0
-                for s = 0 to m - 1
-                    float sm = 0.0
-                    for t = 0 to n - 1
-                        sm += y.get(s * n + t)
-                    sm /= n
-                    float b = 0.0
-                    for t = 0 to n - 1
-                        b += (y.get(s * n + t) - sm) * (t - xm)
-                    b /= xss
-                    for t = 0 to n - 1
-                        float res = y.get(s * n + t) - sm - b * (t - xm)
-                        tot += res * res
-                float F = math.sqrt(tot / (m * n))
-                if F > 0
-                    float lx = math.log(n)
-                    float ly = math.log(F)
-                    sx += lx
-                    sy += ly
-                    sxx += lx * lx
-                    sxy += lx * ly
-                    np += 1
-        if np >= 3
-            hAdj := (np * sxy - sx * sy) / (np * sxx - sx * sx) - hurstAzar(N)
-        // ── Variance Ratio q = 4 (sumas de 4 retornos solapadas)
-        float v1 = 0.0
-        for j = 0 to N - 1
-            v1 += math.pow(r.get(j) - media, 2)
-        v1 /= N
-        int ns = N - 3
-        float sMed = 0.0
-        for j = 0 to ns - 1
-            sMed += r.get(j) + r.get(j + 1) + r.get(j + 2) + r.get(j + 3) - 4 * media
-        sMed /= ns
-        float vs = 0.0
-        for j = 0 to ns - 1
-            vs += math.pow(r.get(j) + r.get(j + 1) + r.get(j + 2) + r.get(j + 3) - 4 * media - sMed, 2)
-        vs /= ns
-        vr := v1 > 0 ? vs / (4 * v1) : na
-        // ── Autocorrelación lag 1 y entropía de permutación (últimas 200 velas)
-        int i0 = N - 200
-        float ma = 0.0
-        float mb = 0.0
-        for j = i0 to N - 2
-            ma += r.get(j)
-            mb += r.get(j + 1)
-        ma /= 199
-        mb /= 199
-        float sab = 0.0
-        float saa = 0.0
-        float sbb = 0.0
-        for j = i0 to N - 2
-            float a1 = r.get(j) - ma
-            float b1 = r.get(j + 1) - mb
-            sab += a1 * b1
-            saa += a1 * a1
-            sbb += b1 * b1
-        ac := saa * sbb > 0 ? sab / math.sqrt(saa * sbb) : na
-        array<int> cuenta = array.new<int>(9, 0)
-        for j = i0 to N - 3
-            float pa = r.get(j)
-            float pb = r.get(j + 1)
-            float pc = r.get(j + 2)
-            int rA = (pb < pa ? 1 : 0) + (pc < pa ? 1 : 0)
-            int rB = (pa <= pb ? 1 : 0) + (pc < pb ? 1 : 0)
-            int id = rA * 3 + rB
-            cuenta.set(id, cuenta.get(id) + 1)
-        float H = 0.0
-        int totP = 198
-        for q = 0 to 8
-            int cq = cuenta.get(q)
-            if cq > 0
-                float p = cq / float(totP)
-                H -= p * math.log(p)
-        ent := H / math.log(6)
     [hAdj, vr, ac, erV, ent, volV, erMed, pPan]
 
 escanerCerrado(int N) =>
