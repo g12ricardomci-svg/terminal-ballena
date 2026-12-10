@@ -458,6 +458,42 @@ def mensaje_lectura(nombre, tf, x, lado, p, xs=None):
     return t + "\n⚠️ Lote mínimo (el índice aún no pasó el examen)"
 
 
+CADUCA_VELAS = 96          # si en 96 velas no tocó ni TP ni SL, se cierra el seguimiento
+
+
+def revisar_abierto(ab, df):
+    """✅/❌ Seguimiento de un aviso enviado: mira las velas cerradas DESPUÉS del aviso, en orden.
+    Toca TP → cumplido · toca SL → fallado (si una vela toca los dos, cuenta como fallado: lo prudente).
+    Devuelve ("tp"|"sl"|"caduca", precio, velas) o None si sigue abierto."""
+    post = df[df.index > pd.Timestamp(ab["t"])]
+    d = ab["dir"]
+    for i, (h, l) in enumerate(zip(post.high.to_numpy(float), post.low.to_numpy(float)), 1):
+        sl_hit = l <= ab["sl"] if d > 0 else h >= ab["sl"]
+        tp_hit = h >= ab["tp"] if d > 0 else l <= ab["tp"]
+        if sl_hit:
+            return "sl", ab["sl"], i
+        if tp_hit:
+            return "tp", ab["tp"], i
+    if len(post) >= CADUCA_VELAS:
+        return "caduca", float(post.close.iloc[-1]), len(post)
+    return None
+
+
+def mensaje_resultado(nombre, tf, ab, r, marcador):
+    res, px, n = r
+    pct = (px / ab["entrada"] - 1) * 100 * ab["dir"]
+    lado = "COMPRA" if ab["dir"] > 0 else "VENTA"
+    cab = {"tp": "✅ SE CUMPLIÓ", "sl": "❌ FALLÓ", "caduca": "⏳ SIN RESULTADO"}[res]
+    det = {"tp": f"Tocó el TP {_px(px)}", "sl": f"Tocó el SL {_px(px)}",
+           "caduca": f"En {n} velas no tocó ni TP ni SL · precio {_px(px)}"}[res]
+    g, p_ = marcador.get("g", 0), marcador.get("p", 0)
+    tasa = f" ({g / (g + p_) * 100:.0f}% aciertos)" if g + p_ else ""
+    return (f"{cab} · {nombre.upper()} · {TF_NOM.get(tf, tf)}\n"
+            f"📍 {lado} de {_px(ab['entrada'])} ({ab['cuando']})\n"
+            f"🎯 {det} · {pct:+.2f}% en {n} velas\n"
+            f"📊 Marcador del escáner: {g} ✅ · {p_} ❌{tasa}")
+
+
 def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tfs=TF_LECTURAS):
     """🟢 Avisos de lectura clara con confianza ALTA, por mercado y temporalidad (velas cerradas)."""
     import ballena_dorada as bd
@@ -485,6 +521,18 @@ def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres
                     continue
                 e["ult"] = t
                 e["n"] += 1                               # contador de velas vistas
+                ab = e.get("abierto")
+                if ab:                                    # ✅/❌ ¿se cumplió o falló el último aviso?
+                    r = revisar_abierto(ab, df)
+                    if r:
+                        mc = est.setdefault("_marcador", {"g": 0, "p": 0})
+                        if r[0] == "tp":
+                            mc["g"] += 1
+                        elif r[0] == "sl":
+                            mc["p"] += 1
+                        e["abierto"] = None
+                        enviar(mensaje_resultado(nombre, tf, ab, r, mc), mandar)
+                        n_env += 1
                 x = medir_como_tv(df)                    # las mismas velas y reglas que TradingView
                 lado = lectura_clara(x)
                 if lado == 0:
@@ -501,6 +549,8 @@ def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres
                 if not p or not giro(x, p["dir"]) or desde < ESPERA_VELAS:
                     continue
                 e["hecho"], e["env"], e["env_t"] = True, e["n"], str(df.index[-1])
+                e["abierto"] = {"t": str(df.index[-1]), "dir": p["dir"], "entrada": p["entrada"], "sl": p["sl"],
+                                "tp": p["tp"], "cuando": pd.Timestamp(df.index[-1]).strftime("%d-%b %H:%M")}
                 xs = {}
                 for t2 in tfs:
                     try:
