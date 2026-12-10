@@ -172,7 +172,8 @@ fmtPt(float x) => na(x) ? "" : " (" + str.tostring(x, "+0;-0") + ")"
 // ── DIRECCIÓN: hacia dónde va la tendencia y hacia dónde sería el rebote (media de 50 velas del gráfico)
 float media50 = ta.ema(close, 50)
 int dirT = close > media50 and media50 >= media50[10] ? 1 : close < media50 and media50 <= media50[10] ? -1 : 0
-float distM = ta.atr(14) > 0 ? (close - media50) / ta.atr(14) : 0.0
+float atr14 = ta.atr(14)
+float distM = atr14 > 0 ? (close - media50) / atr14 : 0.0
 string tendTxt = dirT > 0 ? "▲ ALCISTA" : dirT < 0 ? "▼ BAJISTA" : "↔ LATERAL"
 string dirTxt = modo == 1 ? (math.abs(distM) < 0.5 ? "🔄 pegado a la media: rebota en ambos lados" :
      distM > 0 ? "🔄 arriba de la media → rebote ▼ hacia " + str.tostring(media50, format.mintick) :
