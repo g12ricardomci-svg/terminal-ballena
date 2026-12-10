@@ -34,6 +34,7 @@
 //       (círculos verdes/rojos). Ahí sale el triángulo y el mensaje corto a Telegram (entrada, SL, TP). Uno por episodio.
 //     📏 TECHO / PISO DEL ATR: media 50 ± K ATR (líneas roja y verde con su precio). K se mide en ESTE mercado: la distancia
 //       que solo el 5 % de las últimas 500 velas superó. En el techo se suele devolver ▼, en el piso ▲. Estimación.
+//       🏁 En TENDENCIA es el LÍMITE: el TP no pasa de ahí y, si faltan menos de 1 ATR, no avisa (sin recorrido).
 //  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
 //     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
@@ -199,6 +200,11 @@ nivelesTF() =>
 [media50, dirTr, atr14, hi50, lo50, hi20, lo20, kATR] = request.security(syminfo.tickerid, tfEsc, nivelesTF(), lookahead = barmerge.lookahead_on)
 int dirT = nz(dirTr)
 float distM = nz(atr14) > 0 ? (close - media50) / atr14 : 0.0
+// ── 📏 TECHO / PISO DEL ATR: hasta dónde suele estirarse el precio antes de devolverse a la media (pedido del usuario)
+//    Medido en ESTE mercado: la distancia a la media 50 (en ATR) que solo el 5 % de las últimas 500 velas superó.
+float techoATR = media50 + kATR * atr14
+float pisoATR  = media50 - kATR * atr14
+float limT = dirT > 0 ? techoATR : pisoATR                // 🏁 límite de la tendencia: más allá se suele devolver
 // nombre corto de una temporalidad: 15m, 1H, 4H, D, S, M
 tfNom(string t) =>
     int sg = timeframe.in_seconds(t)
@@ -218,7 +224,7 @@ float z2 = dirT > 0 ? math.max(z1, close + 2 * atr14) + atr14 : math.min(z1, clo
 fp(float v) => str.tostring(v, format.mintick)
 string hastaTxt = modo == 1 ? (math.abs(distM) < 0.5 ? "rebota entre " + fp(close - atr14) + " y " + fp(close + atr14) :
      "la media 50 en " + fp(media50) + " (a " + str.tostring(math.abs(distM), "0.0") + " ATR)") :
-     modo == -1 and dirT != 0 ? "1ª zona " + fp(z1) + (usaExt ? (dirT > 0 ? " (máximo reciente)" : " (mínimo reciente)") : (dirT > 0 ? " (+2 ATR)" : " (−2 ATR)")) + " · 2ª " + fp(z2) :
+     modo == -1 and dirT != 0 ? "1ª zona " + fp(z1) + (usaExt ? (dirT > 0 ? " (máximo reciente)" : " (mínimo reciente)") : (dirT > 0 ? " (+2 ATR)" : " (−2 ATR)")) + " · 🏁 límite " + fp(limT) :
      hayEsc ? "sin rumbo: entre " + fp(lo20) + " y " + fp(hi20) : "—"
 plot(verMedia and modo == -1 and dirT != 0 ? z1 : na, "🎯 1ª zona de la tendencia", color.new(color.orange, 40), 1, plot.style_circles)
 color dirCol = modo == 1 ? color.aqua : dirT > 0 ? color.lime : dirT < 0 ? color.red : color.gray
@@ -263,10 +269,6 @@ int nTen = (modo == -1 ? 1 : 0) + (not na(ix1) and ix1 >= 20 ? 1 : 0) + (not na(
 string acuerdoTxt = nReb >= 3 ? "✅ " + str.tostring(nReb) + "/4 dicen REBOTE" : nTen >= 3 ? "✅ " + str.tostring(nTen) + "/4 dicen TENDENCIA" : "⚠️ no están de acuerdo: más cuidado"
 string multiTxt = tfN + " " + modoTxt + " · " + tfNom(tf1) + " " + lee1 + " · " + tfNom(tf2) + " " + lee2 + " · " + tfNom(tf3) + " " + lee3 + " → " + acuerdoTxt
 plot(verMedia ? media50 : na, "Media 50 (imán del rebote)", color.new(color.gray, 20), 1)
-// ── 📏 TECHO / PISO DEL ATR: hasta dónde suele estirarse el precio antes de devolverse a la media (pedido del usuario)
-//    Medido en ESTE mercado: la distancia a la media 50 (en ATR) que solo el 5 % de las últimas 500 velas superó.
-float techoATR = media50 + kATR * atr14
-float pisoATR  = media50 - kATR * atr14
 plot(verATR ? techoATR : na, "📏 Techo ATR (se suele devolver ▼)", color.new(color.red, 20), 2, plot.style_stepline)
 plot(verATR ? pisoATR : na, "📏 Piso ATR (se suele devolver ▲)", color.new(color.lime, 20), 2, plot.style_stepline)
 var label lbTecho = na
@@ -421,11 +423,15 @@ string porQueNo = not hayEsc ? "calculando" : nConf < 2 ? "confianza " + confTxt
      modo == 2 ? "⚖️ mixto" : modo == 1 and votos < 3 ? "votos " + str.tostring(votos) + "/4 (faltan para 3/4)" :
      modo == -1 and votos > 1 ? "votos " + str.tostring(4 - votos) + "/4 de tendencia (faltan para 3/4)" : modo == -1 and dirT == 0 ? "tendencia sin rumbo" : ""
 // plan: rebote → TP media 50 · tendencia → TP 1ª zona (TP2 2ª) · SL detrás del extremo de 20 velas +0,1 ATR (entre 1 y 3 ATR)
-int dirL = ladoL == 1 ? (math.abs(distM) < 0.5 ? 0 : distM > 0 ? -1 : 1) : ladoL == -1 ? dirT : 0
+// 🏁 tendencia: el TP no pasa del techo/piso del ATR; si quedan menos de 1 ATR hasta él, no hay recorrido (no perseguir)
+bool sinRec = ladoL == -1 and dirT != 0 and not na(limT) and (limT - close) * dirT < atr14
+int dirL = ladoL == 1 ? (math.abs(distM) < 0.5 ? 0 : distM > 0 ? -1 : 1) : ladoL == -1 and not sinRec ? dirT : 0
 float extSL = dirL > 0 ? lo20 : hi20
 float riesL = nz(atr14) > 0 ? math.min(math.max(math.abs(close - extSL) + 0.1 * atr14, atr14), 3 * atr14) : na
 float slL = close - dirL * riesL
-float tpL = ladoL == 1 ? media50 : z1
+bool limAntes = not na(limT) and (limT - z1) * dirT <= 0      // el techo llega antes que la 1ª zona
+float tpL = ladoL == 1 ? media50 : limAntes ? limT : z1
+float tp2L = ladoL == -1 and not limAntes ? limT : na
 float rrL = riesL > 0 ? math.abs(tpL - close) / riesL : na
 // 📍 DESDE DÓNDE: vela de giro a favor (la misma regla del bot: ballena_escaner.giro)
 bool giroL = dirL > 0 ? low < low[1] and close > low[1] : dirL < 0 ? high > high[1] and close < high[1] : false
@@ -448,7 +454,8 @@ cortoTF(float ix, float e50, int dT, float a14) =>
 string tfsTxt = tfN + " " + cortoTF(indice, media50, dirT, atr14) + " · " + tfNom(tf1) + " " + cortoTF(ix1, e1, nz(d1), a1) + " · " +
      tfNom(tf2) + " " + cortoTF(ix2, e2, nz(d2), a2) + " · " + tfNom(tf3) + " " + cortoTF(ix3, e3, nz(d3), a3)
 string ladoNom = dirL > 0 ? "COMPRA" : "VENTA"
-string desdeTxt = ladoL == 0 ? "⏳ espera · " + porQueNo : dirL == 0 ? "⏳ pegado a la media: espera que se aleje" :
+string desdeTxt = ladoL == 0 ? "⏳ espera · " + porQueNo : sinRec ? "🏁 sin recorrido: ya cerca del límite " + fp(limT) + ", no persigas" :
+     dirL == 0 ? "⏳ pegado a la media: espera que se aleje" :
      yaAvisado ? "✔️ ya avisado en este episodio" : giroL ? "✅ vela de giro: " + ladoNom + " al cierre ~" + fp(close) + " · SL " + fp(slL) + " · TP " + fp(tpL) :
      "👀 " + ladoNom + " cuando una vela " + (dirL > 0 ? "barra el mínimo " + fp(low[1]) + " y cierre arriba" : "barra el máximo " + fp(high[1]) + " y cierre abajo") +
      (ladoL == 1 ? " · zona " + (dirL > 0 ? "bajo " : "sobre ") + fp(zonaE) : "")
@@ -460,7 +467,8 @@ if alLect and avisoL
          "\\n📍 " + (dirL > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " ahora " + fp(close) + " (vela de giro ✅)" +
          "\\n🛑 SL " + fp(slL) + " (" + pctTxt(slL, close) + ")" +
          "\\n✅ TP " + fp(tpL) + " (" + pctTxt(tpL, close) + ") · R:R 1:" + str.tostring(rrL, "0.0") +
-         (ladoL == -1 ? "\\n✅ TP2 " + fp(z2) + " (" + pctTxt(z2, close) + ")" : "") +
+         (not na(tp2L) ? "\\n✅ TP2 " + fp(tp2L) + " (" + pctTxt(tp2L, close) + ")" : "") +
+         (ladoL == -1 ? "\\n🏁 Límite " + fp(limT) + ": más allá se suele devolver (cierra o asegura)" : "") +
          "\\n🕐 " + tfsTxt + (rrL < 1 ? "\\n⚠️ TP más cerca que el SL: mejor lote mínimo o esperar" : "") +
          "\\n⚠️ Lote mínimo (el índice aún no pasó el examen)")
 plotshape(alLect and avisoL and dirL > 0, "🟢 lectura clara compra", shape.triangleup, location.belowbar, color.new(color.lime, 0), size = size.small)

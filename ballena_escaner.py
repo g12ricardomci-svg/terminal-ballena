@@ -78,8 +78,23 @@ def medir_tv(df, n=N_ESC, base=N_BASE):
             "media50": m50, "dir_t": dir_t, "dist_m": float((c[-1] - m50) / atr_w.iloc[-1]) if atr_w.iloc[-1] > 0 else 0.0,
             "close": float(c[-1]), "atr": float(atr_w.iloc[-1]), "max50": float(h[-50:].max()), "min50": float(l[-50:].min()),
             "max20": float(h[-20:].max()), "min20": float(l[-20:].min()),
+            # 📏 TECHO / PISO DEL ATR: media 50 ± K ATR, K = percentil 95 de la distancia a la media (últimas 500 velas)
+            **_techo(cs, ema, atr_w),
             # 🔁 VELA DE GIRO de la última vela cerrada: barre el extremo de la anterior y cierra de vuelta
             "giro_up": bool(l[-1] < l[-2] and c[-1] > l[-2]), "giro_dn": bool(h[-1] > h[-2] and c[-1] < h[-2])}
+
+
+PCT_ATR = 95
+
+
+def _techo(cs, ema, atr_w, n=500, pct=PCT_ATR):
+    """Hasta dónde suele estirarse el precio (igual que el indicador): K = percentil de |close − media50| / ATR."""
+    a = atr_w.to_numpy()                                  # el ATR tiene una vela menos: se alinea por el final
+    c, e = cs.to_numpy()[-len(a):], ema.to_numpy()[-len(a):]
+    dm = np.abs(c - e) / np.where(a > 0, a, np.nan)
+    k = float(np.nanpercentile(dm[-n:], pct)) if np.isfinite(dm[-n:]).any() else float("nan")
+    m, at = float(ema.iloc[-1]), float(atr_w.iloc[-1])
+    return {"k_atr": k, "techo": m + k * at, "piso": m - k * at}
 
 
 def votos(x):
@@ -358,10 +373,18 @@ def plan_lectura(x, lado):
         ext = x["max50"] if d > 0 else x["min50"]
         tp = ext if (ext - c) * d > 0.3 * a else c + d * 2 * a
         tp2 = max(tp, c + 2 * a) + a if d > 0 else min(tp, c - 2 * a) - a
+        lim = x.get("techo") if d > 0 else x.get("piso")
+        if lim is not None and lim == lim:                # 🏁 límite de la tendencia (techo/piso del ATR)
+            if (lim - c) * d < 1.0 * a:
+                return None                               # sin recorrido: ya está cerca del techo, no perseguir
+            tp2 = lim if (lim - tp) * d > 0 else None
+            tp = tp if (lim - tp) * d > 0 else lim
     ext_sl = x["min20"] if d > 0 else x["max20"]
     riesgo_ = min(max(abs(c - ext_sl) + 0.1 * a, 1.0 * a), 3.0 * a)
     sl = c - d * riesgo_
-    return {"dir": d, "entrada": c, "sl": sl, "tp": tp, "tp2": tp2, "rr": abs(tp - c) / riesgo_}
+    lim = (x.get("techo") if d > 0 else x.get("piso")) if lado == -1 else None
+    return {"dir": d, "entrada": c, "sl": sl, "tp": tp, "tp2": tp2, "rr": abs(tp - c) / riesgo_,
+            "limite": lim if lim is not None and lim == lim else None}
 
 
 def plan_txt(p):
@@ -410,6 +433,8 @@ def mensaje_lectura(nombre, tf, x, lado, p, xs=None):
          f"✅ TP {_px(p['tp'])} ({pct(p['tp'])}) · R:R 1:{p['rr']:.1f}")
     if p.get("tp2") is not None:
         t += f"\n✅ TP2 {_px(p['tp2'])} ({pct(p['tp2'])})"
+    if p.get("limite") is not None:
+        t += f"\n🏁 Límite {_px(p['limite'])}: más allá se suele devolver (cierra o asegura)"
     if xs:
         t += "\n🕐 " + " · ".join(f"{TF_NOM.get(k, k)} {corto(y)}" for k, y in xs.items())
     if p["rr"] < 1:

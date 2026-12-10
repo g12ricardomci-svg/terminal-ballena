@@ -174,3 +174,16 @@ def test_plan_tp_sl():
     txt = be.plan_txt(p)
     assert "VENTA" in txt and "SL 112.20" in txt and "TP 100.00" in txt and "R:R" in txt
     assert "Sin entrada" in be.plan_txt(be.plan_lectura(dict(x, dist_m=0.2), 1))
+
+
+def test_limite_de_la_tendencia():
+    x = {"close": 110.0, "atr": 2.0, "dist_m": 3.0, "media50": 104.0, "dir_t": 1,
+         "max50": 125.0, "min50": 95.0, "max20": 112.0, "min20": 106.0, "techo": 116.0, "piso": 92.0}
+    p = be.plan_lectura(x, -1)                              # 1ª zona 125 queda más allá del techo 116
+    assert p["tp"] == 116.0 and p["tp2"] is None and p["limite"] == 116.0
+    assert be.plan_lectura(dict(x, techo=111.0), -1) is None   # a menos de 1 ATR del techo: sin recorrido
+    q = be.plan_lectura(dict(x, max50=114.0), -1)           # 1ª zona antes del techo: TP 114, TP2 = techo
+    assert q["tp"] == 114.0 and q["tp2"] == 116.0
+    df = velas(np.random.default_rng(5).normal(0, 0.001, 1200))
+    y = be.medir_tv(df)
+    assert y["k_atr"] > 0 and y["piso"] < y["media50"] < y["techo"]
