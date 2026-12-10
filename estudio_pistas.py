@@ -14,7 +14,7 @@ import pandas as pd
 import estudio_15m as e15
 import estudio_4sistemas as s4
 
-PISTAS = [("1 BARRIDO de liquidez", "Oro (XAU)"), ("4 VWAP snapback", "Bitcoin"), ("2 APERTURA Nueva York", "Ethereum")]
+PISTAS = [("3 BARRIDO de liquidez", "Oro (XAU)"), ("4 VWAP snapback", "Bitcoin"), ("2 APERTURA Nueva York", "Ethereum")]
 
 
 def main():
