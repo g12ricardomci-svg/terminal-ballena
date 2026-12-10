@@ -1,0 +1,387 @@
+# -*- coding: utf-8 -*-
+"""
+🏆 TORNEO EN PAPEL (pedido del usuario, 10-dic-2026: "hazlo con todo lo que hemos probado, todas las técnicas").
+Todas las reglas que pasaron por el laboratorio se siguen EN VIVO, sin dinero y en silencio, en los mercados del
+escáner. Cada regla quedó FIJA de antemano (no se ajusta nada mientras corre: eso sería volver a hacer trampa).
+  - Cada señal abre una operación de papel: entrada al cierre de la vela, SL y TP de su regla. Se sigue vela a vela:
+    primero TP o SL (si una vela toca los dos = SL), máximo 96 velas. Se resta el spread y el slippage.
+  - GEMELA AL AZAR: cada operación tiene una gemela en la MISMA vela con la dirección a la suerte. Si la regla no le
+    gana a su gemela, no tiene ventaja (es el control del azar del laboratorio, ahora en vivo).
+  - Un marcador al día por Telegram: expectativa, % de aciertos, profit factor, drawdown y la gemela al azar.
+Esto es el "forward testing" de la guía de backtesting: la prueba que no se puede trucar, porque el futuro no existe aún.
+"""
+import numpy as np
+import pandas as pd
+
+import ballena_escaner as be
+
+SLIP = 0.05                 # slippage ida y vuelta en ATR (x3 con velas agitadas), como el laboratorio
+MAX_VELAS = 96
+ESPERA = 24                 # velas mínimas entre dos entradas de la misma regla y mercado
+HORA_MARCADOR = 22          # UTC: el marcador diario sale después del cierre de Nueva York
+INICIO = "10-dic-2026"
+
+ESCALERAS = {
+    "A": dict(base="15min", tf="15m", plan="1h", zona="12h", clima=("1D", "2D")),
+    "B": dict(base="1h", tf="1h", plan="4h", zona="2D", clima=("4D", "8D")),
+}
+PINE = ("pine", "pine", "fuerte o envolvente", "ambos", 20, "plan", "pine")
+BOT = (2, True, 3, "giro", "bot", "bot", "ambos")
+# Las reglas del torneo: las del bot y del panel, y las MEJORES de cada laboratorio (aunque no pasaron el examen:
+# justamente el torneo en vivo dirá si eran ventaja o suerte). Nada se cambia mientras corre.
+REGLAS = {
+    "F1": dict(nom="🧭 Fractal ×4: tendencia + clima a favor, SL 2 ATR (hipótesis)", tipo="fractal", esc="B",
+               v=("a favor", "obligatoria", "fuerte o envolvente", "tendencia", 20, "3R", "2ATR")),
+    "F2": dict(nom="🧭 Fractal ×4: la mejor del laboratorio", tipo="fractal", esc="B",
+               v=("a favor", "obligatoria", "fuerte o envolvente", "tendencia", 20, "plan", "pine")),
+    "F3": dict(nom="🧭 Fractal ×4: regla del panel (Pine)", tipo="fractal", esc="B", v=PINE),
+    "F4": dict(nom="🧭 Fractal exacto 15m: la mejor del laboratorio", tipo="fractal", esc="A",
+               v=("pine", "pine", "cualquier giro", "tendencia", 40, "plan", "1ATR")),
+    "F5": dict(nom="🧭 Fractal exacto 15m: regla del panel (Pine)", tipo="fractal", esc="A", v=PINE),
+    "E1": dict(nom="🐋 Escáner 1H: regla actual del bot", tipo="escaner", tf="1h", v=BOT),
+    "E2": dict(nom="🐋 Escáner 15m: regla actual del bot", tipo="escaner", tf="15m", v=BOT),
+    "E3": dict(nom="🐋 Escáner 15m: la mejor del laboratorio (tendencia 4/4)", tipo="escaner", tf="15m",
+               v=(2, True, 4, "sin giro", "3R", "1ATR", "tendencia")),
+    "E4": dict(nom="🐋 Escáner 1H: barrido + envolvente (la mejor de 1H)", tipo="escaner", tf="1h",
+               v=(1, True, 3, "patrón: barrido + envolvente (la foto)", "2R", "bot", "rebote")),
+}
+
+
+# ─────────── 🧭 lectura fractal (la misma del laboratorio y del panel de TradingView)
+def rs(df, regla):
+    kw = dict(origin="epoch") if regla.endswith(("h", "min")) else {}
+    return df.resample(regla, label="left", closed="left", **kw).agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+
+
+def tipo_vela(df):
+    """Igual que velaTF() del Pine: ±1 giro fuerte · ±2 envolvente · ±3 rechazo con mecha · ±4 giro débil · 9 doji · 0."""
+    o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
+    o1, h1, l1, c1 = (np.r_[np.nan, x[:-1]] for x in (o, h, l, c))
+    rg, cu = h - l, np.abs(c - o)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        pos = np.where(rg > 0, (c - l) / rg, 0.5)
+        ms, mi = h - np.maximum(o, c), np.minimum(o, c) - l
+        conds = [rg <= 0,
+                 (l < l1) & (c > l1) & (pos >= 0.6) & (cu >= 0.3 * rg),
+                 (h > h1) & (c < h1) & (pos <= 0.4) & (cu >= 0.3 * rg),
+                 (c > o) & (c1 < o1) & (o <= c1) & (c >= o1),
+                 (c < o) & (c1 > o1) & (o >= c1) & (c <= o1),
+                 (mi >= 2 * cu) & (mi >= 0.6 * rg), (ms >= 2 * cu) & (ms >= 0.6 * rg),
+                 cu <= 0.1 * rg, (l < l1) & (c > l1), (h > h1) & (c < h1)]
+    return np.select(conds, [0, 1, -1, 2, -2, 3, -3, 9, 4, -4], 0)
+
+
+def vdir(t):
+    return np.where((t == 0) | (t == 9), 0, np.sign(t))
+
+
+def ema_dir(df):
+    c = df.close
+    e = c.ewm(span=50, adjust=False).mean()
+    d = np.where((c > e) & (e >= e.shift(10)), 1, np.where((c < e) & (e <= e.shift(10)), -1, 0))
+    d[:60] = 0
+    return e.to_numpy(), d
+
+
+def atr_w(df):
+    h, l, c = (df[k].to_numpy(float) for k in ("high", "low", "close"))
+    tr = np.maximum(h - l, np.maximum(np.abs(h - np.r_[np.nan, c[:-1]]), np.abs(l - np.r_[np.nan, c[:-1]])))
+    return pd.Series(tr).ewm(alpha=1 / 14, adjust=False).mean().to_numpy()
+
+
+def indice_ultimas(df, k=4):
+    """Índice del escáner solo en las k últimas velas cerradas del PLAN (en vivo no hace falta más)."""
+    W = be.N_ESC + be.N_BASE + 45
+    ix = np.full(len(df), np.nan)
+    for j in range(max(W, len(df) - k), len(df)):
+        try:
+            x = be.medir_tv(df.iloc[j - W + 1:j + 1])
+        except Exception:  # noqa: BLE001
+            x = None
+        if x:
+            ix[j] = be.indice(x)
+    return ix
+
+
+def alinear(base_cierre, df_htf, delta, cols):
+    R = pd.DataFrame({"t": df_htf.index + delta, **cols}).sort_values("t")
+    return pd.merge_asof(pd.DataFrame({"t": base_cierre}), R, on="t", direction="backward")
+
+
+def tabla(db, h1, esc, ultimas=3):
+    """Las pantallas (clima, zona, plan, puerta) en las últimas velas de entrada, sin mirar el futuro."""
+    E = ESCALERAS[esc]
+    a_base = atr_w(db)[-ultimas:]
+    db = db.iloc[-ultimas:]
+    dp = h1 if esc == "A" else rs(h1, E["plan"])
+    cierre = db.index + pd.Timedelta(E["base"])
+    T = pd.DataFrame({"t": cierre})
+    T["close"], T["high"], T["low"] = db.close.to_numpy(), db.high.to_numpy(), db.low.to_numpy()
+    T["vela"] = tipo_vela(db)
+    T["atr"] = a_base
+    e, d = ema_dir(dp)
+    P = alinear(cierre, dp, pd.Timedelta(E["plan"]), dict(ix=indice_ultimas(dp), e50=e, dT=d, atr=atr_w(dp),
+                                                          c=dp.close.to_numpy()))
+    T["p_ix"], T["p_e50"], T["p_dT"], T["p_atr"], T["p_c"] = P.ix, P.e50, P.dT, P.atr, P.c
+    dz = rs(h1, E["zona"])
+    Z = alinear(cierre, dz, pd.Timedelta(E["zona"]), dict(v=tipo_vela(dz), l20=dz.low.rolling(20).min().to_numpy(),
+                                                          h20=dz.high.rolling(20).max().to_numpy(), atr=atr_w(dz)))
+    T["z_v"], T["z_l20"], T["z_h20"], T["z_atr"] = Z.v, Z.l20, Z.h20, Z.atr
+    for k, regla in enumerate(E["clima"]):
+        dc = rs(h1, regla)
+        _, dd = ema_dir(dc)
+        C = alinear(cierre, dc, pd.Timedelta(regla), dict(d=dd, v=tipo_vela(dc)))
+        T[f"c{k}_d"], T[f"c{k}_v"] = C.d, C.v
+    T.index = db.index
+    return T
+
+
+def senal_fractal(T, v):
+    """(dir, sl, tp) si la ÚLTIMA vela alinea las pantallas (y la anterior no), o None. Mismas reglas del laboratorio."""
+    clima_r, zona_r, puerta_r, plan_r, thr, tp_r, sl_r = v
+    ix, c = T.p_ix.to_numpy(), T.close.to_numpy()
+    dm = (T.p_c.to_numpy() - T.p_e50.to_numpy()) / np.where(T.p_atr > 0, T.p_atr, np.nan)
+    d0, d1 = T.c0_d.to_numpy(), T.c1_d.to_numpy()
+    clima = np.where(d0 == d1, d0, np.where((d0 != 0) & (d1 == 0), d0, np.where((d1 != 0) & (d0 == 0), d1, 0)))
+    with np.errstate(invalid="ignore"):
+        reb = ix <= -thr
+        ten = (ix >= thr) & (T.p_dT.to_numpy() != 0)
+    if plan_r == "rebote":
+        ten = np.zeros_like(ten)
+    elif plan_r == "tendencia":
+        reb = np.zeros_like(reb)
+    tipo = np.where(reb, 1, np.where(ten, -1, 0))
+    d = np.where(reb, np.where(np.abs(dm) < 0.5, 0, -np.sign(dm)), np.where(ten, T.p_dT.to_numpy(), 0))
+    if plan_r == "solo clima (sin escáner)":
+        tipo, d = np.where(clima != 0, -1, 0), clima
+    d = np.nan_to_num(d).astype(int)
+    cok = np.where(d == 0, 0, np.where(clima == d, 1, np.where(clima == 0, 0, -1)))
+    zv = vdir(T.z_v.to_numpy())
+    zona = (d != 0) & ((zv == d) | (vdir(T.c0_v.to_numpy()) == d) | (vdir(T.c1_v.to_numpy()) == d)
+                       | np.where(d > 0, c - T.z_l20.to_numpy() <= T.z_atr.to_numpy(),
+                                  T.z_h20.to_numpy() - c <= T.z_atr.to_numpy()))
+    tq = T.vela.to_numpy()
+    if puerta_r == "fuerte o envolvente":
+        puerta = (tq == d) | (tq == 2 * d)
+    elif puerta_r == "cualquier vela a favor":
+        puerta = vdir(tq) == d
+    else:
+        puerta = (tq == d) | (tq == 4 * d)
+    puerta &= d != 0
+    ok = puerta & ~((tipo == -1) & (cok == -1))
+    ok &= (zona | (cok == 1)) if zona_r == "pine" else zona
+    if clima_r == "a favor":
+        ok &= cok == 1
+    elif clima_r == "no contra":
+        ok &= cok >= 0
+    if not (len(ok) >= 2 and ok[-1] and not ok[-2]):
+        return None
+    a = T.atr.to_numpy()[-1]
+    c_, dd = c[-1], int(d[-1])
+    if sl_r == "pine":
+        sl = min(T.low.iloc[-1] - 0.1 * a, c_ - 0.5 * a) if dd > 0 else max(T.high.iloc[-1] + 0.1 * a, c_ + 0.5 * a)
+    else:
+        sl = c_ - dd * a * (1.0 if sl_r == "1ATR" else 2.0)
+    r = abs(c_ - sl)
+    tp = (T.p_e50.iloc[-1] if tipo[-1] == 1 else c_ + dd * 2 * T.p_atr.iloc[-1]) if tp_r == "plan" else c_ + dd * r * float(tp_r[0])
+    if not (tp - c_) * dd > 0 or not r > 0:
+        return None
+    return dd, float(sl), float(tp)
+
+
+# ─────────── 🐋 escáner (las mismas reglas que el laboratorio del aviso)
+def senal_escaner(df, v, est):
+    """(dir, sl, tp) en la última vela cerrada con la regla v del escáner, o None. est = episodio de esta regla."""
+    import estudio_aviso as ea
+    x = be.medir_como_tv(df)
+    if not x:
+        return None
+    F = pd.DataFrame([dict(conf=be.confianza(x), riesgo=be.riesgo(x), votos=be.votos(x), modo=be.modo(x),
+                           **{k: x[k] for k in ("close", "atr", "media50", "dist_m", "dir_t", "max50", "min50", "max20",
+                                                "min20", "techo", "piso", "giro_up", "giro_dn")})])
+    conf_min, verde, vr, giro, tpm, slm, cual = v
+    ld = ea.lado(F, conf_min, verde, vr)
+    if cual == "rebote":
+        ld = np.where(ld == 1, 1, 0)
+    elif cual == "tendencia":
+        ld = np.where(ld == -1, -1, 0)
+    lado = int(ld[0])
+    if lado == 0:                                          # episodio: un aviso por episodio, como el bot
+        est["lado"], est["hecho"] = 0, False
+        return None
+    if lado != est.get("lado"):
+        est["lado"], est["hecho"] = lado, False
+    if est.get("hecho"):
+        return None
+    d, sl, tp = ea.plan(F, ld, tpm, slm)
+    dd = int(d[0])
+    if dd == 0:
+        return None
+    if giro == "giro":
+        ok = bool(x["giro_up"] if dd > 0 else x["giro_dn"])
+    elif giro == "sin giro":
+        ok = True
+    else:                                                  # patrón de la biblioteca en la última vela
+        import biblioteca_patrones as bib
+        w = df.iloc[-60:].assign(volume=1.0)
+        P = bib.patrones(w if dd > 0 else bib.espejo(w))
+        ok = bool(P[giro[len("patrón: "):]][0][-1])
+    if not ok:
+        return None
+    est["hecho"] = True
+    return dd, float(sl[0]), float(tp[0])
+
+
+# ─────────── 📒 operaciones de papel
+def resolver(op, df, coste):
+    """R de una operación de papel (o None si sigue abierta). Primero SL o TP; vela con los dos = SL."""
+    post = df[df.index > pd.Timestamp(op["t"])]
+    e, d, sl, tp = op["e"], op["d"], op["sl"], op["tp"]
+    r = abs(e - sl)
+    if not r > 0:
+        return 0.0
+    for i, (h, l) in enumerate(zip(post.high.to_numpy(float), post.low.to_numpy(float)), 1):
+        if (l <= sl) if d > 0 else (h >= sl):
+            return -1.0 - coste / r
+        if (h >= tp) if d > 0 else (l <= tp):
+            return abs(tp - e) / r - coste / r
+    if len(post) >= MAX_VELAS:
+        return d * (float(post.close.iloc[MAX_VELAS - 1]) - e) / r - coste / r
+    return None
+
+
+def metricas(rs_):
+    r = np.array(rs_, float)
+    if not len(r):
+        return None
+    g, p_ = r[r > 0], r[r <= 0]
+    pf = g.sum() / -p_.sum() if p_.sum() < 0 else float("inf")
+    curva = np.r_[0, np.cumsum(r)]
+    dd = float((np.maximum.accumulate(curva) - curva).max())
+    return dict(n=len(r), exp=float(r.mean()), gana=float((r > 0).mean()), pf=float(pf), dd=dd, total=float(r.sum()))
+
+
+def marcador(est):
+    filas = []
+    for k, R in REGLAS.items():
+        m = metricas([x["r"] for x in est["hechas"] if x["regla"] == k])
+        z = metricas([x["r_azar"] for x in est["hechas"] if x["regla"] == k and x.get("r_azar") is not None])
+        abiertas = sum(1 for x in est["abiertas"] if x["regla"] == k)
+        filas.append((m["exp"] if m else -9, k, R["nom"], m, z, abiertas))
+    filas.sort(key=lambda f: -f[0])
+    dias = (pd.Timestamp.now(tz="UTC") - pd.Timestamp("2026-12-10", tz="UTC")).days
+    t = [f"🏆 TORNEO EN PAPEL (sin dinero) · día {dias} desde el {INICIO}"]
+    for pos, (_, k, nom, m, z, ab) in enumerate(filas, 1):
+        if not m:
+            t.append(f"{pos}. {nom}\n   ⏳ aún sin operaciones cerradas · {ab} abiertas")
+            continue
+        vs = "" if not z else (" ✅ le gana al azar" if m["exp"] > z["exp"] else " ❌ no le gana al azar")
+        linea = (f"{pos}. {nom}\n   n={m['n']} · {m['exp']:+.2f}R por operación · gana {m['gana'] * 100:.0f}% · "
+                 f"PF {m['pf']:.2f} · drawdown {m['dd']:.1f}R · total {m['total']:+.1f}R")
+        if z:
+            linea += f"\n   🎲 gemela al azar: {z['exp']:+.2f}R{vs}"
+        if ab:
+            linea += f" · {ab} abiertas"
+        t.append(linea)
+    t.append("⚠️ Para fiarse hacen falta ~100 operaciones por regla y ganarle a su gemela al azar. Nada se ajusta "
+             "mientras corre. Sigue con lote mínimo.")
+    return "\n".join(t)
+
+
+# ─────────── 🔄 la ronda (la llama la jefa cada 5 minutos)
+_H1 = {}
+
+
+def h1_largo(clave, bd):
+    """1H con ~2 años (como el laboratorio): el clima de 4D y 8D necesita mucha historia. Se refresca cada hora."""
+    import time
+    v = _H1.get(clave)
+    if v is None or time.time() - v[0] > 3600:
+        m = bd.MERCADOS[clave]
+        desde = pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=900 if m.get("ccxt") else 700)
+        df = bd.velas_ccxt(m["ccxt"], "1h", desde=desde) if m.get("ccxt") else None
+        if df is None or len(df) < 3000:
+            df = bd.velas_yf(m["yf"], "1h", desde=pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=700))
+        v = (time.time(), df)
+        _H1[clave] = v
+    return v[1]
+
+
+def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, spreads=None, rng=None):
+    import ballena_dorada as bd
+    rng = rng or np.random.default_rng()
+    est = mem.d.setdefault("torneo", {"abiertas": [], "hechas": [], "visto": {}, "epi": {}, "ult": {}, "dia": ""})
+    nuevas = 0
+    for nombre in nombres:
+        if nombre not in mercados or not bd.mercado_abierto(mercados[nombre][3], ahora):
+            continue
+        try:
+            clave = registrar(nombre)
+            h1 = bd.solo_cerradas(h1_largo(clave, bd), "1h", ahora)
+            dfs = {"1h": h1}
+            if bd.MERCADOS[clave].get("ccxt") or any(R.get("tf") == "15m" for R in REGLAS.values()):
+                dfs["15m"] = bd.solo_cerradas(bd.historial(clave, "15m"), "15m", ahora)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  ! 🏆 Torneo {nombre}: {ex}", flush=True)
+            continue
+        sp = (spreads or {}).get(nombre, bd.MERCADOS[clave].get("spread", 0.0))   # el spread de tu bróker
+        # 1) cerrar operaciones de papel de este mercado
+        for op in [o for o in est["abiertas"] if o["m"] == nombre]:
+            df = dfs.get(op["tf"])
+            if df is None or df.empty:
+                continue
+            coste = sp + SLIP * op["atr"] * (3.0 if op.get("vol", 1.0) > 1.5 else 1.0)
+            r = resolver(op, df, coste)
+            if op.get("r_azar") is None:
+                op["r_azar"] = resolver(dict(op, d=op["da"], sl=op["e"] - op["da"] * abs(op["e"] - op["sl"]),
+                                             tp=op["e"] + op["da"] * abs(op["tp"] - op["e"])), df, coste)
+            if r is not None and op.get("r_azar") is not None:
+                op["r"] = r
+                est["abiertas"].remove(op)
+                est["hechas"].append(op)
+        # 2) nuevas señales (solo con una vela nueva)
+        for k, R in REGLAS.items():
+            tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
+            if R["tipo"] == "fractal" and R["esc"] == "A" and not bd.MERCADOS[clave].get("ccxt"):
+                continue                                   # el exacto de 15m solo donde el laboratorio lo midió
+            df = dfs.get(tf)
+            if df is None or len(df) < be.N_ESC + be.N_BASE + 45:
+                continue
+            kk = f"{k}|{nombre}"
+            t = str(df.index[-1])
+            if est["visto"].get(kk) == t:
+                continue
+            est["visto"][kk] = t
+            if any(o["regla"] == k and o["m"] == nombre for o in est["abiertas"]):
+                continue
+            if est["ult"].get(kk) and int((df.index > pd.Timestamp(est["ult"][kk])).sum()) < ESPERA:
+                continue
+            try:
+                if R["tipo"] == "fractal":
+                    s = senal_fractal(tabla(df.iloc[-3000:], h1, R["esc"]), R["v"])
+                else:
+                    s = senal_escaner(df.iloc[-1100:], R["v"], est["epi"].setdefault(kk, {}))
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! 🏆 Torneo {k} {nombre}: {ex}", flush=True)
+                continue
+            if not s:
+                continue
+            d, sl, tp = s
+            a = float(atr_w(df)[-1])
+            x_vol = 1.0
+            try:
+                x_vol = float(be.medir_tv(df.iloc[-(be.N_ESC + be.N_BASE + 45):])["vol"])
+            except Exception:  # noqa: BLE001
+                pass
+            est["abiertas"].append(dict(regla=k, m=nombre, tf=tf, t=t, d=d, e=float(df.close.iloc[-1]), sl=sl, tp=tp,
+                                        atr=a, vol=x_vol, da=int(rng.choice([-1, 1])), r_azar=None))
+            est["ult"][kk] = t
+            nuevas += 1
+    # 3) marcador diario
+    hoy = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
+    if hoy.hour >= HORA_MARCADOR and est.get("dia") != hoy.strftime("%Y-%m-%d"):
+        est["dia"] = hoy.strftime("%Y-%m-%d")
+        enviar(marcador(est), mandar)
+    mem.guardar()
+    return nuevas

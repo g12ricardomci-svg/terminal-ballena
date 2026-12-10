@@ -3247,6 +3247,8 @@ def correr_jefa(a):
             ronda_crt(mem, a.enviar and CRT_AVISOS)           # 🐋🔬 Ballena Escáner: CRT + naturaleza (SÍ llega)
             ronda_escaner(mem, a.enviar and ESCANER_PANICO)   # 🐋🔬 Ballena Escáner: pánico / calma (SÍ llega)
             ronda_lecturas_alta(mem, a.enviar and ESCANER_LECTURAS)   # 🟢 Escáner: confianza ALTA 5m/15m/1H (SÍ llega)
+            if TORNEO_ACTIVO:
+                ronda_torneo(mem, a.enviar and TORNEO_AVISOS)    # 🏆 Torneo en papel: todas las técnicas, en silencio
             ronda_inside(mem, a.enviar and IB_AVISOS)         # 🟦 Inside bar diario (Oro, BTC, ETH, USD/JPY)
             lecturas_programadas(mem, a.enviar and not SOLO_OPERAR and PANEL_AVISOS)
             noticias_importantes(mem, a.enviar and NOTICIAS_AVISOS)
@@ -3297,6 +3299,10 @@ ESCANER_PANICO = True
 # avisa solo cuando la confianza es ALTA y los votos son claros (3/4-4/4 rebote o 1/4-0/4 tendencia).
 # Un aviso por episodio y mínimo 24 velas entre avisos del mismo mercado y temporalidad. Apagar: ESCANER_LECTURAS = False.
 ESCANER_LECTURAS = True
+# 🏆 Pedido del usuario (10-dic-2026): torneo EN PAPEL con todas las técnicas probadas (sin dinero, en silencio) y un
+# marcador al día por Telegram. Para apagarlo: TORNEO_ACTIVO = False (o solo el marcador: TORNEO_AVISOS = False)
+TORNEO_ACTIVO = True
+TORNEO_AVISOS = True
 
 
 def con_banda(banda):
@@ -3376,6 +3382,20 @@ def ronda_lecturas_alta(mem, mandar=True, ahora=None):
         return n
     except Exception as e:
         print(f"  ! 🟢 Escáner confianza alta: {e}", flush=True)
+        return 0
+
+
+def ronda_torneo(mem, mandar=True, ahora=None):
+    """🏆 Torneo en papel (sin dinero): todas las técnicas probadas, seguidas en vivo con su gemela al azar."""
+    try:
+        import ballena_torneo as bt
+        n = bt.ronda(mem, enviar, mandar, ahora, registrar=registrar, nombres=ESCANER_MERCADOS,
+                     mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA})
+        if n:
+            print(f"  -> 🏆 Torneo en papel: {n} operaciones nuevas (en silencio)", flush=True)
+        return n
+    except Exception as e:
+        print(f"  ! 🏆 Torneo en papel: {e}", flush=True)
         return 0
 
 

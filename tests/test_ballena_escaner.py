@@ -213,3 +213,54 @@ def test_resultado_cumplio_o_fallo():
     m = be.mensaje_resultado("Oro (XAU)", "15m", ab, ("tp", 105.0, 3), {"g": 3, "p": 1})
     assert "✅ SE CUMPLIÓ" in m and "+5.00%" in m and "3 ✅ · 1 ❌ (75% aciertos)" in m
     assert "❌ FALLÓ" in be.mensaje_resultado("Oro (XAU)", "15m", ab, ("sl", 98.0, 4), {"g": 0, "p": 1})
+
+
+def test_torneo_en_papel(monkeypatch):
+    import ballena_torneo as bt
+    g = np.random.default_rng(5)
+    h1 = velas(g.normal(0, 0.002, 9000))
+    h1 = h1.assign(open=h1.close.shift(1).fillna(h1.close))
+    m15 = velas(g.normal(0, 0.001, 3000))
+    monkeypatch.setattr(bd, "mercado_abierto", lambda fam, ahora=None: True)
+    monkeypatch.setattr(bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    monkeypatch.setattr(bd, "historial", lambda clave, tf: m15)
+    monkeypatch.setattr(bt, "h1_largo", lambda clave, bd_: h1)
+    monkeypatch.setitem(bd.MERCADOS, "Oro (XAU)", {"tipo": "oro", "yf": "GC=F", "spread": 0.3, "ccxt": "PAXG/USDT"})
+    # fuerza señales para probar el circuito: fractal y escáner dicen COMPRA en la última vela
+    monkeypatch.setattr(bt, "senal_fractal", lambda T, v: (1, float(T.close.iloc[-1]) * 0.99, float(T.close.iloc[-1]) * 1.01))
+    monkeypatch.setattr(bt, "senal_escaner", lambda df, v, est: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
+    msgs, mem = [], Mem()
+    kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", "PAXG/USDT", "oro")},
+              rng=np.random.default_rng(1))
+    envia = lambda m, mandar=True: msgs.append(m)
+    n = bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 10:00", tz="UTC"), **kw)
+    assert n == len(bt.REGLAS)                                  # una operación de papel por regla
+    assert bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 10:05", tz="UTC"), **kw) == 0   # misma vela: nada
+    est = mem.d["torneo"]
+    op = est["abiertas"][0]
+    df = h1.copy()
+    nuevo = pd.DataFrame({"open": op["e"], "high": op["tp"] * 1.01, "low": op["e"], "close": op["tp"]},
+                         index=[df.index[-1] + pd.Timedelta(hours=1)])
+    assert bt.resolver(op, pd.concat([df, nuevo]), 0.0) > 0      # toca el TP: gana
+    assert bt.resolver(dict(op, d=-1, sl=op["e"] * 1.01, tp=op["e"] * 0.99), pd.concat([df, nuevo]), 0.0) == -1.0
+    est["hechas"] = [dict(regla="F1", r=1.0, r_azar=-1.0), dict(regla="F1", r=-1.0, r_azar=-1.0)]
+    bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 22:10", tz="UTC"), **kw)
+    m = msgs[-1]
+    assert "TORNEO EN PAPEL" in m and "gemela al azar" in m and "PF" in m and "drawdown" in m
+    assert bt.metricas([1.0, -1.0, 2.0])["pf"] == 3.0
+
+
+def test_torneo_senales_reales_sin_error():
+    import ballena_torneo as bt
+    g = np.random.default_rng(9)
+    h1 = velas(g.normal(0, 0.002, 9000))
+    h1 = h1.assign(open=h1.close.shift(1).fillna(h1.close))
+    for k, R in bt.REGLAS.items():
+        if R["tipo"] == "fractal":
+            base = h1 if R["esc"] == "B" else velas(g.normal(0, 0.001, 3000))
+            T = bt.tabla(base.iloc[-3000:], h1, R["esc"])
+            assert len(T) == 3 and not np.isnan(T.atr).any()
+            s = bt.senal_fractal(T, R["v"])
+        else:
+            s = bt.senal_escaner(h1.iloc[-1100:], R["v"], {})
+        assert s is None or (s[0] in (1, -1) and (s[2] - h1.close.iloc[-1]) * s[0] != 0)
