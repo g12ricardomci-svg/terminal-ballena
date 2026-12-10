@@ -79,6 +79,8 @@ BRUJULA_EXTRA = {"Ethereum": (None, "ETH-USD", "ETH/USDT", "cripto"), "FTSE 100 
                  "NZD/USD": (None, "NZDUSD=X", None, "forex"), "USD/CHF": (None, "CHF=X", None, "forex")}
 BRUJULA_MERCADOS = ["EUR/USD", "Bitcoin", "USD/CAD", "Oro (XAU)", "S&P 500", "Dow Jones (US30)", "FTSE 100 (UK100)", "Ethereum", "GBP/USD", "USD/JPY",
                     "AUD/USD", "NZD/USD", "USD/CHF", "NASDAQ 100", "Plata (XAG)", "Petróleo WTI"]
+# 🐋🔬 BALLENA ESCÁNER (pedido del usuario, 10-dic-2026): analiza TODOS los mercados del bot (los 18).
+ESCANER_MERCADOS = list(dict.fromkeys(BRUJULA_MERCADOS + list(MERCADOS) + list(COMBO_EXTRA) + list(BRUJULA_EXTRA)))
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
 EXTRA_DORADA = {"Russell 2000": {"tipo": "indice", "yf": "RTY=F", "spread": 0.4, "valor": 0.01},   # US2000 en Vantage
                 "S&P 500": {"tipo": "indice", "yf": "ES=F", "spread": 0.5, "valor": 0.01},
@@ -3226,7 +3228,7 @@ def correr_jefa(a):
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
                "🔕 Ahora SOLO te llegan dos cosas: ⭐ COMBO (entrada y salida) y 🐋🔬 BALLENA ESCÁNER.\n"
-               "🟪 🐋🔬 BALLENA ESCÁNER (EUR/USD, Bitcoin, Oro, S&P, Dow, Nasdaq y más, en 15m como el gráfico): señal CRT con "
+               "🟪 🐋🔬 BALLENA ESCÁNER (TODOS los mercados: Oro, Plata, Petróleo, Nasdaq, Dow, S&P, Russell, DAX, FTSE, Bitcoin, Ethereum y 7 pares de forex, en 15m como el gráfico): señal CRT con "
                "activación, SL, TP, objetivo del rango y la 🔬 naturaleza del mercado (rebote/tendencia, régimen calma/pánico) "
                "+ aviso cuando un mercado entra en 😰 pánico o vuelve a la calma · es contexto, lote mínimo.\n"
                "🔕 Jefa, ruptura de oro, brújula, noticias y paneles siguen calculando en silencio.",
@@ -3330,7 +3332,7 @@ def ronda_crt(mem, mandar=True, ahora=None):
     """📐 MENSAJE CRT: activacion, SL, TP y objetivo del rango en los mercados de la brujula (1H)."""
     try:
         import crt_senal as cs
-        n = cs.ronda(mem, enviar, mandar, ahora, registrar=registrar, nombres=BRUJULA_MERCADOS,
+        n = cs.ronda(mem, enviar, mandar, ahora, registrar=registrar, nombres=ESCANER_MERCADOS,
                      mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA})
         if n:
             print(f"  -> 📐 CRT: {n} mensajes", flush=True)
@@ -3344,7 +3346,7 @@ def ronda_escaner(mem, mandar=True, ahora=None):
     """🐋🔬 Ballena Escáner: aviso cuando un mercado entra en 😰 pánico o vuelve a la calma (1H)."""
     try:
         import ballena_escaner as be
-        n = be.ronda_panico(mem, enviar, mandar, ahora, registrar=registrar, nombres=BRUJULA_MERCADOS,
+        n = be.ronda_panico(mem, enviar, mandar, ahora, registrar=registrar, nombres=ESCANER_MERCADOS,
                             mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA})
         if n:
             print(f"  -> 🔬 Escáner: {n} mensajes", flush=True)
