@@ -1,0 +1,24 @@
+name: "Estudio: Video 2 del profesor (zonas 4H + liquidez + 15m)"
+
+# Zonas de oferta/demanda de 4H, barrida de liquidez y BOS en 15m, con el protocolo de meseta. No envía nada.
+# No envía nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_zonas.py, datos_fx.py, .github/workflows/estudio-zonas.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  laboratorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
+      - run: PYTHONPATH=. python estudio_zonas.py
