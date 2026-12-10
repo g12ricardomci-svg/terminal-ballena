@@ -35,6 +35,9 @@
 //     📏 TECHO / PISO DEL ATR: media 50 ± K ATR (líneas roja y verde con su precio). K se mide en ESTE mercado: la distancia
 //       que solo el 5 % de las últimas 500 velas superó. En el techo se suele devolver ▼, en el piso ▲. Estimación.
 //       🏁 En TENDENCIA es el LÍMITE: el TP no pasa de ahí y, si faltan menos de 1 ATR, no avisa (sin recorrido).
+//  🧭 FRACTAL (panel de arriba a la derecha): las 6 pantallas a la vez, cada una con UN trabajo: 2D y D = clima ·
+//     12H = zona · 1H = plan · 15m = puerta (tipo de vela: giro fuerte/envolvente a favor; doji o rechazo en contra la
+//     cierran) · 5m = mira. Diamante y aviso cuando se alinean. Úsalo en 5m o 15m. Sin examen todavía: lote mínimo.
 //  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
 //     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
@@ -83,6 +86,12 @@ alPanico = input.bool(true, "Avisar cuando entra o sale el PÁNICO", group = G4)
 alModo   = input.bool(false, "Avisar cuando cambia la naturaleza (rebote / mixto / tendencia)", group = G4)
 alLect   = input.bool(true, "Avisar lecturas claras (las MISMAS reglas del bot)", group = G4,
      tooltip = "SOLO confianza ALTA + votos claros (3/4-4/4 rebote o 1/4-0/4 tendencia) + riesgo verde + VELA DE GIRO a favor. Mensaje corto con entrada, SL y TP. Un aviso por episodio, mínimo 24 velas entre avisos.")
+
+G5 = "🧭 Fractal (6 pantallas a la vez)"
+verFrac  = input.bool(true, "Mostrar el panel FRACTAL (5m · 15m · 1H · 12H · D · 2D)", group = G5,
+     tooltip = "Cada temporalidad tiene UN trabajo: 2D y D = el clima (hacia dónde va todo) · 12H = la zona (piso o techo) · 1H = el plan (rebote o tendencia y hasta dónde) · 15m = la puerta (vela de giro fuerte, sin vela de rechazo en contra) · 5m = la mira (que no haya un empujón en contra). Úsalo en un gráfico de 5m o 15m.")
+posFrTxt = input.string("Arriba derecha", "Posición del panel fractal", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G5)
+alFrac   = input.bool(true, "Avisar cuando las pantallas se alinean (al cierre de vela)", group = G5)
 
 G3 = "Cuadro"
 posTxt = input.string("Abajo izquierda", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
@@ -473,6 +482,128 @@ if alLect and avisoL
          "\\n⚠️ Lote mínimo (el índice aún no pasó el examen)")
 plotshape(alLect and avisoL and dirL > 0, "🟢 lectura clara compra", shape.triangleup, location.belowbar, color.new(color.lime, 0), size = size.small)
 plotshape(alLect and avisoL and dirL < 0, "🔴 lectura clara venta", shape.triangledown, location.abovebar, color.new(color.red, 0), size = size.small)
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────── 🧭 FRACTAL
+// Pedido del usuario (10-dic-2026): "como si estuviera frente a todas las pantallas a la vez". Cada temporalidad habla
+// distinto, así que NO se suman como votos: cada una responde UNA pregunta, de arriba hacia abajo (como un embudo).
+//   🌍 2D y D  → CLIMA: ¿hacia dónde va todo? (precio y media 50 de acuerdo)
+//   🗺️ 12H     → ZONA: ¿estamos en un piso o en un techo? (barrió el extremo anterior y cerró de vuelta, o está a 1 ATR
+//                del mínimo/máximo de 20 velas de 12H)
+//   🔍 1H      → PLAN: rebote o tendencia (el índice del escáner) y hasta dónde
+//   🚪 15m     → PUERTA: la última vela cerrada es de giro FUERTE o envolvente a favor (un doji o una vela de rechazo en
+//                contra CIERRA la puerta)
+//   🎯 5m      → MIRA: que no haya un empujón en contra justo ahora
+// La mayor manda en la DIRECCIÓN, la menor en el MOMENTO. Si falta una pieza: esperar.
+// ⚠️ Es una forma ordenada de leer, todavía SIN examen con precios reales: lote mínimo.
+// Tipo de la vela (0 normal · ±1 giro fuerte · ±2 envolvente · ±3 rechazo con mecha · ±4 giro débil · 9 doji)
+velaTF() =>
+    float rg = high - low
+    float cu = math.abs(close - open)
+    float pos = rg > 0 ? (close - low) / rg : 0.5
+    float mSup = high - math.max(open, close)
+    float mInf = math.min(open, close) - low
+    int t = rg <= 0 ? 0 : low < low[1] and close > low[1] and pos >= 0.6 and cu >= 0.3 * rg ? 1 :
+         high > high[1] and close < high[1] and pos <= 0.4 and cu >= 0.3 * rg ? -1 :
+         close > open and close[1] < open[1] and open <= close[1] and close >= open[1] ? 2 :
+         close < open and close[1] > open[1] and open >= close[1] and close <= open[1] ? -2 :
+         mInf >= 2 * cu and mInf >= 0.6 * rg ? 3 : mSup >= 2 * cu and mSup >= 0.6 * rg ? -3 :
+         cu <= 0.1 * rg ? 9 : low < low[1] and close > low[1] ? 4 : high > high[1] and close < high[1] ? -4 : 0
+    t
+velaNom(int t) =>
+    t == 1 ? "🟢 giro fuerte ▲" : t == -1 ? "🔴 giro fuerte ▼" : t == 2 ? "🟢 envolvente ▲" : t == -2 ? "🔴 envolvente ▼" :
+     t == 3 ? "🔨 rechazo abajo ▲" : t == -3 ? "🌠 rechazo arriba ▼" : t == 4 ? "giro débil ▲" : t == -4 ? "giro débil ▼" :
+     t == 9 ? "➕ doji (duda)" : "vela normal"
+velaDir(int t) => t == 9 or t == 0 ? 0 : t > 0 ? 1 : -1
+// pantallas grandes (sin escáner: solo clima, vela y zona) · todo de la vela YA cerrada
+climaTF() =>
+    float e50 = ta.ema(close, 50)
+    int dT = close > e50 and e50 >= e50[10] ? 1 : close < e50 and e50 <= e50[10] ? -1 : 0
+    int vt = velaTF()
+    [e50[1], dT[1], ta.atr(14)[1], vt[1], close[1], ta.lowest(low, 20)[1], ta.highest(high, 20)[1]]
+// pantallas chicas (con el índice del escáner)
+planTF(int N) =>
+    [h0, v0, a0, e0, n0, o0, m0, p0] = escaner(N)
+    bool ok = not na(h0) and not na(v0) and not na(a0) and not na(e0) and not na(m0) and m0 > 0
+    float ix = ok ? (100 * corta(h0 / 0.15) + 100 * corta((v0 - 1) / 0.23) + 100 * corta(a0 / 0.14) + 100 * corta((e0 / m0 - 1) / 1.45)) / 4 : na
+    float e50 = ta.ema(close, 50)
+    int dT = close > e50 and e50 >= e50[10] ? 1 : close < e50 and e50 <= e50[10] ? -1 : 0
+    int vt = velaTF()
+    [ix[1], e50[1], dT[1], ta.atr(14)[1], vt[1], close[1], low[1], high[1]]
+[eF2, dF2, aF2, vF2, cF2, lF2, hF2] = request.security(syminfo.tickerid, "2D", climaTF(), lookahead = barmerge.lookahead_on)
+[eFD, dFD, aFD, vFD, cFD, lFD, hFD] = request.security(syminfo.tickerid, "D", climaTF(), lookahead = barmerge.lookahead_on)
+[eFZ, dFZ, aFZ, vFZ, cFZ, lFZ, hFZ] = request.security(syminfo.tickerid, "720", climaTF(), lookahead = barmerge.lookahead_on)
+[iF1, eF1, dF1, aF1, vF1, cF1, loF1, hiF1] = request.security(syminfo.tickerid, "60", planTF(256), lookahead = barmerge.lookahead_on)
+[iFQ, eFQ, dFQ, aFQ, vFQ, cFQ, loFQ, hiFQ] = request.security(syminfo.tickerid, "15", planTF(256), lookahead = barmerge.lookahead_on)
+[iF5, eF5, dF5, aF5, vF5, cF5, loF5, hiF5] = request.security(syminfo.tickerid, "5", planTF(256), lookahead = barmerge.lookahead_on)
+flecha(int d) => d > 0 ? "▲" : d < 0 ? "▼" : "↔"
+// 🔍 PLAN (1H): rebote → hacia la media 50 de 1H · tendencia → a favor
+float dmF1 = nz(aF1) > 0 ? (cF1 - eF1) / aF1 : 0.0
+int tipoP = na(iF1) ? 0 : iF1 <= -20 ? 1 : iF1 >= 20 and nz(dF1) != 0 ? -1 : 0
+int dirP = tipoP == 1 ? (math.abs(dmF1) < 0.5 ? 0 : dmF1 > 0 ? -1 : 1) : tipoP == -1 ? nz(dF1) : 0
+// 🌍 CLIMA (2D y D)
+int dDia = nz(dFD)
+int d2Dia = nz(dF2)
+int climaD = dDia == d2Dia ? dDia : dDia != 0 and d2Dia == 0 ? dDia : d2Dia != 0 and dDia == 0 ? d2Dia : 0
+int climaOk = dirP == 0 ? 0 : climaD == dirP ? 1 : climaD == 0 ? 0 : -1      // 1 a favor · 0 neutro · -1 en contra
+// 🗺️ ZONA (12H, D, 2D): vela de giro/rechazo a favor o precio a 1 ATR del piso/techo de 20 velas de 12H
+bool zonaVela = dirP != 0 and (velaDir(nz(vFZ)) == dirP or velaDir(nz(vFD)) == dirP or velaDir(nz(vF2)) == dirP)
+bool zonaNivel = dirP > 0 ? nz(aFZ) > 0 and close - lFZ <= aFZ : dirP < 0 ? nz(aFZ) > 0 and hFZ - close <= aFZ : false
+bool zonaOk = zonaVela or zonaNivel
+// 🚪 PUERTA (15m): giro fuerte o envolvente a favor · doji o vela en contra = cerrada
+int tQ = nz(vFQ)
+bool puertaOk = dirP != 0 and (tQ == dirP or tQ == 2 * dirP)
+bool puertaMal = dirP != 0 and (velaDir(tQ) == -dirP or tQ == 9)
+// 🎯 MIRA (5m): sin empujón en contra (tendencia 5m contra o vela fuerte en contra)
+int t5 = nz(vF5)
+bool miraMal = dirP != 0 and ((not na(iF5) and iF5 >= 20 and nz(dF5) == -dirP) or t5 == -dirP or t5 == -2 * dirP)
+int piezas = dirP == 0 ? 0 : 1 + (climaOk >= 0 ? 1 : 0) + (zonaOk ? 1 : 0) + (puertaOk ? 1 : 0) + (miraMal ? 0 : 1)
+bool alineado = dirP != 0 and puertaOk and not miraMal and (zonaOk or climaOk == 1) and not (tipoP == -1 and climaOk == -1)
+// 📍 Plan fractal: entrada al precio · SL detrás de la vela de 15m (+0,1 ATR, mínimo 0,5 ATR de 15m) · TP del 1H · TP2 la media del D
+float slF = dirP > 0 ? math.min(nz(loFQ) - 0.1 * nz(aFQ), close - 0.5 * nz(aFQ)) : math.max(nz(hiFQ) + 0.1 * nz(aFQ), close + 0.5 * nz(aFQ))
+float tpF = tipoP == 1 ? eF1 : close + dirP * 2 * nz(aF1)
+float tp2F = climaOk == 1 and not na(eFD) and (eFD - tpF) * dirP > 0 ? eFD : na
+float rrF = math.abs(close - slF) > 0 ? math.abs(tpF - close) / math.abs(close - slF) : na
+string ladoF = dirP > 0 ? "🟢 COMPRA" : "🔴 VENTA"
+string faltaTxt = dirP == 0 ? "el 1H no tiene plan claro" : puertaMal ? "la vela de 15m está en contra o en duda (" + velaNom(tQ) + ")" :
+     not puertaOk ? "vela de giro fuerte en 15m" : miraMal ? "el 5m empuja en contra" :
+     tipoP == -1 and climaOk == -1 ? "tendencia contra el clima de D/2D" : "zona de 12H o clima a favor"
+string veredF = alineado ? ladoF + " alineada " + str.tostring(piezas) + "/5" + (climaOk == -1 ? " · rebote CORTO (clima en contra)" : "") :
+     "👀 esperar · falta: " + faltaTxt
+color colVer = alineado ? (dirP > 0 ? color.lime : color.red) : color.yellow
+var bool alinAnt = false
+if barstate.isconfirmed
+    if alFrac and alineado and not alinAnt
+        enviar("🧭 FRACTAL · " + syminfo.ticker + " · " + ladoF + " alineada " + str.tostring(piezas) + "/5" +
+             "\n🌍 Clima D/2D: " + flecha(dDia) + " " + flecha(d2Dia) + (climaOk == 1 ? " ✅ a favor" : climaOk == 0 ? " 🟡 neutro" : " ⚠️ en contra: rebote corto") +
+             "\n🗺️ Zona 12H: " + (zonaOk ? "✅ " : "— ") + velaNom(nz(vFZ)) +
+             "\n🔍 Plan 1H: " + (tipoP == 1 ? "🔄 rebote " : "📈 tendencia ") + flecha(dirP) +
+             "\n🚪 Puerta 15m: ✅ " + velaNom(tQ) + " · 🎯 5m sin empujón en contra" +
+             "\n📍 Entrada " + fp(close) + "\n🛑 SL " + fp(slF) + " (" + pctTxt(slF, close) + ")" +
+             "\n✅ TP " + fp(tpF) + " (" + pctTxt(tpF, close) + ") · R:R 1:" + str.tostring(rrF, "0.0") +
+             (not na(tp2F) ? "\n✅ TP2 " + fp(tp2F) + " (media del D)" : "") +
+             "\n⚠️ Lectura fractal SIN examen todavía: lote mínimo")
+    alinAnt := alineado
+plotshape(verFrac and alineado and not alinAnt[1] and dirP > 0, "🧭 fractal compra", shape.diamond, location.belowbar, color.new(color.lime, 0), size = size.tiny)
+plotshape(verFrac and alineado and not alinAnt[1] and dirP < 0, "🧭 fractal venta", shape.diamond, location.abovebar, color.new(color.red, 0), size = size.tiny)
+posFr = posFrTxt == "Arriba derecha" ? position.top_right : posFrTxt == "Abajo derecha" ? position.bottom_right :
+     posFrTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
+var table tbF = table.new(posFr, 3, 8, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+celdaF(int f, string a, string b, string c, color cb) =>
+    table.cell(tbF, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
+    table.cell(tbF, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
+    table.cell(tbF, 2, f, c, text_color = color.white, text_size = tamTb, text_halign = text.align_center)
+marca(bool ok, bool mal) => ok ? "✅" : mal ? "❌" : "🟡"
+if barstate.islast and verFrac
+    celdaF(0, "🧭 FRACTAL", veredF, alineado ? "✅" : "⏳", colVer)
+    celdaF(1, "🌍 2D clima", flecha(d2Dia) + " · " + velaNom(nz(vF2)), marca(dirP != 0 and d2Dia == dirP, dirP != 0 and d2Dia == -dirP), d2Dia > 0 ? color.lime : d2Dia < 0 ? color.red : color.gray)
+    celdaF(2, "🌍 D clima", flecha(dDia) + " · " + velaNom(nz(vFD)), marca(dirP != 0 and dDia == dirP, dirP != 0 and dDia == -dirP), dDia > 0 ? color.lime : dDia < 0 ? color.red : color.gray)
+    celdaF(3, "🗺️ 12H zona", velaNom(nz(vFZ)) + (zonaNivel ? (dirP > 0 ? " · cerca del piso" : " · cerca del techo") : ""), marca(zonaOk, false), zonaOk ? color.lime : color.gray)
+    celdaF(4, "🔍 1H plan", cortoTF(iF1, eF1, nz(dF1), aF1) + (na(iF1) ? "" : " " + str.tostring(iF1, "+0;-0")) + (dirP != 0 ? " → " + fp(tpF) : " sin plan"), marca(dirP != 0, false),
+         tipoP == 1 ? color.aqua : tipoP == -1 ? color.orange : color.gray)
+    celdaF(5, "🚪 15m puerta", velaNom(tQ), marca(puertaOk, puertaMal), puertaOk ? color.lime : puertaMal ? color.red : color.yellow)
+    celdaF(6, "🎯 5m mira", cortoTF(iF5, eF5, nz(dF5), aF5) + " · " + velaNom(t5), marca(dirP != 0 and not miraMal, miraMal), miraMal ? color.red : color.white)
+    celdaF(7, "📍 Plan", dirP == 0 ? "—" : ladoF + " " + fp(close) + " · SL " + fp(slF) + " · TP " + fp(tpF) + (not na(tp2F) ? " · TP2 " + fp(tp2F) : "") +
+         (not na(rrF) ? " · 1:" + str.tostring(rrF, "0.0") : ""), "", colVer)
 
 // Rango y objetivo
 plot(verCRT and crtDir != 0 ? crtMH : na, "Madre: máximo", color.new(color.purple, 30), 1, plot.style_linebr)
