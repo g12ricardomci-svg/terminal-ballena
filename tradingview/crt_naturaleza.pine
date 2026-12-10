@@ -402,7 +402,7 @@ ico(float x, float corte) => na(x) ? "" : x < corte ? " 🔄" : " 📈"
 
 if barstate.islast and compacto
     string f3 = "+0.000;-0.000"
-    celda(0, "🧠 " + tfEsc, modoTxt + (hayEsc ? " " + str.tostring(indice, "+0;-0") : ""), "", modoCol)
+    celda(0, "🧠 " + tfN, modoTxt + (hayEsc ? " " + str.tostring(indice, "+0;-0") : ""), "", modoCol)
     celda(1, "Confianza", confTxt, "", nConf == 2 ? color.lime : nConf == 1 ? color.yellow : color.gray)
     celda(2, "Riesgo", riesTxt, "", riesCol)
     celda(3, "➡️ " + tfN, dirTxt, "", dirCol)
@@ -428,7 +428,7 @@ if barstate.islast and compacto
 
 if barstate.islast and not compacto
     string fmt3 = "+0.000;-0.000"
-    celda(0, "🧠 ÍNDICE " + tfEsc, modoTxt + (hayEsc ? " " + str.tostring(indice, "+0;-0") : ""),
+    celda(0, "🧠 ÍNDICE " + tfN, modoTxt + (hayEsc ? " " + str.tostring(indice, "+0;-0") : ""),
          "−100 rebote · 0 neutro · +100 tendencia (promedio de los 4 de abajo)", modoCol)
     celda(1, "Confianza", confTxt, confPor, nConf == 2 ? color.lime : nConf == 1 ? color.yellow : color.gray)
     celda(2, "Riesgo", riesTxt, riesPor, riesCol)
