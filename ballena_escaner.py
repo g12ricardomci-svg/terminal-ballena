@@ -81,12 +81,46 @@ def votos(x):
     return int(x["hurst"] < 0) + int(x["vr"] < 1) + int(x["ac"] < 0) + int(x["er"] < x["er_med"])
 
 
+def _corta(v):
+    return max(-1.0, min(1.0, v))
+
+
+def puntos(x):
+    """PASO 1 (pedido del usuario, 10-dic-2026): cada medidor a la misma escala, −100 rebote … +100 tendencia.
+    ±100 = 2 veces lo que se mueve en un paseo al azar de 256 velas (Hurst 0,075 · VR 0,114 · autocorr 0,069 ·
+    eficiencia/normal 0,72), igual que el indicador de TradingView."""
+    return {"hurst": 100 * _corta(x["hurst"] / 0.15), "vr": 100 * _corta((x["vr"] - 1) / 0.23),
+            "ac": 100 * _corta(x["ac"] / 0.14), "er": 100 * _corta((x["er"] / x["er_med"] - 1) / 1.45)}
+
+
+def indice(x):
+    """PASO 3: el promedio de los 4 medidores de carácter (−100..+100)."""
+    return sum(puntos(x).values()) / 4
+
+
+def confianza(x):
+    i = abs(indice(x))
+    return min(2, (2 if i >= 40 else 1 if i >= 20 else 0) + (1 if x["ent"] < 0.987 else 0))
+
+
+def riesgo(x):
+    return 2 if x["panico"] >= P_PANICO or x["vol"] > 1.5 else (1 if x["vol"] < 0.7 else 0)
+
+
 def modo(x):
-    v = votos(x)
-    return 1 if v >= 3 else (-1 if v <= 1 else 2)
+    i = indice(x)
+    return 1 if i <= -20 else (-1 if i >= 20 else 2)
+
+
+def modo_txt(x):
+    i = indice(x)
+    return ("🔄 REBOTE FUERTE" if i <= -40 else "🔄 REBOTE" if i <= -20 else "📈 TENDENCIA FUERTE" if i >= 40
+            else "📈 TENDENCIA" if i >= 20 else "⚖️ MIXTO")
 
 
 MODO_TXT = {1: "🔄 REBOTE", -1: "📈 TENDENCIA", 2: "⚖️ MIXTO"}
+CONF_TXT = {2: "🟢 ALTA", 1: "🟡 MEDIA", 0: "⚪ BAJA"}
+RIES_TXT = {2: "🔴 ALTO", 1: "🟡 COMPRIMIDO", 0: "🟢 NORMAL"}
 
 
 def consejo(m, d, pan):
@@ -115,16 +149,13 @@ def direccion(x):
 
 
 def texto(x, d=0):
-    """Bloque de naturaleza para el mensaje (d = dirección del CRT, 0 si no hay)."""
-    m, pan = modo(x), x["panico"] >= P_PANICO
-    vol = x["vol"]
-    return (f"🔬 Naturaleza: {MODO_TXT[m]} ({votos(x)}/4 votos de rebote)\n"
-            f"   Hurst {x['hurst']:+.3f} · VR {x['vr']:.3f} · autocorr {x['ac']:+.3f} · "
-            f"eficiencia {x['er']:.2f} (normal {x['er_med']:.2f})\n"
-            f"   entropía {x['ent']:.3f} · volatilidad ×{vol:.2f}"
-            + (" 🌪️ agitado: SL más amplio, lote menor" if vol > 1.5 else " 😴 comprimido" if vol < 0.7 else "") + "\n"
-            f"➡️ Tendencia {TEND_TXT[x.get('dir_t', 0)]} · {direccion(x)}\n"
-            f"{'😰 PÁNICO' if pan else '😌 CALMA'} (prob. de pánico {100 * x['panico']:.0f}%)\n"
+    """Bloque del escáner para el mensaje (d = dirección del CRT, 0 si no hay): todo resumido en el índice."""
+    m, pan, p = modo(x), x["panico"] >= P_PANICO, puntos(x)
+    return (f"🧠 Escáner: {modo_txt(x)} (índice {indice(x):+.0f}) · confianza {CONF_TXT[confianza(x)]} · "
+            f"riesgo {RIES_TXT[riesgo(x)]}\n"
+            f"➡️ {TEND_TXT[x.get('dir_t', 0)]} · {direccion(x)}\n"
+            f"   Hurst {p['hurst']:+.0f} · VR {p['vr']:+.0f} · autocorr {p['ac']:+.0f} · eficiencia {p['er']:+.0f} · "
+            f"entropía {x['ent']:.3f} · vol ×{x['vol']:.2f} · pánico {100 * x['panico']:.0f}%\n"
             f"🧭 {consejo(m, d, pan)}")
 
 
@@ -157,7 +188,7 @@ def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(
                        + (f"😰 Entró el PÁNICO (prob. {100 * x['panico']:.0f}%)\nEl riesgo manda: lote mínimo, SL más amplio, "
                           "o mejor esperar." if ahora_pan else
                           f"😌 Volvió la CALMA (prob. de pánico {100 * x['panico']:.0f}%)\nRiesgo normal otra vez.")
-                       + f"\n{MODO_TXT[modo(x)]} ({votos(x)}/4 votos de rebote)", mandar)
+                       + f"\n🧠 {modo_txt(x)} (índice {indice(x):+.0f})", mandar)
                 n_env += 1
             mem.guardar()
         except Exception as ex:  # noqa: BLE001
