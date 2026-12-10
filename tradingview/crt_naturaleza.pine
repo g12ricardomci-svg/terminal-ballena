@@ -32,6 +32,8 @@
 //       se entra al cierre de una VELA DE GIRO a favor: compra = barre el mínimo anterior y cierra arriba de él ·
 //       venta = barre el máximo anterior y cierra abajo. En rebote, la zona de entrada es a más de 0,5 ATR de la media
 //       (círculos verdes/rojos). Ahí sale el triángulo y el mensaje corto a Telegram (entrada, SL, TP). Uno por episodio.
+//     📏 TECHO / PISO DEL ATR: media 50 ± K ATR (líneas roja y verde con su precio). K se mide en ESTE mercado: la distancia
+//       que solo el 5 % de las últimas 500 velas superó. En el techo se suele devolver ▼, en el piso ▲. Estimación.
 //  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
 //     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
@@ -59,6 +61,9 @@ nEsc     = input.int(256, "Ventana (velas)", options = [256, 512], group = G1,
 nBase    = input.int(200, "Velas para lo 'normal' (eficiencia y volatilidad)", minval = 50, maxval = 500, group = G1)
 fondo    = input.bool(true, "Colorear el fondo según el modo", group = G1)
 verMedia = input.bool(true, "Dibujar la media de 50 velas (hacia donde vuelve el rebote)", group = G1)
+verATR   = input.bool(true, "📏 Dibujar techo y piso del ATR (donde el precio se suele devolver)", group = G1)
+pctATR   = input.int(95, "Techo/piso: % de velas que NO lo pasaron (últimas 500)", options = [90, 95, 99], group = G1,
+     tooltip = "95 = el precio se alejó de su media 50 más que esto solo en 5 de cada 100 velas de ESTE mercado. Ahí suele frenar y devolverse. Es una estimación, no garantía.")
 pPanico  = input.float(0.7, "Régimen: probabilidad para llamar PÁNICO", minval = 0.5, maxval = 0.95, step = 0.05, group = G1)
 
 G2 = "📐 CRT"
@@ -188,8 +193,10 @@ nivelesTF() =>
     float l50 = ta.lowest(low, 50)
     float h20 = ta.highest(high, 20)
     float l20 = ta.lowest(low, 20)
-    [e50[1], dT[1], a14[1], h50[1], l50[1], h20[1], l20[1]]
-[media50, dirTr, atr14, hi50, lo50, hi20, lo20] = request.security(syminfo.tickerid, tfEsc, nivelesTF(), lookahead = barmerge.lookahead_on)
+    float dmA = a14 > 0 ? math.abs(close - e50) / a14 : na
+    float kMax = ta.percentile_linear_interpolation(dmA, 500, pctATR)    // lo más lejos que suele llegar (en ATR)
+    [e50[1], dT[1], a14[1], h50[1], l50[1], h20[1], l20[1], kMax[1]]
+[media50, dirTr, atr14, hi50, lo50, hi20, lo20, kATR] = request.security(syminfo.tickerid, tfEsc, nivelesTF(), lookahead = barmerge.lookahead_on)
 int dirT = nz(dirTr)
 float distM = nz(atr14) > 0 ? (close - media50) / atr14 : 0.0
 // nombre corto de una temporalidad: 15m, 1H, 4H, D, S, M
@@ -256,6 +263,26 @@ int nTen = (modo == -1 ? 1 : 0) + (not na(ix1) and ix1 >= 20 ? 1 : 0) + (not na(
 string acuerdoTxt = nReb >= 3 ? "✅ " + str.tostring(nReb) + "/4 dicen REBOTE" : nTen >= 3 ? "✅ " + str.tostring(nTen) + "/4 dicen TENDENCIA" : "⚠️ no están de acuerdo: más cuidado"
 string multiTxt = tfN + " " + modoTxt + " · " + tfNom(tf1) + " " + lee1 + " · " + tfNom(tf2) + " " + lee2 + " · " + tfNom(tf3) + " " + lee3 + " → " + acuerdoTxt
 plot(verMedia ? media50 : na, "Media 50 (imán del rebote)", color.new(color.gray, 20), 1)
+// ── 📏 TECHO / PISO DEL ATR: hasta dónde suele estirarse el precio antes de devolverse a la media (pedido del usuario)
+//    Medido en ESTE mercado: la distancia a la media 50 (en ATR) que solo el 5 % de las últimas 500 velas superó.
+float techoATR = media50 + kATR * atr14
+float pisoATR  = media50 - kATR * atr14
+plot(verATR ? techoATR : na, "📏 Techo ATR (se suele devolver ▼)", color.new(color.red, 20), 2, plot.style_stepline)
+plot(verATR ? pisoATR : na, "📏 Piso ATR (se suele devolver ▲)", color.new(color.lime, 20), 2, plot.style_stepline)
+var label lbTecho = na
+var label lbPiso = na
+if barstate.islast and verATR and not na(atr14)
+    label.delete(lbTecho)
+    label.delete(lbPiso)
+    lbTecho := label.new(bar_index + 2, techoATR, "📏 techo ATR " + str.tostring(techoATR, format.mintick) + " ▼", style = label.style_label_left,
+         color = color.new(color.red, 20), textcolor = color.white, size = size.small)
+    lbPiso := label.new(bar_index + 2, pisoATR, "📏 piso ATR " + str.tostring(pisoATR, format.mintick) + " ▲", style = label.style_label_left,
+         color = color.new(color.green, 20), textcolor = color.white, size = size.small)
+string atrTxt = na(atr14) ? "—" : close >= techoATR ? "🔴 en el TECHO " + str.tostring(techoATR, format.mintick) + ": estirado, se suele devolver ▼" :
+     close <= pisoATR ? "🟢 en el PISO " + str.tostring(pisoATR, format.mintick) + ": estirado, se suele devolver ▲" :
+     "techo " + str.tostring(techoATR, format.mintick) + " · piso " + str.tostring(pisoATR, format.mintick) + " (falta " +
+     str.tostring(math.min(techoATR - close, close - pisoATR) / atr14, "0.0") + " ATR)"
+color atrCol = na(atr14) ? color.gray : close >= techoATR ? color.red : close <= pisoATR ? color.lime : color.silver
 bgcolor(fondo and panico ? color.new(color.red, 93) : fondo and modo == 1 ? color.new(color.aqua, 95) : fondo and modo == -1 ? color.new(color.orange, 95) : na,
      title = "Fondo según la naturaleza")
 
@@ -446,7 +473,7 @@ plot(verCRT and crtDir != 0 ? crtObj : na, "🎯 Objetivo del rango", color.new(
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── CUADRO
 lect(float x, float corte, string bajo, string alto) => na(x) ? "—" : x < corte ? bajo : alto
-var table tb = table.new(posTb, 3, 17, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tb = table.new(posTb, 3, 18, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celda(int f, string a, string b, string c, color cb) =>
     table.cell(tb, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tb, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -480,6 +507,7 @@ if barstate.islast and compacto
     celda(14, "🧭", consejoCorto(modo, crtDir, panico), "", color.white)
     celda(15, "🎯 Hasta " + tfN, hastaTxt, "", dirCol)
     celda(16, "📍 Desde dónde", desdeTxt, "", desdeCol)
+    celda(17, "📏 ATR ±" + str.tostring(kATR, "0.0"), atrTxt, "", atrCol)
 
 if barstate.islast and not compacto
     string fmt3 = "+0.000;-0.000"
@@ -510,4 +538,5 @@ if barstate.islast and not compacto
     celda(13, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
     celda(15, "🎯 Hasta dónde " + tfN, hastaTxt, "zona probable (media 50, ATR y extremos recientes): estimación, no garantía", dirCol)
     celda(16, "📍 Desde dónde", desdeTxt, "vela de giro a favor = momento de entrar (al cierre de esa vela)", desdeCol)
+    celda(17, "📏 Techo / piso ATR", atrTxt, "media 50 ± " + str.tostring(kATR, "0.0") + " ATR: solo " + str.tostring(100 - pctATR) + " de cada 100 velas llegaron más lejos; ahí se suele devolver", atrCol)
     celda(14, "📊 Examen real", "19 mercados", "El índice es un resumen: aún no pasó el examen como señal. El CRT es contexto: lote mínimo. ⭐ COMBO 1H es lo validado.", color.gray)
