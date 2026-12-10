@@ -26,10 +26,12 @@
 //       tiende a volver a la media: arriba de ella → rebote ▼, abajo → rebote ▲.
 //     🎯 HASTA DÓNDE: rebote → la media 50 · tendencia → 1ª zona = máximo/mínimo de 50 velas (o ±2 ATR si ya está ahí),
 //       2ª zona = 1 ATR más allá (círculos naranjas) · mixto → el rango de 20 velas. Es una estimación, no garantía.
-//     🕐 VARIAS TEMPORALIDADES: cada fila dice SU temporalidad. Además lee las 3 mayores (gráfico <1H: 1H · 4H · D ·
-//       1H-2H: 4H · D · S · 4H: D · S · M · D: S · M · 3M) con su rebote/continuidad y hasta dónde, y si están de acuerdo.
-//     📲 LECTURA CLARA: avisa con las MISMAS reglas del bot (SOLO confianza ALTA + votos 3/4-4/4 + riesgo verde),
-//       con entrada, SL y TP; triángulo verde/rojo en el gráfico; fila "📲 Aviso" dice si cumple o qué falta.
+//     🕐 VARIAS TEMPORALIDADES: lee las 3 mayores (gráfico <1H: 1H · 4H · D · 1H-2H: 4H · D · S · 4H: D · S · M ·
+//       D: S · M · 3M) y las resume en el mensaje con un icono (🔄▲ rebote al alza · 📈▲ tendencia · ⚖️ sin fuerza).
+//     📍 DESDE DÓNDE: con lectura clara (SOLO confianza ALTA + votos 3/4-4/4 + riesgo verde, las MISMAS reglas del bot)
+//       se entra al cierre de una VELA DE GIRO a favor: compra = barre el mínimo anterior y cierra arriba de él ·
+//       venta = barre el máximo anterior y cierra abajo. En rebote, la zona de entrada es a más de 0,5 ATR de la media
+//       (círculos verdes/rojos). Ahí sale el triángulo y el mensaje corto a Telegram (entrada, SL, TP). Uno por episodio.
 //  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
 //     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
@@ -74,7 +76,7 @@ chatId   = input.string("1496321437", "Chat de Telegram", group = G4)
 alPanico = input.bool(true, "Avisar cuando entra o sale el PÁNICO", group = G4)
 alModo   = input.bool(false, "Avisar cuando cambia la naturaleza (rebote / mixto / tendencia)", group = G4)
 alLect   = input.bool(true, "Avisar lecturas claras (las MISMAS reglas del bot)", group = G4,
-     tooltip = "SOLO confianza ALTA + votos claros (3/4-4/4 rebote o 1/4-0/4 tendencia) + riesgo verde. Con entrada, SL y TP. Un aviso por episodio, mínimo 24 velas entre avisos.")
+     tooltip = "SOLO confianza ALTA + votos claros (3/4-4/4 rebote o 1/4-0/4 tendencia) + riesgo verde + VELA DE GIRO a favor. Mensaje corto con entrada, SL y TP. Un aviso por episodio, mínimo 24 velas entre avisos.")
 
 G3 = "Cuadro"
 posTxt = input.string("Abajo izquierda", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
@@ -351,9 +353,10 @@ consejo(int m, float dirc, bool pan) =>
 // Crea UNA alerta: Condición "Ballena 🔬" → "Cualquier llamada a la función alert()". Para Telegram, en Notificaciones
 // marca "URL del webhook" y pon  https://api.telegram.org/bot<TU_TOKEN>/sendMessage  (el token va SOLO en TradingView).
 esc(string t) => str.replace_all(t, '"', "'")              // sin comillas dobles dentro del texto (rompen el JSON)
-aviso(string t) =>
-    string txt = "🐋🔬 BALLENA ESCÁNER · " + syminfo.ticker + " · " + str.tostring(close, format.mintick) + " (" + timeframe.period + ")\\n" + t
+enviar(string txt) =>
     alert(alBot ? '{"chat_id":"' + chatId + '","text":"' + esc(txt) + '"}' : str.replace_all(txt, "\\n", " · "), alert.freq_once_per_bar_close)
+aviso(string t) =>
+    enviar("🐋🔬 BALLENA ESCÁNER · " + syminfo.ticker + " · " + str.tostring(close, format.mintick) + " (" + timeframe.period + ")\\n" + t)
 
 pctTxt(float x, float ref) => str.tostring((x / ref - 1) * 100, "+#.00;-#.00") + "%"
 
@@ -397,21 +400,42 @@ float riesL = nz(atr14) > 0 ? math.min(math.max(math.abs(close - extSL) + 0.1 * 
 float slL = close - dirL * riesL
 float tpL = ladoL == 1 ? media50 : z1
 float rrL = riesL > 0 ? math.abs(tpL - close) / riesL : na
-var int ladoAnt = 0
+// 📍 DESDE DÓNDE: vela de giro a favor (la misma regla del bot: ballena_escaner.giro)
+bool giroL = dirL > 0 ? low < low[1] and close > low[1] : dirL < 0 ? high > high[1] and close < high[1] : false
+float zonaE = ladoL == 1 and dirL != 0 ? media50 - dirL * 0.5 * atr14 : na      // rebote: entrar más allá de 0,5 ATR de la media
+var int ladoEp = 0
+var bool hecho = false
 var int barEnv = -100000
-bool avisoL = barstate.isconfirmed and ladoL != 0 and ladoL != ladoAnt and bar_index - barEnv >= 24
+bool yaAvisado = ladoL != 0 and ladoL == ladoEp and hecho
+bool avisoL = barstate.isconfirmed and ladoL != 0 and dirL != 0 and giroL and not yaAvisado and bar_index - barEnv >= 24
 if barstate.isconfirmed
+    if ladoL != ladoEp
+        ladoEp := ladoL
+        hecho := false
     if avisoL
+        hecho := true
         barEnv := bar_index
-    ladoAnt := ladoL
-string planTxt = dirL == 0 ? "📍 Sin entrada todavía: pegado a la media, espera que se aleje." :
-     "📍 " + (dirL > 0 ? "🟢 COMPRA ▲" : "🔴 VENTA ▼") + "\\n   Entrada " + fp(close) + "\\n   🛑 SL " + fp(slL) + " (" + pctTxt(slL, close) + ")\\n   ✅ TP " + fp(tpL) +
-     " (" + pctTxt(tpL, close) + ") · R:R 1:" + str.tostring(rrL, "0.0") + (ladoL == -1 ? "\\n   ✅ TP2 " + fp(z2) : "") +
-     (rrL < 1 ? "\\n   ⚠️ El TP queda más cerca que el SL: mejor esperar un precio mejor." : "")
+cortoTF(float ix, float e50, int dT, float a14) =>
+    float dm = not na(a14) and a14 > 0 and not na(e50) ? (close - e50) / a14 : 0.0
+    na(ix) ? "—" : ix <= -20 ? "🔄" + (math.abs(dm) < 0.5 ? "↔" : dm > 0 ? "▼" : "▲") : ix >= 20 and dT != 0 ? (dT > 0 ? "📈▲" : "📉▼") : "⚖️"
+string tfsTxt = tfN + " " + cortoTF(indice, media50, dirT, atr14) + " · " + tfNom(tf1) + " " + cortoTF(ix1, e1, nz(d1), a1) + " · " +
+     tfNom(tf2) + " " + cortoTF(ix2, e2, nz(d2), a2) + " · " + tfNom(tf3) + " " + cortoTF(ix3, e3, nz(d3), a3)
+string ladoNom = dirL > 0 ? "COMPRA" : "VENTA"
+string desdeTxt = ladoL == 0 ? "⏳ espera · " + porQueNo : dirL == 0 ? "⏳ pegado a la media: espera que se aleje" :
+     yaAvisado ? "✔️ ya avisado en este episodio" : giroL ? "✅ vela de giro: " + ladoNom + " al cierre ~" + fp(close) + " · SL " + fp(slL) + " · TP " + fp(tpL) :
+     "👀 " + ladoNom + " cuando una vela " + (dirL > 0 ? "barra el mínimo " + fp(low[1]) + " y cierre arriba" : "barra el máximo " + fp(high[1]) + " y cierre abajo") +
+     (ladoL == 1 ? " · zona " + (dirL > 0 ? "bajo " : "sobre ") + fp(zonaE) : "")
+color desdeCol = ladoL == 0 or dirL == 0 ? color.gray : giroL ? (dirL > 0 ? color.lime : color.red) : color.yellow
+plot(verMedia ? zonaE : na, "📍 Zona de entrada (desde dónde)", dirL > 0 ? color.new(color.lime, 30) : color.new(color.red, 30), 1, plot.style_circles)
 if alLect and avisoL
-    aviso("CONFIANZA " + confTxt + "\\n" + (ladoL == 1 ? "🔄 REBOTE claro · " + str.tostring(votos) + "/4 votos de rebote" : "📈 TENDENCIA clara · " + str.tostring(4 - votos) + "/4 votos de tendencia") +
-         " · índice " + str.tostring(indice, "+0;-0") + "\\n" + planTxt + "\\n➡️ " + tfN + ": " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt + "\\n🕐 " + multiTxt +
-         "\\n⚠️ El índice es un resumen: todavía no pasó el examen con precios reales como señal. Lote mínimo.")
+    enviar("🐋 " + syminfo.ticker + " · " + tfN + " · CONFIANZA " + confTxt + "\\n" +
+         (ladoL == 1 ? "🔄 REBOTE " : "📈 TENDENCIA ") + (dirL > 0 ? "▲" : "▼") + " · " + str.tostring(ladoL == 1 ? votos : 4 - votos) + "/4 votos" +
+         "\\n📍 " + (dirL > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " ahora " + fp(close) + " (vela de giro ✅)" +
+         "\\n🛑 SL " + fp(slL) + " (" + pctTxt(slL, close) + ")" +
+         "\\n✅ TP " + fp(tpL) + " (" + pctTxt(tpL, close) + ") · R:R 1:" + str.tostring(rrL, "0.0") +
+         (ladoL == -1 ? "\\n✅ TP2 " + fp(z2) + " (" + pctTxt(z2, close) + ")" : "") +
+         "\\n🕐 " + tfsTxt + (rrL < 1 ? "\\n⚠️ TP más cerca que el SL: mejor lote mínimo o esperar" : "") +
+         "\\n⚠️ Lote mínimo (el índice aún no pasó el examen)")
 plotshape(alLect and avisoL and dirL > 0, "🟢 lectura clara compra", shape.triangleup, location.belowbar, color.new(color.lime, 0), size = size.small)
 plotshape(alLect and avisoL and dirL < 0, "🔴 lectura clara venta", shape.triangledown, location.abovebar, color.new(color.red, 0), size = size.small)
 
@@ -422,7 +446,7 @@ plot(verCRT and crtDir != 0 ? crtObj : na, "🎯 Objetivo del rango", color.new(
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── CUADRO
 lect(float x, float corte, string bajo, string alto) => na(x) ? "—" : x < corte ? bajo : alto
-var table tb = table.new(posTb, 3, 21, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tb = table.new(posTb, 3, 17, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celda(int f, string a, string b, string c, color cb) =>
     table.cell(tb, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tb, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -455,11 +479,7 @@ if barstate.islast and compacto
          revMarca ? color.fuchsia : color.gray)
     celda(14, "🧭", consejoCorto(modo, crtDir, panico), "", color.white)
     celda(15, "🎯 Hasta " + tfN, hastaTxt, "", dirCol)
-    celda(16, "🕐 " + tfNom(tf1), lee1, "", colTF(ix1, nz(d1)))
-    celda(17, "🕐 " + tfNom(tf2), lee2, "", colTF(ix2, nz(d2)))
-    celda(18, "🕐 " + tfNom(tf3), lee3, "", colTF(ix3, nz(d3)))
-    celda(19, "🕐 Acuerdo", acuerdoTxt, "", nReb >= 3 or nTen >= 3 ? color.lime : color.yellow)
-    celda(20, "📲 Aviso", ladoL != 0 ? "✅ cumple las reglas del bot" : "❌ no: " + porQueNo, "", ladoL != 0 ? color.lime : color.gray)
+    celda(16, "📍 Desde dónde", desdeTxt, "", desdeCol)
 
 if barstate.islast and not compacto
     string fmt3 = "+0.000;-0.000"
@@ -489,9 +509,5 @@ if barstate.islast and not compacto
          crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
     celda(13, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
     celda(15, "🎯 Hasta dónde " + tfN, hastaTxt, "zona probable (media 50, ATR y extremos recientes): estimación, no garantía", dirCol)
-    celda(16, "🕐 " + tfNom(tf1), lee1, "temporalidad mayor: hacia dónde rebota o sigue, y hasta dónde", colTF(ix1, nz(d1)))
-    celda(17, "🕐 " + tfNom(tf2), lee2, "", colTF(ix2, nz(d2)))
-    celda(18, "🕐 " + tfNom(tf3), lee3, "", colTF(ix3, nz(d3)))
-    celda(19, "🕐 Acuerdo", acuerdoTxt, "si 3 o 4 temporalidades dicen lo mismo, la lectura es más sólida", nReb >= 3 or nTen >= 3 ? color.lime : color.yellow)
-    celda(20, "📲 Aviso", ladoL != 0 ? "✅ cumple" : "❌ no cumple", ladoL != 0 ? "confianza, votos y riesgo cumplen: se envía (una vez por episodio)" : "falta: " + porQueNo, ladoL != 0 ? color.lime : color.gray)
+    celda(16, "📍 Desde dónde", desdeTxt, "vela de giro a favor = momento de entrar (al cierre de esa vela)", desdeCol)
     celda(14, "📊 Examen real", "19 mercados", "El índice es un resumen: aún no pasó el examen como señal. El CRT es contexto: lote mínimo. ⭐ COMBO 1H es lo validado.", color.gray)
