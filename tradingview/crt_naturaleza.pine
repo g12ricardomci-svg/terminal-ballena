@@ -14,8 +14,8 @@
 //     • Variance Ratio (Lo y MacKinlay, q = 4): < 1 rebote · > 1 tendencia
 //     • Autocorrelación (lag 1, 200 velas): < 0 rebote · > 0 tendencia
 //     • Eficiencia de Kaufman (20 velas): 0 = serrucho · 1 = línea recta
-//     • Entropía de permutación (orden 3, 200 velas): 1 = azar puro · más baja = hay orden
 //          y comparada con SU PROPIA MEDIANA de 500 velas (lo que recomienda la literatura, no un número fijo)
+//     • Entropía de permutación (orden 3, 200 velas): 1 = azar puro · más baja = hay orden
 //     • Volatilidad relativa: ATR 14 / su mediana de 500 velas (>1,5 agitado · <0,7 comprimido)
 //     • RÉGIMEN 😌 CALMA ↔ 😰 PÁNICO: modelo oculto de Markov de 2 estados (HMM) FILTRADO, vela a vela, solo con el
 //       pasado (sin la trampa del "suavizado" que mira el futuro). Sirve para cuidar el riesgo, no para entrar.
