@@ -310,6 +310,12 @@ def cargar():
             sp = float(df.close.median()) * 0.0004
         print(f"  {nombre}: {len(df)} velas desde {df.index[0]:%Y-%m-%d} · spread {sp:.4g}", flush=True)
         out[nombre] = preparar(df, sp)
+    import datos_fx
+    print("💱 Buscando 15m largos de Forex (validados contra Yahoo 1H)...", flush=True)
+    for par in datos_fx.PARES:
+        d = datos_fx.fx_15m(par, log=lambda t: print(t, flush=True))
+        if d is not None:
+            out[par] = preparar(d, usu.get(par, (None, 0.0))[1] or 0.0)
     return out
 
 
@@ -337,7 +343,7 @@ def informe(res, mercados, etq):
         print(f"   📝 EXAMEN CIEGO:  {linea(te)}")
         print(f"   🏔️ las 10 mejores del entrenamiento en el examen: media {np.nanmean(r10):+.3f}R · ganan {np.mean(np.array(r10) > 0) * 100:.0f}%")
         for m in mercados:
-            if m in PREFERIDOS:
+            if m in PREFERIDOS or "/" in m:
                 print(f"      {m:<12} examen: {linea([x for x in te if x[0] == m])}")
         if te:
             zm, p = p_gemela(te)
@@ -364,7 +370,11 @@ def main():
             print(f"  listo {nombre}", flush=True)
     reales = [m for m in res if not m.startswith("AZAR")]
     informe(res, [m for m in reales if m in PREFERIDOS], "TUS MERCADOS (Oro, Bitcoin, Ethereum)")
-    informe(res, reales, "TODOS (tus 3 + 12 criptos)")
+    fxs = [m for m in reales if "/" in m and m.split("/")[1] in ("USD", "JPY", "CAD", "CHF")]
+    if fxs:
+        informe(res, fxs, "💱 FOREX (" + ", ".join(fxs) + ")")
+        informe(res, [m for m in reales if m in PREFERIDOS] + fxs, "TUS MERCADOS + FOREX")
+    informe(res, reales, "TODOS (tus 3 + Forex + 12 criptos)")
     informe(res, [m for m in res if m.startswith("AZAR")], "🧪 CORDURA: PASEOS AL AZAR (aquí nada debería pasar)")
 
 

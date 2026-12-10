@@ -6,7 +6,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [claude/great-hypatia-6e7y8a]
-    paths: [estudio_15m.py, .github/workflows/estudio-15m.yml]
+    paths: [estudio_15m.py, datos_fx.py, .github/workflows/estudio-15m.yml]
 
 permissions:
   contents: read
