@@ -60,3 +60,11 @@ def test_ronda_panico_avisa_solo_al_cambiar(monkeypatch):
 def test_mensaje_crt_lleva_naturaleza():
     t = cs.texto("Oro (XAU)", 1, 100.0, 99.0, 102.0, 105.0, "H12", "", "15m", "🔬 Naturaleza: 🔄 REBOTE (3/4)")
     assert "BALLENA ESCÁNER" in t and "🔬 Naturaleza" in t and "lote mínimo" in t.lower()
+
+
+def test_direccion_tendencia_y_rebote():
+    sube = velas(np.full(900, 0.001) + np.random.default_rng(4).normal(0, 0.0003, 900))
+    x = be.medir_tv(sube)
+    assert x["dir_t"] == 1 and "Tendencia ▲ ALCISTA" in be.texto(x)
+    x.update(hurst=-0.2, vr=0.8, ac=-0.1, er=0.0, er_med=0.1, dist_m=2.0)
+    assert "rebote ▼" in be.direccion(x)

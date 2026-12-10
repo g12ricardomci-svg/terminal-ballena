@@ -68,9 +68,13 @@ def medir_tv(df, n=N_ESC, base=N_BASE):
     atr = pd.Series(tr).rolling(14).mean()
     vol = float(atr.iloc[-1] / atr.rolling(base).mean().iloc[-1])
     pp = panico_serie(ret, n)
+    ema = cs.ewm(span=50, adjust=False).mean()
+    m50, m50_10 = float(ema.iloc[-1]), float(ema.iloc[-11])
+    dir_t = 1 if c[-1] > m50 and m50 >= m50_10 else (-1 if c[-1] < m50 and m50 <= m50_10 else 0)
     return {"hurst": 0.5 + 0.5 * pend - HURST_AZAR.get(n, 0.466), "vr": math.exp(y[4]), "ac": en.autocorr(ret[-200:]),
             "er": float(er[-1]), "er_med": float(np.nanmean(er[-base:])), "ent": en.entropia(ret[-200:]),
-            "vol": vol, "panico": float(pp[-1]), "panico_ant": float(pp[-2])}
+            "vol": vol, "panico": float(pp[-1]), "panico_ant": float(pp[-2]),
+            "media50": m50, "dir_t": dir_t, "dist_m": float((c[-1] - m50) / atr.iloc[-1]) if atr.iloc[-1] > 0 else 0.0}
 
 
 def votos(x):
@@ -95,6 +99,21 @@ def consejo(m, d, pan):
             2: "⚖️ Naturaleza MIXTA: solo si la vela ↩ es clara, lote mínimo."}[m]
 
 
+TEND_TXT = {1: "▲ ALCISTA", -1: "▼ BAJISTA", 0: "↔ LATERAL"}
+
+
+def direccion(x):
+    """Hacia dónde va la tendencia y, en modo rebote, hacia dónde sería el rebote (vuelta a la media 50)."""
+    m, dt, dm = modo(x), x.get("dir_t", 0), x.get("dist_m", 0.0)
+    mt = f"{x.get('media50', float('nan')):.5g}"
+    if m == 1:
+        return ("🔄 pegado a la media: rebota en ambos lados" if abs(dm) < 0.5 else
+                f"🔄 arriba de la media → rebote ▼ hacia {mt}" if dm > 0 else f"🔄 abajo de la media → rebote ▲ hacia {mt}")
+    if m == -1:
+        return {1: "📈 sigue ▲ SUBIENDO", -1: "📉 sigue ▼ BAJANDO", 0: "↔ sin rumbo claro"}[dt]
+    return f"⚖️ tendencia {TEND_TXT[dt]}, sin fuerza clara"
+
+
 def texto(x, d=0):
     """Bloque de naturaleza para el mensaje (d = dirección del CRT, 0 si no hay)."""
     m, pan = modo(x), x["panico"] >= P_PANICO
@@ -104,6 +123,7 @@ def texto(x, d=0):
             f"eficiencia {x['er']:.2f} (normal {x['er_med']:.2f})\n"
             f"   entropía {x['ent']:.3f} · volatilidad ×{vol:.2f}"
             + (" 🌪️ agitado: SL más amplio, lote menor" if vol > 1.5 else " 😴 comprimido" if vol < 0.7 else "") + "\n"
+            f"➡️ Tendencia {TEND_TXT[x.get('dir_t', 0)]} · {direccion(x)}\n"
             f"{'😰 PÁNICO' if pan else '😌 CALMA'} (prob. de pánico {100 * x['panico']:.0f}%)\n"
             f"🧭 {consejo(m, d, pan)}")
 

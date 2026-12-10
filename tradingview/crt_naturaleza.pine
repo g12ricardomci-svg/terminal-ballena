@@ -21,6 +21,10 @@
 //       pasado (sin la trampa del "suavizado" que mira el futuro). Sirve para cuidar el riesgo, no para entrar.
 //     MODO: votos de rebote (Hurst<0, VR<1, autocorr<0, eficiencia bajo su promedio): 3-4 🔄 REBOTE · 2 ⚖️ MIXTO · 0-1 📈 TENDENCIA
 //     El CRT es de REVERSIÓN (le conviene 🔄). El ⭐ COMBO es de TENDENCIA (le conviene 📈).
+//     ➡️ DIRECCIÓN: media de 50 velas (línea gris). Tendencia ▲/▼ = precio y media de acuerdo. En 🔄 REBOTE el precio
+//       tiende a volver a la media: arriba de ella → rebote ▼, abajo → rebote ▲.
+//  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
+//     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
 //  📊 EXAMEN CON PRECIOS REALES (10-dic-2026, 19 mercados, 1H, hasta 2025 | 2026-1 | 2026-2, control del azar):
 //     • El CRT solo NO ganó: TP 2R −0,15R | −0,18R | −0,19R. Es CONTEXTO, no señal (lote mínimo).
@@ -45,6 +49,7 @@ nEsc     = input.int(256, "Ventana (velas)", options = [256, 512], group = G1,
      tooltip = "256 funciona en cualquier gráfico (5m, 15m, 1H). 512 es más preciso pero necesita mucha historia: si ves '—', vuelve a 256.")
 nBase    = input.int(200, "Velas para lo 'normal' (eficiencia y volatilidad)", minval = 50, maxval = 500, group = G1)
 fondo    = input.bool(true, "Colorear el fondo según el modo", group = G1)
+verMedia = input.bool(true, "Dibujar la media de 50 velas (hacia donde vuelve el rebote)", group = G1)
 pPanico  = input.float(0.7, "Régimen: probabilidad para llamar PÁNICO", minval = 0.5, maxval = 0.95, step = 0.05, group = G1)
 
 G2 = "📐 CRT"
@@ -137,6 +142,18 @@ string regTxt = na(pPan) ? "—" : panico ? "😰 PÁNICO" : "😌 CALMA"
 int modo = votos < 0 ? 0 : votos >= 3 ? 1 : votos <= 1 ? -1 : 2         // 1 rebote · -1 tendencia · 2 mixto
 string modoTxt = modo == 1 ? "🔄 REBOTE" : modo == -1 ? "📈 TENDENCIA" : modo == 2 ? "⚖️ MIXTO" : "⏳ calculando"
 color modoCol = modo == 1 ? color.aqua : modo == -1 ? color.orange : modo == 2 ? color.yellow : color.gray
+// ── DIRECCIÓN: hacia dónde va la tendencia y hacia dónde sería el rebote (media de 50 velas del gráfico)
+float media50 = ta.ema(close, 50)
+int dirT = close > media50 and media50 >= media50[10] ? 1 : close < media50 and media50 <= media50[10] ? -1 : 0
+float distM = ta.atr(14) > 0 ? (close - media50) / ta.atr(14) : 0.0
+string tendTxt = dirT > 0 ? "▲ ALCISTA" : dirT < 0 ? "▼ BAJISTA" : "↔ LATERAL"
+string dirTxt = modo == 1 ? (math.abs(distM) < 0.5 ? "🔄 pegado a la media: rebota en ambos lados" :
+     distM > 0 ? "🔄 arriba de la media → rebote ▼ hacia " + str.tostring(media50, format.mintick) :
+     "🔄 abajo de la media → rebote ▲ hacia " + str.tostring(media50, format.mintick)) :
+     modo == -1 ? (dirT > 0 ? "📈 sigue ▲ SUBIENDO" : dirT < 0 ? "📉 sigue ▼ BAJANDO" : "↔ sin rumbo claro") :
+     modo == 2 ? "⚖️ tendencia " + tendTxt + ", sin fuerza clara" : "⏳"
+color dirCol = modo == 1 ? color.aqua : dirT > 0 ? color.lime : dirT < 0 ? color.red : color.gray
+plot(verMedia ? media50 : na, "Media 50 (imán del rebote)", color.new(color.gray, 20), 1)
 bgcolor(fondo and panico ? color.new(color.red, 93) : fondo and modo == 1 ? color.new(color.aqua, 95) : fondo and modo == -1 ? color.new(color.orange, 95) : na,
      title = "Fondo según la naturaleza")
 
@@ -256,7 +273,7 @@ if senal
              "\\nEntrada " + str.tostring(close, format.mintick) + "\\nSL " + str.tostring(slS, format.mintick) + " (" + pctTxt(slS, close) +
              ")\\nTP 1:2 " + str.tostring(tpS, format.mintick) + " (" + pctTxt(tpS, close) + ")" +
              "\\n🔬 Naturaleza: " + modoTxt + " (" + str.tostring(votos) + "/4 votos de rebote) · Régimen " + regTxt +
-             "\\n🧭 " + consejo(modo, crtDir, panico) + "\\n⚠️ El CRT no pasó el examen solo: lote mínimo.")
+             "\\n➡️ Tendencia " + tendTxt + " · " + dirTxt + "\\n🧭 " + consejo(modo, crtDir, panico) + "\\n⚠️ El CRT no pasó el examen solo: lote mínimo.")
 
 // Avisos de la naturaleza (velas cerradas, sin repintar)
 if barstate.isconfirmed and alPanico and not na(pPan) and not na(pPan[1]) and panico != (pPan[1] >= pPanico)
@@ -272,7 +289,7 @@ plot(verCRT and crtDir != 0 ? crtObj : na, "🎯 Objetivo del rango", color.new(
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── CUADRO
 lect(float x, float corte, string bajo, string alto) => na(x) ? "—" : x < corte ? bajo : alto
-var table tb = table.new(posTb, 3, 14, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tb = table.new(posTb, 3, 15, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celda(int f, string a, string b, string c, color cb) =>
     table.cell(tb, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tb, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -287,43 +304,46 @@ ico(float x, float corte) => na(x) ? "" : x < corte ? " 🔄" : " 📈"
 if barstate.islast and compacto
     string f3 = "+0.000;-0.000"
     celda(0, "🔬 " + tfEsc, modoTxt + (votos < 0 ? "" : " " + str.tostring(votos) + "/4"), "", modoCol)
-    celda(1, "Hurst", na(hu) ? "—" : str.tostring(hu, f3) + ico(hu, 0), "", na(hu) ? color.gray : hu < 0 ? color.aqua : color.orange)
-    celda(2, "VR", na(vr) ? "—" : str.tostring(vr, "0.000") + ico(vr, 1), "", na(vr) ? color.gray : vr < 1 ? color.aqua : color.orange)
-    celda(3, "Autocorr", na(ac) ? "—" : str.tostring(ac, f3) + ico(ac, 0), "", na(ac) ? color.gray : ac < 0 ? color.aqua : color.orange)
-    celda(4, "Eficiencia", na(er) or na(erMed) ? "—" : str.tostring(er, "0.00") + " / " + str.tostring(erMed, "0.00") + (er < erMed ? " 🔄" : " 📈"), "",
+    celda(1, "Tendencia", tendTxt, "", dirT > 0 ? color.lime : dirT < 0 ? color.red : color.gray)
+    celda(2, "Hurst", na(hu) ? "—" : str.tostring(hu, f3) + ico(hu, 0), "", na(hu) ? color.gray : hu < 0 ? color.aqua : color.orange)
+    celda(3, "VR", na(vr) ? "—" : str.tostring(vr, "0.000") + ico(vr, 1), "", na(vr) ? color.gray : vr < 1 ? color.aqua : color.orange)
+    celda(4, "Autocorr", na(ac) ? "—" : str.tostring(ac, f3) + ico(ac, 0), "", na(ac) ? color.gray : ac < 0 ? color.aqua : color.orange)
+    celda(5, "Eficiencia", na(er) or na(erMed) ? "—" : str.tostring(er, "0.00") + " / " + str.tostring(erMed, "0.00") + (er < erMed ? " 🔄" : " 📈"), "",
          na(er) or na(erMed) ? color.gray : er < erMed ? color.aqua : color.orange)
-    celda(5, "Entropía", na(ent) ? "—" : str.tostring(ent, "0.000") + (ent >= 0.99 ? " 🎲" : " 🧩"), "", na(ent) ? color.gray : ent >= 0.99 ? color.gray : color.lime)
-    celda(6, "Volat.", na(vol) ? "—" : "×" + str.tostring(vol, "0.00") + (vol > 1.5 ? " 🌪️" : vol < 0.7 ? " 😴" : " 🙂"), "",
+    celda(6, "Entropía", na(ent) ? "—" : str.tostring(ent, "0.000") + (ent >= 0.99 ? " 🎲" : " 🧩"), "", na(ent) ? color.gray : ent >= 0.99 ? color.gray : color.lime)
+    celda(7, "Volat.", na(vol) ? "—" : "×" + str.tostring(vol, "0.00") + (vol > 1.5 ? " 🌪️" : vol < 0.7 ? " 😴" : " 🙂"), "",
          na(vol) ? color.gray : vol > 1.5 ? color.red : vol < 0.7 ? color.yellow : color.white)
-    celda(7, "Régimen", na(pPan) ? "—" : regTxt + " " + str.tostring(pPan * 100, "0") + "%", "", panico ? color.red : color.lime)
-    celda(8, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS " + crtSrc : crtDir < 0 ? "🔴 VENTAS " + crtSrc : "sin rango", "", crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
-    celda(9, "🎯 / ↩", crtDir != 0 ? str.tostring(crtObj, format.mintick) + (revMarca ? " · ↩ AHORA" : " · esperando ↩") : "—", "",
+    celda(8, "Régimen", na(pPan) ? "—" : regTxt + " " + str.tostring(pPan * 100, "0") + "%", "", panico ? color.red : color.lime)
+    celda(9, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS " + crtSrc : crtDir < 0 ? "🔴 VENTAS " + crtSrc : "sin rango", "", crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
+    celda(10, "🎯 / ↩", crtDir != 0 ? str.tostring(crtObj, format.mintick) + (revMarca ? " · ↩ AHORA" : " · esperando ↩") : "—", "",
          revMarca ? color.fuchsia : color.gray)
-    celda(10, "🧭", consejoCorto(modo, crtDir, panico), "", color.white)
+    celda(11, "➡️", dirTxt, "", dirCol)
+    celda(12, "🧭", consejoCorto(modo, crtDir, panico), "", color.white)
 
 if barstate.islast and not compacto
     string fmt3 = "+0.000;-0.000"
     celda(0, "🔬 NATURALEZA " + tfEsc, modoTxt, votos < 0 ? "" : str.tostring(votos) + "/4 votos de rebote", modoCol)
-    celda(1, "Hurst", na(hu) ? "—" : str.tostring(hu, fmt3), lect(hu, 0, "🔄 tiende a rebotar", "📈 tiende a seguir"),
+    celda(1, "➡️ Tendencia", tendTxt, dirTxt, dirCol)
+    celda(2, "Hurst", na(hu) ? "—" : str.tostring(hu, fmt3), lect(hu, 0, "🔄 tiende a rebotar", "📈 tiende a seguir"),
          na(hu) ? color.gray : hu < 0 ? color.aqua : color.orange)
-    celda(2, "Variance Ratio", na(vr) ? "—" : str.tostring(vr, "0.000"), lect(vr, 1, "🔄 los movimientos se devuelven", "📈 se refuerzan"),
+    celda(3, "Variance Ratio", na(vr) ? "—" : str.tostring(vr, "0.000"), lect(vr, 1, "🔄 los movimientos se devuelven", "📈 se refuerzan"),
          na(vr) ? color.gray : vr < 1 ? color.aqua : color.orange)
-    celda(3, "Autocorrelación", na(ac) ? "—" : str.tostring(ac, fmt3), lect(ac, 0, "🔄 vela contra vela", "📈 vela sigue a vela"),
+    celda(4, "Autocorrelación", na(ac) ? "—" : str.tostring(ac, fmt3), lect(ac, 0, "🔄 vela contra vela", "📈 vela sigue a vela"),
          na(ac) ? color.gray : ac < 0 ? color.aqua : color.orange)
-    celda(4, "Eficiencia", na(er) ? "—" : str.tostring(er, "0.00") + " (normal " + str.tostring(erMed, "0.00") + ")",
+    celda(5, "Eficiencia", na(er) ? "—" : str.tostring(er, "0.00") + " (normal " + str.tostring(erMed, "0.00") + ")",
          na(er) or na(erMed) ? "—" : er < erMed ? "〰️ más serrucho que lo normal" : er < 2 * erMed ? "↗️ más directo que lo normal" : "🚀 línea recta",
          na(er) or na(erMed) ? color.gray : er < erMed ? color.aqua : color.orange)
-    celda(5, "Entropía", na(ent) ? "—" : str.tostring(ent, "0.000"), na(ent) ? "—" : ent >= 0.99 ? "🎲 casi azar puro" : ent >= 0.97 ? "🧩 algo de orden" : "🧠 mucho orden",
+    celda(6, "Entropía", na(ent) ? "—" : str.tostring(ent, "0.000"), na(ent) ? "—" : ent >= 0.99 ? "🎲 casi azar puro" : ent >= 0.97 ? "🧩 algo de orden" : "🧠 mucho orden",
          na(ent) ? color.gray : ent >= 0.99 ? color.gray : color.lime)
-    celda(6, "Volatilidad", na(vol) ? "—" : "×" + str.tostring(vol, "0.00"), na(vol) ? "—" : vol > 1.5 ? "🌪️ agitado: SL más amplio, lote menor" : vol < 0.7 ? "😴 comprimido: suele venir ruptura" : "🙂 normal",
+    celda(7, "Volatilidad", na(vol) ? "—" : "×" + str.tostring(vol, "0.00"), na(vol) ? "—" : vol > 1.5 ? "🌪️ agitado: SL más amplio, lote menor" : vol < 0.7 ? "😴 comprimido: suele venir ruptura" : "🙂 normal",
          na(vol) ? color.gray : vol > 1.5 ? color.red : vol < 0.7 ? color.yellow : color.white)
-    celda(7, "Régimen (HMM)", regTxt, na(pPan) ? "" : "prob. de pánico " + str.tostring(pPan * 100, "0") + "% · " +
+    celda(8, "Régimen (HMM)", regTxt, na(pPan) ? "" : "prob. de pánico " + str.tostring(pPan * 100, "0") + "% · " +
          (panico ? "cuida el riesgo" : "riesgo normal"), panico ? color.red : color.lime)
-    celda(8, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS" : crtDir < 0 ? "🔴 VENTAS" : "sin rango activo (" + nom1 + " → " + nom2 + " → " + nom3 + ")",
+    celda(9, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS" : crtDir < 0 ? "🔴 VENTAS" : "sin rango activo (" + nom1 + " → " + nom2 + " → " + nom3 + ")",
          crtDir != 0 ? "rango " + crtSrc + " · objetivo " + str.tostring(crtObj, format.mintick) : "", crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
-    celda(9, "Activación", revMarca ? "↩ AHORA" : "esperando ↩", crtDir != 0 ? (crtDir > 0 ? "barre el mínimo de la vela anterior y cierra arriba" : "barre el máximo de la vela anterior y cierra abajo") : "",
+    celda(10, "Activación", revMarca ? "↩ AHORA" : "esperando ↩", crtDir != 0 ? (crtDir > 0 ? "barre el mínimo de la vela anterior y cierra arriba" : "barre el máximo de la vela anterior y cierra abajo") : "",
          revMarca ? color.fuchsia : color.gray)
-    celda(10, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
-    celda(11, "Filtro", filtro, "", color.gray)
-    celda(12, "📊 Examen real", "19 mercados", "El escáner describe, pero no mejoró al CRT (2026). El CRT es contexto: lote mínimo.", color.gray)
-    celda(13, "⭐ Validado", "COMBO 1H", "La única señal que pasó el examen (indicador Jefa · Decisión).", color.yellow)
+    celda(11, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
+    celda(12, "Filtro", filtro, "", color.gray)
+    celda(13, "📊 Examen real", "19 mercados", "El escáner describe, pero no mejoró al CRT (2026). El CRT es contexto: lote mínimo.", color.gray)
+    celda(14, "⭐ Validado", "COMBO 1H", "La única señal que pasó el examen (indicador Jefa · Decisión).", color.yellow)
