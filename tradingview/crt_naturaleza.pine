@@ -24,6 +24,8 @@
 //     El CRT es de REVERSIÓN (le conviene 🔄). El ⭐ COMBO es de TENDENCIA (le conviene 📈).
 //     ➡️ DIRECCIÓN: media de 50 velas (línea gris). Tendencia ▲/▼ = precio y media de acuerdo. En 🔄 REBOTE el precio
 //       tiende a volver a la media: arriba de ella → rebote ▼, abajo → rebote ▲.
+//     🎯 HASTA DÓNDE: rebote → la media 50 · tendencia → 1ª zona = máximo/mínimo de 50 velas (o ±2 ATR si ya está ahí),
+//       2ª zona = 1 ATR más allá (círculos naranjas) · mixto → el rango de 20 velas. Es una estimación, no garantía.
 //  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
 //     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
@@ -180,6 +182,21 @@ string dirTxt = modo == 1 ? (math.abs(distM) < 0.5 ? "🔄 pegado a la media: re
      "🔄 abajo de la media → rebote ▲ hacia " + str.tostring(media50, format.mintick)) :
      modo == -1 ? (dirT > 0 ? "📈 sigue ▲ SUBIENDO" : dirT < 0 ? "📉 sigue ▼ BAJANDO" : "↔ sin rumbo claro") :
      modo == 2 ? "⚖️ tendencia " + tendTxt + ", sin fuerza clara" : "⏳"
+// ── 🎯 HASTA DÓNDE: zona probable (estimación con la media 50, el ATR y los extremos recientes; no es garantía)
+float hi50 = ta.highest(high, 50)
+float lo50 = ta.lowest(low, 50)
+float hi20 = ta.highest(high, 20)
+float lo20 = ta.lowest(low, 20)
+float ext50 = dirT > 0 ? hi50 : lo50
+bool usaExt = dirT != 0 and (ext50 - close) * dirT > 0.3 * atr14
+float z1 = usaExt ? ext50 : close + dirT * 2 * atr14
+float z2 = dirT > 0 ? math.max(z1, close + 2 * atr14) + atr14 : math.min(z1, close - 2 * atr14) - atr14
+fp(float v) => str.tostring(v, format.mintick)
+string hastaTxt = modo == 1 ? (math.abs(distM) < 0.5 ? "rebota entre " + fp(close - atr14) + " y " + fp(close + atr14) :
+     "la media 50 en " + fp(media50) + " (a " + str.tostring(math.abs(distM), "0.0") + " ATR)") :
+     modo == -1 and dirT != 0 ? "1ª zona " + fp(z1) + (usaExt ? (dirT > 0 ? " (máximo reciente)" : " (mínimo reciente)") : (dirT > 0 ? " (+2 ATR)" : " (−2 ATR)")) + " · 2ª " + fp(z2) :
+     hayEsc ? "sin rumbo: entre " + fp(lo20) + " y " + fp(hi20) : "—"
+plot(verMedia and modo == -1 and dirT != 0 ? z1 : na, "🎯 1ª zona de la tendencia", color.new(color.orange, 40), 1, plot.style_circles)
 color dirCol = modo == 1 ? color.aqua : dirT > 0 ? color.lime : dirT < 0 ? color.red : color.gray
 plot(verMedia ? media50 : na, "Media 50 (imán del rebote)", color.new(color.gray, 20), 1)
 bgcolor(fondo and panico ? color.new(color.red, 93) : fondo and modo == 1 ? color.new(color.aqua, 95) : fondo and modo == -1 ? color.new(color.orange, 95) : na,
@@ -301,17 +318,17 @@ if senal
              "\\nEntrada " + str.tostring(close, format.mintick) + "\\nSL " + str.tostring(slS, format.mintick) + " (" + pctTxt(slS, close) +
              ")\\nTP 1:2 " + str.tostring(tpS, format.mintick) + " (" + pctTxt(tpS, close) + ")" +
              "\\n🧠 Escáner: " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ") · confianza " + confTxt + " · riesgo " + riesTxt +
-             "\\n➡️ Tendencia " + tendTxt + " · " + dirTxt + "\\n🧭 " + consejo(modo, crtDir, panico) + "\\n⚠️ El CRT no pasó el examen solo: lote mínimo.")
+             "\\n➡️ Tendencia " + tendTxt + " · " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt + "\\n🧭 " + consejo(modo, crtDir, panico) + "\\n⚠️ El CRT no pasó el examen solo: lote mínimo.")
 
 // Avisos de la naturaleza (velas cerradas, sin repintar)
 if barstate.isconfirmed and alPanico and not na(pPan) and not na(pPan[1]) and panico != (pPan[1] >= pPanico)
     string movTxt = distM <= -1 ? "▼ el precio CAE con fuerza" : distM >= 1 ? "▲ el precio SUBE con fuerza" : "↕️ sacudidas fuertes en ambos sentidos"
     aviso(panico ? "😰 Entró el PÁNICO (prob. " + str.tostring(pPan * 100, "0") + "%)\\n📍 Qué pasa: las velas se volvieron mucho más grandes de lo normal · " + movTxt +
          ".\\n🧭 QUÉ HACER:\\n1️⃣ No abras operaciones nuevas aquí por ahora.\\n2️⃣ Si ya tienes una abierta: no le sumes lotes ni alejes el SL. Si va ganando, asegura (SL a la entrada o cierra la mitad)." +
-         "\\n3️⃣ Espera el aviso 😌 VOLVIÓ LA CALMA para operar normal otra vez.\\n⚠️ Si igual entras: lote mínimo y SL más amplio.\\n🧠 " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ")" :
-         "😌 Volvió la CALMA (prob. de pánico " + str.tostring(pPan * 100, "0") + "%)\\n🧭 QUÉ HACER: ya puedes operar normal con tus señales (⭐ COMBO), con tu lote de siempre.\\n🧠 " + modoTxt + " · ➡️ " + dirTxt)
+         "\\n3️⃣ Espera el aviso 😌 VOLVIÓ LA CALMA para operar normal otra vez.\\n⚠️ Si igual entras: lote mínimo y SL más amplio.\\n🧠 " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ") · ➡️ " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt :
+         "😌 Volvió la CALMA (prob. de pánico " + str.tostring(pPan * 100, "0") + "%)\\n🧭 QUÉ HACER: ya puedes operar normal con tus señales (⭐ COMBO), con tu lote de siempre.\\n🧠 " + modoTxt + " · ➡️ " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt)
 if barstate.isconfirmed and alModo and modo != 0 and modo[1] != 0 and modo != modo[1]
-    aviso("🧠 La naturaleza cambió a " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ", confianza " + confTxt + ")\\n🧭 " + consejo(modo, crtDir, panico))
+    aviso("🧠 La naturaleza cambió a " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ", confianza " + confTxt + ")\\n➡️ " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt + "\\n🧭 " + consejo(modo, crtDir, panico))
 
 // Rango y objetivo
 plot(verCRT and crtDir != 0 ? crtMH : na, "Madre: máximo", color.new(color.purple, 30), 1, plot.style_linebr)
@@ -320,7 +337,7 @@ plot(verCRT and crtDir != 0 ? crtObj : na, "🎯 Objetivo del rango", color.new(
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── CUADRO
 lect(float x, float corte, string bajo, string alto) => na(x) ? "—" : x < corte ? bajo : alto
-var table tb = table.new(posTb, 3, 16, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tb = table.new(posTb, 3, 17, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celda(int f, string a, string b, string c, color cb) =>
     table.cell(tb, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tb, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -352,6 +369,7 @@ if barstate.islast and compacto
     celda(13, "🎯 / ↩", crtDir != 0 ? str.tostring(crtObj, format.mintick) + (revMarca ? " · ↩ AHORA" : " · esperando ↩") : "—", "",
          revMarca ? color.fuchsia : color.gray)
     celda(14, "🧭", consejoCorto(modo, crtDir, panico), "", color.white)
+    celda(15, "🎯 Hasta", hastaTxt, "", dirCol)
 
 if barstate.islast and not compacto
     string fmt3 = "+0.000;-0.000"
@@ -380,4 +398,5 @@ if barstate.islast and not compacto
          crtDir != 0 ? "rango " + crtSrc + " · objetivo " + str.tostring(crtObj, format.mintick) + (revMarca ? " · ↩ AHORA" : " · esperando ↩") : "",
          crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
     celda(13, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
+    celda(15, "🎯 Hasta dónde", hastaTxt, "zona probable (media 50, ATR y extremos recientes): estimación, no garantía", dirCol)
     celda(14, "📊 Examen real", "19 mercados", "El índice es un resumen: aún no pasó el examen como señal. El CRT es contexto: lote mínimo. ⭐ COMBO 1H es lo validado.", color.gray)

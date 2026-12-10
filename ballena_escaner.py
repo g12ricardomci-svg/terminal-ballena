@@ -74,7 +74,9 @@ def medir_tv(df, n=N_ESC, base=N_BASE):
     return {"hurst": 0.5 + 0.5 * pend - HURST_AZAR.get(n, 0.466), "vr": math.exp(y[4]), "ac": en.autocorr(ret[-200:]),
             "er": float(er[-1]), "er_med": float(np.nanmean(er[-base:])), "ent": en.entropia(ret[-200:]),
             "vol": vol, "panico": float(pp[-1]), "panico_ant": float(pp[-2]),
-            "media50": m50, "dir_t": dir_t, "dist_m": float((c[-1] - m50) / atr.iloc[-1]) if atr.iloc[-1] > 0 else 0.0}
+            "media50": m50, "dir_t": dir_t, "dist_m": float((c[-1] - m50) / atr.iloc[-1]) if atr.iloc[-1] > 0 else 0.0,
+            "close": float(c[-1]), "atr": float(atr.iloc[-1]), "max50": float(h[-50:].max()), "min50": float(l[-50:].min()),
+            "max20": float(h[-20:].max()), "min20": float(l[-20:].min())}
 
 
 def votos(x):
@@ -148,13 +150,33 @@ def direccion(x):
     return f"⚖️ tendencia {TEND_TXT[dt]}, sin fuerza clara"
 
 
+def hasta(x):
+    """🎯 HASTA DÓNDE: zona probable del movimiento (estimación con la media 50, el ATR y los extremos recientes)."""
+    if "close" not in x or not x.get("atr", 0) > 0:
+        return ""
+    f = lambda v: f"{v:.5g}"
+    c, a, m, dt, dm = x["close"], x["atr"], modo(x), x.get("dir_t", 0), x.get("dist_m", 0.0)
+    if m == 1:
+        if abs(dm) < 0.5:
+            return f"🎯 Hasta dónde: rebota dentro de {f(c - a)} – {f(c + a)} (±1 ATR alrededor de la media)"
+        return f"🎯 Hasta dónde: la media 50 en {f(x['media50'])} (a {abs(dm):.1f} ATR)"
+    if m == -1 and dt != 0:
+        ext = x["max50"] if dt > 0 else x["min50"]
+        z1 = ext if (ext - c) * dt > 0.3 * a else c + dt * 2 * a
+        z2 = max(z1, c + 2 * a) + a if dt > 0 else min(z1, c - 2 * a) - a
+        nom = ("máximo" if dt > 0 else "mínimo") + " reciente" if z1 == ext else "+2 ATR" if dt > 0 else "−2 ATR"
+        return f"🎯 Hasta dónde: 1ª zona {f(z1)} ({nom}) · 2ª zona {f(z2)}"
+    return f"🎯 Hasta dónde: sin rumbo, se mueve entre {f(x['min20'])} y {f(x['max20'])} (20 velas)"
+
+
 def texto(x, d=0):
     """Bloque del escáner para el mensaje (d = dirección del CRT, 0 si no hay): todo resumido en el índice."""
     m, pan, p = modo(x), x["panico"] >= P_PANICO, puntos(x)
     return (f"🧠 Escáner: {modo_txt(x)} (índice {indice(x):+.0f}) · confianza {CONF_TXT[confianza(x)]} · "
             f"riesgo {RIES_TXT[riesgo(x)]}\n"
             f"➡️ {TEND_TXT[x.get('dir_t', 0)]} · {direccion(x)}\n"
-            f"   Hurst {p['hurst']:+.0f} · VR {p['vr']:+.0f} · autocorr {p['ac']:+.0f} · eficiencia {p['er']:+.0f} · "
+            + (f"{hasta(x)}\n" if hasta(x) else "")
+            + f"   Hurst {p['hurst']:+.0f} · VR {p['vr']:+.0f} · autocorr {p['ac']:+.0f} · eficiencia {p['er']:+.0f} · "
             f"entropía {x['ent']:.3f} · vol ×{x['vol']:.2f} · pánico {100 * x['panico']:.0f}%\n"
             f"🧭 {consejo(m, d, pan)}")
 
@@ -177,10 +199,10 @@ def aviso_panico(x, entra, nombre=""):
                 f"(SL a la entrada o cierra la mitad).\n"
                 f"3️⃣ Espera el aviso 😌 VOLVIÓ LA CALMA para operar normal otra vez.\n"
                 f"⚠️ Si igual entras: lote mínimo y SL más amplio (las velas son más grandes).\n"
-                f"🧠 {modo_txt(x)} (índice {indice(x):+.0f})")
+                f"🧠 {modo_txt(x)} (índice {indice(x):+.0f}) · ➡️ {direccion(x)}" + (f"\n{hasta(x)}" if hasta(x) else ""))
     return (f"😌 Volvió la CALMA (prob. de pánico {pp:.0f}%)\n"
             f"🧭 QUÉ HACER: ya puedes operar normal con tus señales (⭐ COMBO), con tu lote de siempre.\n"
-            f"🧠 {modo_txt(x)} (índice {indice(x):+.0f}) · ➡️ {direccion(x)}")
+            f"🧠 {modo_txt(x)} (índice {indice(x):+.0f}) · ➡️ {direccion(x)}" + (f"\n{hasta(x)}" if hasta(x) else ""))
 
 
 def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tf="1h"):
