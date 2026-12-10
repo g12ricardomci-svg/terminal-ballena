@@ -19,4 +19,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
-      - run: python herramientas/revisar_aviso_oro.py
+      - run: PYTHONPATH=. python herramientas/revisar_aviso_oro.py
