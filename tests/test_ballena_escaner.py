@@ -187,3 +187,14 @@ def test_limite_de_la_tendencia():
     df = velas(np.random.default_rng(5).normal(0, 0.001, 1200))
     y = be.medir_tv(df)
     assert y["k_atr"] > 0 and y["piso"] < y["media50"] < y["techo"]
+
+
+def test_medir_como_tradingview():
+    g = np.random.default_rng(2)
+    e = g.normal(0, 0.001, 1201)
+    df = velas(e[1:] - 0.8 * e[:-1])
+    x, y = be.medir_como_tv(df), be.medir_tv(df.iloc[:-1])
+    assert x["hurst"] == y["hurst"] and x["media50"] == y["media50"] and x["techo"] == y["techo"]   # vela anterior
+    assert x["close"] == df.close.iloc[-1]                                                         # precio de ahora
+    l, c = df.low.to_numpy(), df.close.to_numpy()
+    assert x["giro_up"] == (l[-1] < l[-2] and c[-1] > l[-2])
