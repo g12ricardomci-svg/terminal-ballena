@@ -8,15 +8,15 @@
 //     Objetivo = el extremo opuesto de la madre. ACTIVACIÓN (↩): una vela del gráfico barre el extremo de la anterior
 //     a favor y cierra de vuelta. Entrada al cierre · SL detrás del barrido (0,1 ATR, mínimo 0,2 ATR) · TP 1:2.
 //
-//  🔬 ESCÁNER (velas YA CERRADAS de la temporalidad del escáner, 1H por defecto, ventana de 512 velas):
+//  🔬 ESCÁNER (velas YA CERRADAS de la temporalidad del escáner, 1H por defecto, ventana de 256 velas):
 //     • Hurst (varianza agregada, versión ligera) corregido: se le resta el Hurst que da un paseo al azar del mismo tamaño.
 //          < 0 → el precio tiende a REBOTAR · > 0 → tiende a SEGUIR (tendencia)
 //     • Variance Ratio (Lo y MacKinlay, q = 4): < 1 rebote · > 1 tendencia
 //     • Autocorrelación (lag 1, 200 velas): < 0 rebote · > 0 tendencia
 //     • Eficiencia de Kaufman (20 velas): 0 = serrucho · 1 = línea recta
-//          y comparada con SU PROPIO PROMEDIO de 500 velas (lo que recomienda la literatura, no un número fijo)
+//          y comparada con SU PROPIO PROMEDIO de 200 velas (lo que recomienda la literatura, no un número fijo)
 //     • Entropía de permutación (orden 3, 200 velas): 1 = azar puro · más baja = hay orden
-//     • Volatilidad relativa: ATR 14 / su promedio de 500 velas (>1,5 agitado · <0,7 comprimido)
+//     • Volatilidad relativa: ATR 14 / su promedio de 200 velas (>1,5 agitado · <0,7 comprimido)
 //     • RÉGIMEN 😌 CALMA ↔ 😰 PÁNICO: modelo oculto de Markov de 2 estados (HMM) FILTRADO, vela a vela, solo con el
 //       pasado (sin la trampa del "suavizado" que mira el futuro). Sirve para cuidar el riesgo, no para entrar.
 //     MODO: votos de rebote (Hurst<0, VR<1, autocorr<0, eficiencia bajo su promedio): 3-4 🔄 REBOTE · 2 ⚖️ MIXTO · 0-1 📈 TENDENCIA
@@ -32,14 +32,15 @@
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 //@version=6
 indicator("CRT + Naturaleza del mercado", shorttitle = "CRT 🔬", overlay = true, max_lines_count = 60,
-     max_labels_count = 120, max_boxes_count = 10, calc_bars_count = 5000)
+     max_labels_count = 120, max_boxes_count = 10)
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── ENTRADAS
 G1 = "🔬 Escáner"
 tfEsc    = input.timeframe("60", "Temporalidad del escáner", group = G1,
      tooltip = "El examen se hizo con 1H. Si el gráfico es mayor que esta temporalidad, se usa la última lectura.")
-nEsc     = input.int(512, "Ventana (velas)", options = [256, 512], group = G1,
-     tooltip = "512 = como el examen. Con menos velas el Hurst se equivoca más (sesgo de muestra pequeña).")
+nEsc     = input.int(256, "Ventana (velas)", options = [256, 512], group = G1,
+     tooltip = "256 funciona en cualquier gráfico (5m, 15m, 1H). 512 es más preciso pero necesita mucha historia: si ves '—', vuelve a 256.")
+nBase    = input.int(200, "Velas para lo 'normal' (eficiencia y volatilidad)", minval = 50, maxval = 500, group = G1)
 fondo    = input.bool(true, "Colorear el fondo según el modo", group = G1)
 pPanico  = input.float(0.7, "Régimen: probabilidad para llamar PÁNICO", minval = 0.5, maxval = 0.95, step = 0.05, group = G1)
 
@@ -52,8 +53,8 @@ filtro   = input.string("No (solo informar)", "Filtrar señales CRT por la natur
 alertas  = input.bool(true, "Alerta en cada señal CRT (una por rango)", group = G2)
 
 G3 = "Cuadro"
-posTxt = input.string("Arriba derecha", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
-tamTxt = input.string("Pequeño", "Letra", options = ["Mínimo", "Pequeño", "Normal"], group = G3)
+posTxt = input.string("Abajo izquierda", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
+tamTxt = input.string("Mínimo", "Letra", options = ["Mínimo", "Pequeño", "Normal"], group = G3)
 posTb = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo derecha" ? position.bottom_right :
      posTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
 tamTb = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
@@ -80,9 +81,9 @@ escaner(int N) =>
     float vr   = math.exp(y4)                                   // Variance Ratio q = 4 (Lo y MacKinlay)
     float ac   = ta.correlation(ret, ret[1], 199)               // autocorrelación lag 1
     float erV  = math.abs(close - close[20]) / math.sum(math.abs(close - close[1]), 20)
-    float erMed = ta.sma(erV, 500)                              // la eficiencia "normal" de ESTE mercado
+    float erMed = ta.sma(erV, nBase)                              // la eficiencia "normal" de ESTE mercado
     float atrS = ta.sma(ta.tr(true), 14)
-    float volV = atrS / ta.sma(atrS, 500)
+    float volV = atrS / ta.sma(atrS, nBase)
     // ── Entropía de permutación (orden 3): patrón de las 3 últimas velas, contado en 198 ventanas
     float pa = ret[2]
     float pb = ret[1]
@@ -253,13 +254,13 @@ if barstate.islast
          na(ent) ? color.gray : ent >= 0.99 ? color.gray : color.lime)
     celda(6, "Volatilidad", na(vol) ? "—" : "×" + str.tostring(vol, "0.00"), na(vol) ? "—" : vol > 1.5 ? "🌪️ agitado: SL más amplio, lote menor" : vol < 0.7 ? "😴 comprimido: suele venir ruptura" : "🙂 normal",
          na(vol) ? color.gray : vol > 1.5 ? color.red : vol < 0.7 ? color.yellow : color.white)
-    celda(13, "Régimen (HMM)", regTxt, na(pPan) ? "" : "prob. de pánico " + str.tostring(pPan * 100, "0") + "% · " +
+    celda(7, "Régimen (HMM)", regTxt, na(pPan) ? "" : "prob. de pánico " + str.tostring(pPan * 100, "0") + "% · " +
          (panico ? "cuida el riesgo" : "riesgo normal"), panico ? color.red : color.lime)
-    celda(7, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS" : crtDir < 0 ? "🔴 VENTAS" : okCRT ? "sin rango activo" : "usa un gráfico ≤ 1H",
+    celda(8, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS" : crtDir < 0 ? "🔴 VENTAS" : okCRT ? "sin rango activo" : "usa un gráfico ≤ 1H",
          crtDir != 0 ? "rango " + crtSrc + " · objetivo " + str.tostring(crtObj, format.mintick) : "", crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
-    celda(8, "Activación", revMarca ? "↩ AHORA" : "esperando ↩", crtDir != 0 ? (crtDir > 0 ? "barre el mínimo de la vela anterior y cierra arriba" : "barre el máximo de la vela anterior y cierra abajo") : "",
+    celda(9, "Activación", revMarca ? "↩ AHORA" : "esperando ↩", crtDir != 0 ? (crtDir > 0 ? "barre el mínimo de la vela anterior y cierra arriba" : "barre el máximo de la vela anterior y cierra abajo") : "",
          revMarca ? color.fuchsia : color.gray)
-    celda(9, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
-    celda(10, "Filtro", filtro, "", color.gray)
-    celda(11, "📊 Examen real", "19 mercados", "El escáner describe, pero no mejoró al CRT (2026). El CRT es contexto: lote mínimo.", color.gray)
-    celda(12, "⭐ Validado", "COMBO 1H", "La única señal que pasó el examen (indicador Jefa · Decisión).", color.yellow)
+    celda(10, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
+    celda(11, "Filtro", filtro, "", color.gray)
+    celda(12, "📊 Examen real", "19 mercados", "El escáner describe, pero no mejoró al CRT (2026). El CRT es contexto: lote mínimo.", color.gray)
+    celda(13, "⭐ Validado", "COMBO 1H", "La única señal que pasó el examen (indicador Jefa · Decisión).", color.yellow)
