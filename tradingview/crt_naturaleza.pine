@@ -2,13 +2,13 @@
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 //  📐 CRT + 🔬 ESCÁNER DE LA NATURALEZA DEL MERCADO
 //
-//  📐 CRT (el mismo del bot y de "Jefa · Decisión"):
-//     rango activo buscando en orden H12 → Diario → 2 Días (velas en hora de Nueva York: H12 abre 5:00 y 17:00,
-//     el día 17:00-17:00). Rango activo = la vela anterior barrió un extremo de su vela madre y cerró dentro.
+//  📐 CRT (el mismo del bot y de "Jefa · Decisión"), ADAPTADO A CADA TEMPORALIDAD:
+//     gráfico 1m-1H: H12 → Diario → 2 Días (hora de Nueva York: H12 abre 5:00 y 17:00, el día 17:00-17:00)
+//     gráfico 2H-4H: Diario → 2 Días → Semanal · Diario: Semanal → Mensual → Trimestral · Semanal o más: Mensual → Trimestral → Anual. Rango activo = la vela anterior barrió un extremo de su vela madre y cerró dentro.
 //     Objetivo = el extremo opuesto de la madre. ACTIVACIÓN (↩): una vela del gráfico barre el extremo de la anterior
 //     a favor y cierra de vuelta. Entrada al cierre · SL detrás del barrido (0,1 ATR, mínimo 0,2 ATR) · TP 1:2.
 //
-//  🔬 ESCÁNER (velas YA CERRADAS de la temporalidad del escáner, 1H por defecto, ventana de 256 velas):
+//  🔬 ESCÁNER (velas YA CERRADAS; por defecto la MISMA temporalidad del gráfico, ventana de 256 velas):
 //     • Hurst (varianza agregada, versión ligera) corregido: se le resta el Hurst que da un paseo al azar del mismo tamaño.
 //          < 0 → el precio tiende a REBOTAR · > 0 → tiende a SEGUIR (tendencia)
 //     • Variance Ratio (Lo y MacKinlay, q = 4): < 1 rebote · > 1 tendencia
@@ -36,8 +36,11 @@ indicator("CRT + Naturaleza del mercado", shorttitle = "CRT 🔬", overlay = tru
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── ENTRADAS
 G1 = "🔬 Escáner"
-tfEsc    = input.timeframe("60", "Temporalidad del escáner", group = G1,
-     tooltip = "El examen se hizo con 1H. Si el gráfico es mayor que esta temporalidad, se usa la última lectura.")
+modoTF   = input.string("Automático (la del gráfico)", "Temporalidad del escáner", group = G1,
+     options = ["Automático (la del gráfico)", "Fija"],
+     tooltip = "Automático: el escáner mide la temporalidad que estés viendo (1m, 5m, 15m, 1H, 4H, D, S...). Fija: siempre la de abajo (el examen se hizo con 1H).")
+tfFija   = input.timeframe("60", "Temporalidad fija", group = G1)
+tfEsc    = modoTF == "Fija" ? tfFija : timeframe.period
 nEsc     = input.int(256, "Ventana (velas)", options = [256, 512], group = G1,
      tooltip = "256 funciona en cualquier gráfico (5m, 15m, 1H). 512 es más preciso pero necesita mucha historia: si ves '—', vuelve a 256.")
 nBase    = input.int(200, "Velas para lo 'normal' (eficiencia y volatilidad)", minval = 50, maxval = 500, group = G1)
@@ -129,13 +132,26 @@ bgcolor(fondo and panico ? color.new(color.red, 93) : fondo and modo == 1 ? colo
      title = "Fondo según la naturaleza")
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── 📐 CRT
-okCRT = timeframe.in_seconds() <= 3600
+okCRT = true
+segG = timeframe.in_seconds()
+nivel = segG <= 3600 ? 0 : segG <= 14400 ? 1 : segG <= 86400 ? 2 : 3     // 0: 1m-1H · 1: 2H-4H · 2: diario · 3: semanal+
 tNYc = timestamp("UTC", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York"),
      hour(time, "America/New_York"), minute(time, "America/New_York"))
 H_MS = 3600000.0
 kH12 = int(math.floor((tNYc - 5 * H_MS) / (12 * H_MS)))
 kD   = int(math.floor((tNYc - 17 * H_MS) / (24 * H_MS)))
 k2D  = int(math.floor((tNYc - 17 * H_MS) / (48 * H_MS)))
+kW   = time("W")
+kM   = time("M")
+k3M  = time("3M")
+k12M = time("12M")
+// los tres niveles de rango según la temporalidad del gráfico (del más chico al más grande)
+key1 = nivel == 0 ? kH12 : nivel == 1 ? kD : nivel == 2 ? kW : kM
+key2 = nivel == 0 ? kD : nivel == 1 ? k2D : nivel == 2 ? kM : k3M
+key3 = nivel == 0 ? k2D : nivel == 1 ? kW : nivel == 2 ? k3M : k12M
+nom1 = nivel == 0 ? "H12" : nivel == 1 ? "Diario" : nivel == 2 ? "Semanal" : "Mensual"
+nom2 = nivel == 0 ? "Diario" : nivel == 1 ? "2 Días" : nivel == 2 ? "Mensual" : "Trimestral"
+nom3 = nivel == 0 ? "2 Días" : nivel == 1 ? "Semanal" : nivel == 2 ? "Trimestral" : "Anual"
 crtVela(int key) =>
     var float h0 = na
     var float l0 = na
@@ -169,15 +185,15 @@ rangoCRT(float hS, float lS, float cS, float hM, float lM) =>
     sbAba = lS < lM and hS <= hM and cS > lM and cS < hM      // barrió el mínimo de la madre y cerró dentro → COMPRAS
     dd = sbArr ? -1.0 : sbAba ? 1.0 : 0.0
     [dd, sbArr ? lM : sbAba ? hM : na]
-[sA, lA, cA, mHA, mLA, iMA] = crtVela(kH12)
-[sB, lB, cB, mHB, mLB, iMB] = crtVela(kD)
-[sC, lC, cC, mHC, mLC, iMC] = crtVela(k2D)
+[sA, lA, cA, mHA, mLA, iMA] = crtVela(key1)
+[sB, lB, cB, mHB, mLB, iMB] = crtVela(key2)
+[sC, lC, cC, mHC, mLC, iMC] = crtVela(key3)
 [dA, oA] = rangoCRT(sA, lA, cA, mHA, mLA)
 [dB, oB] = rangoCRT(sB, lB, cB, mHB, mLB)
 [dC, oC] = rangoCRT(sC, lC, cC, mHC, mLC)
 crtDir = not okCRT ? 0.0 : dA != 0 ? dA : dB != 0 ? dB : dC
 crtObj = dA != 0 ? oA : dB != 0 ? oB : oC
-crtSrc = not okCRT ? "" : dA != 0 ? "H12" : dB != 0 ? "Diario" : dC != 0 ? "2 Días" : ""
+crtSrc = not okCRT ? "" : dA != 0 ? nom1 : dB != 0 ? nom2 : dC != 0 ? nom3 : ""
 crtMH  = dA != 0 ? mHA : dB != 0 ? mHB : mHC
 crtML  = dA != 0 ? mLA : dB != 0 ? mLB : mLC
 crtIni = dA != 0 ? iMA : dB != 0 ? iMB : iMC
@@ -240,7 +256,7 @@ celda(int f, string a, string b, string c, color cb) =>
 
 if barstate.islast
     string fmt3 = "+0.000;-0.000"
-    celda(0, "🔬 NATURALEZA", modoTxt, votos < 0 ? "" : str.tostring(votos) + "/4 votos de rebote", modoCol)
+    celda(0, "🔬 NATURALEZA " + tfEsc, modoTxt, votos < 0 ? "" : str.tostring(votos) + "/4 votos de rebote", modoCol)
     celda(1, "Hurst", na(hu) ? "—" : str.tostring(hu, fmt3), lect(hu, 0, "🔄 tiende a rebotar", "📈 tiende a seguir"),
          na(hu) ? color.gray : hu < 0 ? color.aqua : color.orange)
     celda(2, "Variance Ratio", na(vr) ? "—" : str.tostring(vr, "0.000"), lect(vr, 1, "🔄 los movimientos se devuelven", "📈 se refuerzan"),
@@ -256,7 +272,7 @@ if barstate.islast
          na(vol) ? color.gray : vol > 1.5 ? color.red : vol < 0.7 ? color.yellow : color.white)
     celda(7, "Régimen (HMM)", regTxt, na(pPan) ? "" : "prob. de pánico " + str.tostring(pPan * 100, "0") + "% · " +
          (panico ? "cuida el riesgo" : "riesgo normal"), panico ? color.red : color.lime)
-    celda(8, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS" : crtDir < 0 ? "🔴 VENTAS" : okCRT ? "sin rango activo" : "usa un gráfico ≤ 1H",
+    celda(8, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS" : crtDir < 0 ? "🔴 VENTAS" : "sin rango activo (" + nom1 + " → " + nom2 + " → " + nom3 + ")",
          crtDir != 0 ? "rango " + crtSrc + " · objetivo " + str.tostring(crtObj, format.mintick) : "", crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
     celda(9, "Activación", revMarca ? "↩ AHORA" : "esperando ↩", crtDir != 0 ? (crtDir > 0 ? "barre el mínimo de la vela anterior y cierra arriba" : "barre el máximo de la vela anterior y cierra abajo") : "",
          revMarca ? color.fuchsia : color.gray)
