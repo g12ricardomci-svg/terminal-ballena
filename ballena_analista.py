@@ -3231,7 +3231,7 @@ def correr_jefa(a):
                "🟪 🐋🔬 BALLENA ESCÁNER (TODOS los mercados: Oro, Plata, Petróleo, Nasdaq, Dow, S&P, Russell, DAX, FTSE, Bitcoin, Ethereum y 7 pares de forex, en 15m como el gráfico): señal CRT con "
                "activación, SL, TP, objetivo del rango y la 🔬 naturaleza del mercado (rebote/tendencia, régimen calma/pánico) "
                "+ aviso cuando un mercado entra en 😰 pánico o vuelve a la calma · es contexto, lote mínimo.\n"
-               "🟢 Escáner CONFIANZA ALTA: en 5m, 15m y 1H, solo cuando los votos son claros (3/4-4/4 rebote o 1/4-0/4 tendencia).\n"
+               "🟢 Escáner CONFIANZA ALTA: en 15m y 1H, solo cuando los votos son claros (3/4-4/4 rebote o 1/4-0/4 tendencia).\n"
                "🔕 Jefa, ruptura de oro, brújula, noticias y paneles siguen calculando en silencio.",
                a.enviar)
     while True:

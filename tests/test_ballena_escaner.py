@@ -123,9 +123,9 @@ def test_ronda_lecturas_solo_confianza_alta(monkeypatch):
     msgs, mem = [], Mem()
     kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", None, "metal")})
     envia = lambda m, mandar=True: msgs.append(m)
-    assert be.ronda_lecturas(mem, envia, **kw) == 3          # 5m, 15m y 1H
+    assert be.ronda_lecturas(mem, envia, **kw) == 2          # 15m y 1H
     m = msgs[0]
-    assert "CONFIANZA ALTA" in m and "votos de rebote" in m and "QUÉ HACER" in m and "5m:" in m and "1H:" in m
+    assert "CONFIANZA ALTA" in m and "votos de rebote" in m and "QUÉ HACER" in m and "15m:" in m and "1H:" in m
     assert be.ronda_lecturas(mem, envia, **kw) == 0          # misma vela: nada
     datos["df"] = velas(e[1:] - 0.8 * e[:-1], inicio="2026-01-01 01:00")
     assert be.ronda_lecturas(mem, envia, **kw) == 0          # sigue igual: no repite
