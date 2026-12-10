@@ -142,10 +142,11 @@ def test_solo_riesgo_verde_y_mercados():
     assert not set(a.ESCANER_FUERA) & set(a.ESCANER_MERCADOS) and len(a.ESCANER_MERCADOS) == 15
 
 
-def test_confianza_media_tambien():
+def test_solo_confianza_alta():
     x = {"hurst": -0.05, "vr": 0.9, "ac": -0.03, "er": 0.1, "er_med": 0.2, "ent": 0.999, "vol": 1.0,
          "panico": 0.05, "dir_t": 1, "dist_m": 1.0, "media50": 100.0}
-    assert be.confianza(x) == 1 and be.votos(x) == 4 and be.lectura_clara(x) == 1
+    assert be.confianza(x) == 1 and be.votos(x) == 4 and be.lectura_clara(x) == 0     # 🟡 MEDIA: ya no avisa
+    assert be.lectura_clara(dict(x, ent=0.98)) == 1                                   # 🟢 ALTA: avisa
 
 
 def test_plan_tp_sl():
