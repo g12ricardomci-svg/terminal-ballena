@@ -58,6 +58,8 @@ alertas  = input.bool(true, "Alerta en cada señal CRT (una por rango)", group =
 G3 = "Cuadro"
 posTxt = input.string("Abajo izquierda", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
 tamTxt = input.string("Mínimo", "Letra", options = ["Mínimo", "Pequeño", "Normal"], group = G3)
+compacto = input.bool(true, "Cuadro compacto (celular)", group = G3,
+     tooltip = "Encendido: cuadro angosto con lo esencial, para que no se corte en el teléfono. Apagado: cuadro completo con explicaciones.")
 posTb = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo derecha" ? position.bottom_right :
      posTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
 tamTb = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
@@ -254,7 +256,30 @@ celda(int f, string a, string b, string c, color cb) =>
     table.cell(tb, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
     table.cell(tb, 2, f, c, text_color = color.white, text_size = tamTb, text_halign = text.align_left)
 
-if barstate.islast
+consejoCorto(int m, float dirc, bool pan) =>
+    pan ? "😰 pánico: esperar / lote mín." : dirc == 0 ? (m == -1 ? "⏳ sin CRT · terreno ⭐ COMBO" : "⏳ esperar") :
+     m == 1 ? "🔄 a favor: esperar ↩, lote mín." : m == -1 ? "📈 contra corriente: mejor no" :
+     m == 2 ? "⚖️ solo ↩ clara, lote mín." : "⏳ calculando"
+ico(float x, float corte) => na(x) ? "" : x < corte ? " 🔄" : " 📈"
+
+if barstate.islast and compacto
+    string f3 = "+0.000;-0.000"
+    celda(0, "🔬 " + tfEsc, modoTxt + (votos < 0 ? "" : " " + str.tostring(votos) + "/4"), "", modoCol)
+    celda(1, "Hurst", na(hu) ? "—" : str.tostring(hu, f3) + ico(hu, 0), "", na(hu) ? color.gray : hu < 0 ? color.aqua : color.orange)
+    celda(2, "VR", na(vr) ? "—" : str.tostring(vr, "0.000") + ico(vr, 1), "", na(vr) ? color.gray : vr < 1 ? color.aqua : color.orange)
+    celda(3, "Autocorr", na(ac) ? "—" : str.tostring(ac, f3) + ico(ac, 0), "", na(ac) ? color.gray : ac < 0 ? color.aqua : color.orange)
+    celda(4, "Eficiencia", na(er) or na(erMed) ? "—" : str.tostring(er, "0.00") + " / " + str.tostring(erMed, "0.00") + (er < erMed ? " 🔄" : " 📈"), "",
+         na(er) or na(erMed) ? color.gray : er < erMed ? color.aqua : color.orange)
+    celda(5, "Entropía", na(ent) ? "—" : str.tostring(ent, "0.000") + (ent >= 0.99 ? " 🎲" : " 🧩"), "", na(ent) ? color.gray : ent >= 0.99 ? color.gray : color.lime)
+    celda(6, "Volat.", na(vol) ? "—" : "×" + str.tostring(vol, "0.00") + (vol > 1.5 ? " 🌪️" : vol < 0.7 ? " 😴" : " 🙂"), "",
+         na(vol) ? color.gray : vol > 1.5 ? color.red : vol < 0.7 ? color.yellow : color.white)
+    celda(7, "Régimen", na(pPan) ? "—" : regTxt + " " + str.tostring(pPan * 100, "0") + "%", "", panico ? color.red : color.lime)
+    celda(8, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS " + crtSrc : crtDir < 0 ? "🔴 VENTAS " + crtSrc : "sin rango", "", crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
+    celda(9, "🎯 / ↩", crtDir != 0 ? str.tostring(crtObj, format.mintick) + (revMarca ? " · ↩ AHORA" : " · esperando ↩") : "—", "",
+         revMarca ? color.fuchsia : color.gray)
+    celda(10, "🧭", consejoCorto(modo, crtDir, panico), "", color.white)
+
+if barstate.islast and not compacto
     string fmt3 = "+0.000;-0.000"
     celda(0, "🔬 NATURALEZA " + tfEsc, modoTxt, votos < 0 ? "" : str.tostring(votos) + "/4 votos de rebote", modoCol)
     celda(1, "Hurst", na(hu) ? "—" : str.tostring(hu, fmt3), lect(hu, 0, "🔄 tiende a rebotar", "📈 tiende a seguir"),
