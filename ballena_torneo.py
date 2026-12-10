@@ -27,6 +27,7 @@ ESCALERAS = {
 }
 PINE = ("pine", "pine", "fuerte o envolvente", "ambos", 20, "plan", "pine")
 BOT = (2, True, 3, "giro", "bot", "bot", "ambos")
+F6 = ("a favor", "pine", "fuerte o envolvente", "tendencia", 30, "3R", "2ATR")
 # Las reglas del torneo: las del bot y del panel, y las MEJORES de cada laboratorio (aunque no pasaron el examen:
 # justamente el torneo en vivo dirá si eran ventaja o suerte). Nada se cambia mientras corre.
 REGLAS = {
@@ -44,6 +45,12 @@ REGLAS = {
                v=(2, True, 4, "sin giro", "3R", "1ATR", "tendencia")),
     "E4": dict(nom="🐋 Escáner 1H: barrido + envolvente (la mejor de 1H)", tipo="escaner", tf="1h",
                v=(1, True, 3, "patrón: barrido + envolvente (la foto)", "2R", "bot", "rebote")),
+    # ✅ F6: la PRIMERA regla validada (estudio_f4, 10-dic-2026). Elegida SOLO con datos de 2024 → abr-2026 y examinada
+    # UNA vez en lo nuevo: 155 operaciones, +0,15R por operación, PF 1,21, le gana a su gemela al azar (p=0,01), con
+    # costes al doble. 8 de sus 10 hermanas también ganaron (meseta, no pico). Por pedido del usuario ("lo que quiero
+    # es que podamos operar") esta SÍ manda avisos de entrada y de resultado por Telegram (avisar=True).
+    "F6": dict(nom="✅ F6 Fractal 15m tendencia (VALIDADA en examen ciego)", tipo="fractal", esc="A", avisar=True,
+               v=F6),
 }
 
 
@@ -245,6 +252,33 @@ def senal_escaner(df, v, est):
     return dd, float(sl[0]), float(tp[0])
 
 
+# ─────────── 📲 avisos reales (solo reglas con avisar=True: hoy F6)
+def _px(x):
+    return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
+
+
+def mensaje_entrada(R, op):
+    lado = "🟢 COMPRA" if op["d"] > 0 else "🔴 VENTA"
+    pct = lambda x: f"{(x / op['e'] - 1) * 100:+.2f}%"
+    rr = abs(op["tp"] - op["e"]) / abs(op["e"] - op["sl"]) if op["e"] != op["sl"] else 0
+    return (f"✅ F6 · {op['m']} · 15m · REGLA VALIDADA\n"
+            f"📈 Tendencia del 1H a favor · clima D/2D a favor · vela fuerte de 15m\n"
+            f"📍 {lado} ahora {_px(op['e'])}\n"
+            f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])})\n"
+            f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
+            f"📊 Examen ciego: gana ~1 de cada 3, pero cada acierto paga 3 veces el riesgo (+0,15R por operación).\n"
+            f"⚠️ Arriesga poco por operación (1% o menos): habrá rachas de pérdidas.")
+
+
+def mensaje_cierre(op, r, marcador_f6):
+    ok = r > 0
+    m = metricas(marcador_f6) or dict(n=0, gana=0, total=0)
+    return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · F6 · {op['m']} · 15m\n"
+            f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
+            f"{r:+.2f}R\n"
+            f"📊 Marcador F6 en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
+
+
 # ─────────── 📒 operaciones de papel
 def resolver(op, df, coste):
     """R de una operación de papel (o None si sigue abierta). Primero SL o TP; vela con los dos = SL."""
@@ -352,6 +386,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 op["r"] = r
                 est["abiertas"].remove(op)
                 est["hechas"].append(op)
+                if REGLAS.get(op["regla"], {}).get("avisar"):
+                    enviar(mensaje_cierre(op, r, [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]), mandar)
         # 2) nuevas señales (solo con una vela nueva)
         for k, R in REGLAS.items():
             tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
@@ -390,6 +426,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                                         atr=a, vol=x_vol, da=int(rng.choice([-1, 1])), r_azar=None))
             est["ult"][kk] = t
             nuevas += 1
+            if R.get("avisar"):
+                enviar(mensaje_entrada(R, est["abiertas"][-1]), mandar)
     # 3) marcador diario
     hoy = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
     if hoy.hour >= HORA_MARCADOR and est.get("dia") != hoy.strftime("%Y-%m-%d"):

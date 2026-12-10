@@ -3248,7 +3248,7 @@ def correr_jefa(a):
             ronda_escaner(mem, a.enviar and ESCANER_PANICO)   # 🐋🔬 Ballena Escáner: pánico / calma (SÍ llega)
             ronda_lecturas_alta(mem, a.enviar and ESCANER_LECTURAS)   # 🟢 Escáner: confianza ALTA 5m/15m/1H (SÍ llega)
             if TORNEO_ACTIVO:
-                ronda_torneo(mem, a.enviar and TORNEO_AVISOS)    # 🏆 Torneo en papel: todas las técnicas, en silencio
+                ronda_torneo(mem, a.enviar and TORNEO_AVISOS)    # 🏆 Torneo en papel + ✅ F6 (validada) avisa entradas y resultados
             ronda_inside(mem, a.enviar and IB_AVISOS)         # 🟦 Inside bar diario (Oro, BTC, ETH, USD/JPY)
             lecturas_programadas(mem, a.enviar and not SOLO_OPERAR and PANEL_AVISOS)
             noticias_importantes(mem, a.enviar and NOTICIAS_AVISOS)
