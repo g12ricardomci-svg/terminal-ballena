@@ -1,0 +1,23 @@
+name: "Estudio: CRT con 13 salidas distintas"
+
+# Examen con precios reales: ¿qué salida vuelve ganador al CRT?. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_crt_salidas.py, .github/workflows/estudio-crt-salidas.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_crt_salidas.py

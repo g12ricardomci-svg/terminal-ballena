@@ -753,7 +753,7 @@ def test_riesgo_correlado():
 def test_seguir_stop_dinamico():
     idx = pd.date_range("2026-12-01 10:00", periods=4, freq="5min", tz="UTC")
     velas = pd.DataFrame({"open": 100.0, "high": [100.5, 102.2, 102.5, 101], "low": [99.6, 100.4, 101.8, 100],
-                          "close": 100.0}, index=idx)
+                          "close": [100.2, 102.2, 102.0, 101]}, index=idx)
     ab = {"dir": 1, "entrada": 100.0, "sl": 99.0, "tp": 105.0, "trail": 1.0, "r0": 1.0,
           "t": str(idx[0] - pd.Timedelta(minutes=1))}
     assert ba.seguir(ab, velas) == "trail" and ab["sl_nuevo"] == pytest.approx(101.2)
