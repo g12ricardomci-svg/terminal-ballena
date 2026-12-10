@@ -131,6 +131,34 @@ VARIANTES = list(itertools.product(
 ))
 BOT = (2, True, 3, "giro", "bot", "bot", "ambos")
 
+# 🕯️ PATRONES DE VELAS (pedido del usuario, 10-dic-2026: "usa todo el material que tenemos"): la biblioteca de
+# patrones del repo (12, en compra y en espejo para venta) + los 61 patrones japoneses de TA-Lib (bd.velas_japonesas).
+NOMBRES_BIB = ["barrido + envolvente (la foto)", "envolvente clásica", "pin bar / martillo (rechazo)",
+               "fakey (falsa ruptura de inside bar)", "ruptura de inside bar", "outside bar alcista",
+               "2B de Sperandeo (falso nuevo mínimo)", "estrella de la mañana", "tres soldados blancos",
+               "ruptura NR7 (compresión de Crabel)", "three line strike (envuelve 3 bajistas)",
+               "mínimos iguales (matching low)"]
+GATILLOS = (["giro sin japonesa en contra", "giro fuerte sin japonesa en contra", "japonesa a favor (TA-Lib)",
+             "giro o cualquier patrón"] + ["patrón: " + n for n in NOMBRES_BIB])
+VARIANTES += [(cm, True, 3, g, tp, "bot", cual) for g in GATILLOS for cm in (2, 1) for tp in ("bot", "2R")
+              for cual in ("ambos", "rebote", "tendencia")]
+_CACHE = {}
+
+
+def velas_patron(df):
+    """Máscaras por vela: compra/venta de cada patrón de la biblioteca y TA-Lib a favor/en contra."""
+    k = id(df)
+    if k not in _CACHE:
+        import ballena_dorada as bd
+        import biblioteca_patrones as bib
+        d2 = df.assign(volume=1.0)
+        pc, pv = bib.patrones(d2), bib.patrones(bib.espejo(d2))
+        J = bd.velas_japonesas(d2)
+        alc = (J > 0).any(1) if J is not None else np.zeros(len(df), bool)
+        baj = (J < 0).any(1) if J is not None else np.zeros(len(df), bool)
+        _CACHE[k] = dict(pc={n: pc[n][0] for n in NOMBRES_BIB}, pv={n: pv[n][0] for n in NOMBRES_BIB}, alc=alc, baj=baj)
+    return _CACHE[k]
+
 
 def operaciones(F, df, sp, v, dir_azar=None):
     conf_min, verde, vr, giro, tpm, slm, cual = v
@@ -152,6 +180,28 @@ def operaciones(F, df, sp, v, dir_azar=None):
         cuerpo = np.abs(c[ii] - o[ii]) / rng_
         fuerte = (cuerpo >= 0.3) & np.where(d > 0, pos >= 0.6, np.where(d < 0, pos <= 0.4, False))
         gok = gok & fuerte
+    if giro not in ("giro", "giro fuerte", "sin giro"):
+        P = velas_patron(df)
+        gu, gd = F.giro_up.to_numpy(bool), F.giro_dn.to_numpy(bool)
+        giro_b = np.where(d > 0, gu, np.where(d < 0, gd, False))
+        en_contra = np.where(d > 0, P["baj"][ii], np.where(d < 0, P["alc"][ii], True))
+        a_favor = np.where(d > 0, P["alc"][ii], np.where(d < 0, P["baj"][ii], False))
+        rng_ = np.maximum(h[ii] - l[ii], 1e-12)
+        pos, cuerpo = (c[ii] - l[ii]) / rng_, np.abs(c[ii] - o[ii]) / rng_
+        fuerte = (cuerpo >= 0.3) & np.where(d > 0, pos >= 0.6, np.where(d < 0, pos <= 0.4, False))
+        alguno_c = np.any([P["pc"][n][ii] for n in NOMBRES_BIB], axis=0)
+        alguno_v = np.any([P["pv"][n][ii] for n in NOMBRES_BIB], axis=0)
+        if giro == "giro sin japonesa en contra":
+            gok = giro_b & ~en_contra
+        elif giro == "giro fuerte sin japonesa en contra":
+            gok = giro_b & fuerte & ~en_contra
+        elif giro == "japonesa a favor (TA-Lib)":
+            gok = a_favor
+        elif giro == "giro o cualquier patrón":
+            gok = giro_b | a_favor | np.where(d > 0, alguno_c, np.where(d < 0, alguno_v, False))
+        else:
+            n = giro[len("patrón: "):]
+            gok = np.where(d > 0, P["pc"][n][ii], np.where(d < 0, P["pv"][n][ii], False))
     ent = episodios(ld, d, gok)
     out = []
     for k in ent:
