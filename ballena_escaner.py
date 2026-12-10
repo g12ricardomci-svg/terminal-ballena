@@ -68,14 +68,15 @@ def medir_tv(df, n=N_ESC, base=N_BASE):
     atr = pd.Series(tr).rolling(14).mean()
     vol = float(atr.iloc[-1] / atr.rolling(base).mean().iloc[-1])
     pp = panico_serie(ret, n)
+    atr_w = pd.Series(tr).ewm(alpha=1 / 14, adjust=False).mean()   # ATR de Wilder = ta.atr(14) de TradingView
     ema = cs.ewm(span=50, adjust=False).mean()
     m50, m50_10 = float(ema.iloc[-1]), float(ema.iloc[-11])
     dir_t = 1 if c[-1] > m50 and m50 >= m50_10 else (-1 if c[-1] < m50 and m50 <= m50_10 else 0)
     return {"hurst": 0.5 + 0.5 * pend - HURST_AZAR.get(n, 0.466), "vr": math.exp(y[4]), "ac": en.autocorr(ret[-200:]),
             "er": float(er[-1]), "er_med": float(np.nanmean(er[-base:])), "ent": en.entropia(ret[-200:]),
             "vol": vol, "panico": float(pp[-1]), "panico_ant": float(pp[-2]),
-            "media50": m50, "dir_t": dir_t, "dist_m": float((c[-1] - m50) / atr.iloc[-1]) if atr.iloc[-1] > 0 else 0.0,
-            "close": float(c[-1]), "atr": float(atr.iloc[-1]), "max50": float(h[-50:].max()), "min50": float(l[-50:].min()),
+            "media50": m50, "dir_t": dir_t, "dist_m": float((c[-1] - m50) / atr_w.iloc[-1]) if atr_w.iloc[-1] > 0 else 0.0,
+            "close": float(c[-1]), "atr": float(atr_w.iloc[-1]), "max50": float(h[-50:].max()), "min50": float(l[-50:].min()),
             "max20": float(h[-20:].max()), "min20": float(l[-20:].min())}
 
 
@@ -302,7 +303,7 @@ def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(
 # (3/4 o 4/4 de rebote · 1/4 o 0/4 = tendencia) y el índice dice lo mismo. Un aviso por episodio, con espera mínima.
 TF_LECTURAS = ("5m", "15m", "1h")   # 5m vuelto a poner a pedido del usuario (10-dic-2026)
 ESPERA_VELAS = 24          # mínimo de velas entre dos avisos del mismo mercado y temporalidad
-CONF_MIN = 1               # pedido del usuario (10-dic-2026): también confianza 🟡 MEDIA (2 = solo ALTA)
+CONF_MIN = 2               # pedido del usuario (10-dic-2026): SOLO confianza 🟢 ALTA (1 = también MEDIA)
 SOLO_RIESGO_VERDE = True   # pedido del usuario (10-dic-2026): solo avisar con riesgo 🟢 NORMAL (sin pánico ni vol. rara)
 
 
