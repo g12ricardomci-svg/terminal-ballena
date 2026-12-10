@@ -141,6 +141,16 @@ def main():
             g = pd.DataFrame([(f[2][idx], f[0]) for f in filas], columns=["k", "R"]).groupby("k").R.agg(["mean", "count"])
             print(f"   por {nombre_p}: " + " · ".join(f"{k}={r['mean']:+.3f}R ({int(r['count'])})" for k, r in g.iterrows()))
 
+    print("\n================ 2b) AL REVÉS: la mejor del tramo VIEJO, examinada UNA vez en lo nuevo ================")
+    if filas:
+        mejor = filas[0][2]
+        print(f"   elegida con datos antes de abr-2026: {mejor}")
+        for etq, a_, b_ in TRAMOS[1:] + [("🆕+📘+📝 todo desde abr-2026", LAB, None)]:
+            print(f"   {etq:<38} {linea(tramo(todas[mejor], a_, b_))}")
+        top = [f[2] for f in filas[:10]]
+        r10 = [np.mean([x[1] for x in tramo(todas[v], CIEGO, None)] or [np.nan]) for v in top]
+        print(f"   las 10 mejores del tramo viejo en el examen ciego: media {np.nanmean(r10):+.3f}R · ganan {np.mean(np.array(r10) > 0) * 100:.0f}%")
+
     print("\n================ 3) F4 MERCADO POR MERCADO (todo) ================")
     for n, o in por_m.items():
         print(f"   {n:<14} {linea(o)}")
