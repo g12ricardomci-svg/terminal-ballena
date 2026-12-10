@@ -1,0 +1,62 @@
+import numpy as np
+import pandas as pd
+
+import ballena_dorada as bd
+import ballena_escaner as be
+import crt_senal as cs
+
+
+def velas(ret, inicio="2026-01-01"):
+    c = 100 * np.exp(np.cumsum(ret))
+    idx = pd.date_range(inicio, periods=len(c), freq="h", tz="UTC")
+    return pd.DataFrame({"open": c, "high": c * 1.001, "low": c * 0.999, "close": c, "volume": 1.0}, index=idx)
+
+
+class Mem:
+    def __init__(self):
+        self.d = {}
+
+    def guardar(self):
+        pass
+
+
+def test_azar_neutro_y_calma():
+    x = be.medir_tv(velas(np.random.default_rng(1).normal(0, 0.001, 900)))
+    assert abs(x["hurst"]) < 0.12 and 0.75 < x["vr"] < 1.25 and abs(x["ac"]) < 0.2
+    assert x["ent"] > 0.97 and x["panico"] < be.P_PANICO
+    assert x["er_med"] > 0 and "Naturaleza" in be.texto(x, 1)
+
+
+def test_rebote_y_panico():
+    g = np.random.default_rng(2)
+    e = g.normal(0, 0.001, 901)
+    reb = velas(e[1:] - 0.8 * e[:-1])                       # media móvil negativa: rebota
+    assert be.modo(be.medir_tv(reb)) == 1
+    ret = np.r_[g.normal(0, 0.001, 880), g.normal(0, 0.006, 20)]   # al final, velas 6 veces más grandes
+    assert be.medir_tv(velas(ret))["panico"] >= be.P_PANICO
+
+
+def test_pocas_velas():
+    assert be.medir_tv(velas(np.zeros(100) + 0.001)) is None
+
+
+def test_ronda_panico_avisa_solo_al_cambiar(monkeypatch):
+    g = np.random.default_rng(3)
+    calma = velas(g.normal(0, 0.001, 900))
+    pan = velas(np.r_[np.diff(np.log(calma.close.to_numpy())), g.normal(0, 0.006, 20)])
+    datos = {"df": calma}
+    monkeypatch.setattr(bd, "mercado_abierto", lambda fam, ahora=None: True)
+    monkeypatch.setattr(bd, "historial", lambda clave, tf: datos["df"])
+    monkeypatch.setattr(bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    msgs, mem = [], Mem()
+    kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", None, "metal")})
+    envia = lambda m, mandar=True: msgs.append(m)
+    assert be.ronda_panico(mem, envia, **kw) == 0           # primera vez: solo anota
+    assert be.ronda_panico(mem, envia, **kw) == 0           # misma vela: nada
+    datos["df"] = pan
+    assert be.ronda_panico(mem, envia, **kw) == 1 and "PÁNICO" in msgs[-1]
+
+
+def test_mensaje_crt_lleva_naturaleza():
+    t = cs.texto("Oro (XAU)", 1, 100.0, 99.0, 102.0, 105.0, "H12", "", "15m", "🔬 Naturaleza: 🔄 REBOTE (3/4)")
+    assert "BALLENA ESCÁNER" in t and "🔬 Naturaleza" in t and "lote mínimo" in t.lower()

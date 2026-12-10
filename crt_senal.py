@@ -52,14 +52,32 @@ def pct(x, ref):
     return f"{100 * (x / ref - 1):+.2f}%"
 
 
-def texto(nombre, d, e, sl, tp, obj, fuente, tend="", tf=TF):
+ESCANER = True        # 🐋🔬 Ballena Escáner (10-dic-2026): añade la naturaleza del mercado al mensaje. Apagar: False.
+
+
+def naturaleza(h1, d):
+    """Bloque 🔬 del escáner (mismas fórmulas que el indicador de TradingView), o "" si no se puede medir."""
+    if not ESCANER:
+        return ""
+    try:
+        import ballena_escaner as be
+        x = be.medir_tv(h1)
+        return be.texto(x, d) if x else ""
+    except Exception as ex:  # noqa: BLE001
+        print(f"  ! 🔬 escáner: {ex}", flush=True)
+        return ""
+
+
+def texto(nombre, d, e, sl, tp, obj, fuente, tend="", tf=TF, natur=""):
     lado = "🟢 COMPRA" if d > 0 else "🔴 VENTA"
-    return (f"{BANDA}\n📐 MENSAJE CRT · {lado}\n{nombre.upper()} ({tf})\n{BANDA}\n"
+    titulo = "🐋🔬 BALLENA ESCÁNER · 📐 CRT" if ESCANER else "📐 MENSAJE CRT"
+    return (f"{BANDA}\n{titulo} · {lado}\n{nombre.upper()} ({tf})\n{BANDA}\n"
             f"⚡ ACTIVACIÓN: {bd.fmt(e)} ({'barrió el mínimo y cerró arriba' if d > 0 else 'barrió el máximo y cerró abajo'})\n"
             f"🛑 SL: {bd.fmt(sl)} ({pct(sl, e)})\n"
             f"🎯 TP: {bd.fmt(tp)} (1:2, {pct(tp, e)})\n"
             f"🎯🎯 Objetivo del rango {fuente}: {bd.fmt(obj)} ({pct(obj, e)})\n"
             + (f"📈 {tend}\n" if tend else "")
+            + (f"{natur}\n" if natur else "")
             + "ℹ️ CRT = contexto: no pasó el examen con precios reales. Lote mínimo (0,01).")
 
 
@@ -157,7 +175,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 d1h = bd.solo_cerradas(bd.historial(clave_m, "1h"), "1h", ahora) if tf != "1h" else None
             except Exception:  # noqa: BLE001
                 d1h = None
-            enviar(texto(nombre, d, e, sl, tp, obj, fuente, tend_txt(tendencias(h1, fuente, d5, d1h, tf), d), tf), mandar)
+            enviar(texto(nombre, d, e, sl, tp, obj, fuente, tend_txt(tendencias(h1, fuente, d5, d1h, tf), d), tf,
+                         naturaleza(h1, d)), mandar)
             est[nombre] = {"dir": d, "entrada": e, "sl": sl, "tp": tp, "t": t_ult, "tf": tf}
             mem.guardar()
             n_env += 1
