@@ -24,7 +24,7 @@ def test_azar_neutro_y_calma():
     x = be.medir_tv(velas(np.random.default_rng(1).normal(0, 0.001, 900)))
     assert abs(x["hurst"]) < 0.12 and 0.75 < x["vr"] < 1.25 and abs(x["ac"]) < 0.2
     assert x["ent"] > 0.97 and x["panico"] < be.P_PANICO
-    assert x["er_med"] > 0 and "Naturaleza" in be.texto(x, 1)
+    assert x["er_med"] > 0 and "índice" in be.texto(x, 1)
 
 
 def test_rebote_y_panico():
@@ -65,6 +65,11 @@ def test_mensaje_crt_lleva_naturaleza():
 def test_direccion_tendencia_y_rebote():
     sube = velas(np.full(900, 0.001) + np.random.default_rng(4).normal(0, 0.0003, 900))
     x = be.medir_tv(sube)
-    assert x["dir_t"] == 1 and "Tendencia ▲ ALCISTA" in be.texto(x)
+    assert x["dir_t"] == 1 and "▲ ALCISTA" in be.texto(x)
     x.update(hurst=-0.2, vr=0.8, ac=-0.1, er=0.0, er_med=0.1, dist_m=2.0)
     assert "rebote ▼" in be.direccion(x)
+
+
+def test_indice_escala():
+    x = {"hurst": -0.272, "vr": 0.736, "ac": -0.014, "er": 0.29, "er_med": 0.13, "ent": 0.999, "vol": 1.3, "panico": 0.01}
+    assert round(be.indice(x)) == -31 and be.modo(x) == 1 and be.confianza(x) == 1 and be.riesgo(x) == 0
