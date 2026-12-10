@@ -159,6 +159,30 @@ def texto(x, d=0):
             f"🧭 {consejo(m, d, pan)}")
 
 
+def mov_txt(x):
+    """Hacia dónde fue el movimiento brusco (distancia a la media 50 en ATR)."""
+    dm = x.get("dist_m", 0.0)
+    return "▼ el precio CAE con fuerza" if dm <= -1 else "▲ el precio SUBE con fuerza" if dm >= 1 else "↕️ sacudidas fuertes en ambos sentidos"
+
+
+def aviso_panico(x, entra, nombre=""):
+    """Mensaje claro de pánico / calma: qué pasa y QUÉ HACER, paso a paso."""
+    pp = 100 * x["panico"]
+    if entra:
+        return (f"😰 Entró el PÁNICO (prob. {pp:.0f}%)\n"
+                f"📍 Qué pasa: las velas se volvieron mucho más grandes de lo normal · {mov_txt(x)}.\n"
+                f"🧭 QUÉ HACER:\n"
+                f"1️⃣ No abras operaciones nuevas en {nombre or 'este mercado'} por ahora.\n"
+                f"2️⃣ Si ya tienes una abierta: no le sumes lotes ni alejes el SL. Si va ganando, asegura "
+                f"(SL a la entrada o cierra la mitad).\n"
+                f"3️⃣ Espera el aviso 😌 VOLVIÓ LA CALMA para operar normal otra vez.\n"
+                f"⚠️ Si igual entras: lote mínimo y SL más amplio (las velas son más grandes).\n"
+                f"🧠 {modo_txt(x)} (índice {indice(x):+.0f})")
+    return (f"😌 Volvió la CALMA (prob. de pánico {pp:.0f}%)\n"
+            f"🧭 QUÉ HACER: ya puedes operar normal con tus señales (⭐ COMBO), con tu lote de siempre.\n"
+            f"🧠 {modo_txt(x)} (índice {indice(x):+.0f}) · ➡️ {direccion(x)}")
+
+
 def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tf="1h"):
     """😰 Aviso cuando un mercado entra en pánico o vuelve a la calma (al cierre de cada vela de 1H)."""
     import ballena_dorada as bd
@@ -184,11 +208,7 @@ def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(
             ahora_pan = x["panico"] >= P_PANICO if not antes else x["panico"] >= P_CALMA
             if ahora_pan != antes:
                 est[nombre] = ahora_pan
-                enviar(f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({tf})\n"
-                       + (f"😰 Entró el PÁNICO (prob. {100 * x['panico']:.0f}%)\nEl riesgo manda: lote mínimo, SL más amplio, "
-                          "o mejor esperar." if ahora_pan else
-                          f"😌 Volvió la CALMA (prob. de pánico {100 * x['panico']:.0f}%)\nRiesgo normal otra vez.")
-                       + f"\n🧠 {modo_txt(x)} (índice {indice(x):+.0f})", mandar)
+                enviar(f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({tf})\n" + aviso_panico(x, ahora_pan, nombre), mandar)
                 n_env += 1
             mem.guardar()
         except Exception as ex:  # noqa: BLE001

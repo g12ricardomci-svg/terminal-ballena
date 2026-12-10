@@ -73,3 +73,12 @@ def test_direccion_tendencia_y_rebote():
 def test_indice_escala():
     x = {"hurst": -0.272, "vr": 0.736, "ac": -0.014, "er": 0.29, "er_med": 0.13, "ent": 0.999, "vol": 1.3, "panico": 0.01}
     assert round(be.indice(x)) == -31 and be.modo(x) == 1 and be.confianza(x) == 1 and be.riesgo(x) == 0
+
+
+def test_aviso_panico_dice_que_hacer():
+    x = {"hurst": -0.05, "vr": 0.95, "ac": -0.02, "er": 0.2, "er_med": 0.2, "ent": 0.999, "vol": 1.8,
+         "panico": 0.95, "dir_t": -1, "dist_m": -2.5, "media50": 100.0}
+    m = be.aviso_panico(x, True, "S&P 500")
+    assert "QUÉ HACER" in m and "No abras operaciones nuevas en S&P 500" in m and "CAE" in m
+    c = be.aviso_panico(dict(x, panico=0.1), False)
+    assert "Volvió la CALMA" in c and "operar normal" in c
