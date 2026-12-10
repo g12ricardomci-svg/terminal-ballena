@@ -107,3 +107,25 @@ def test_varias_temporalidades():
     t = be.multi_tf({"1h": df, "4h": g})
     assert "1H: " in t and "4H: " in t and "→" in t
     assert be.multi_tf({"1h": None}) == ""
+
+
+def test_ronda_lecturas_solo_confianza_alta(monkeypatch):
+    g = np.random.default_rng(2)
+    e = g.normal(0, 0.001, 1201)
+    reb = velas(e[1:] - 0.8 * e[:-1])                      # rebote fuerte: confianza alta, 4/4
+    azar = velas(np.random.default_rng(7).normal(0, 0.001, 1200))
+    x = be.medir_tv(reb)
+    assert be.lectura_clara(x) == 1 and be.lectura_clara(be.medir_tv(azar)) in (0, 1, -1)
+    datos = {"df": reb}
+    monkeypatch.setattr(bd, "mercado_abierto", lambda fam, ahora=None: True)
+    monkeypatch.setattr(bd, "historial", lambda clave, tf: datos["df"])
+    monkeypatch.setattr(bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    msgs, mem = [], Mem()
+    kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", None, "metal")})
+    envia = lambda m, mandar=True: msgs.append(m)
+    assert be.ronda_lecturas(mem, envia, **kw) == 3          # 5m, 15m y 1H
+    m = msgs[0]
+    assert "CONFIANZA ALTA" in m and "votos de rebote" in m and "QUÉ HACER" in m and "5m:" in m and "1H:" in m
+    assert be.ronda_lecturas(mem, envia, **kw) == 0          # misma vela: nada
+    datos["df"] = velas(e[1:] - 0.8 * e[:-1], inicio="2026-01-01 01:00")
+    assert be.ronda_lecturas(mem, envia, **kw) == 0          # sigue igual: no repite

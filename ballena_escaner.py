@@ -295,3 +295,86 @@ def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(
         except Exception as ex:  # noqa: BLE001
             print(f"  ! 🔬 Escáner {nombre}: {ex}", flush=True)
     return n_env
+
+
+# ─────────── 🟢 LECTURAS DE CONFIANZA ALTA (pedido del usuario, 10-dic-2026)
+# En TODOS los mercados y en 5m, 15m y 1H: avisa SOLO cuando la confianza es 🟢 ALTA y los votos son claros
+# (3/4 o 4/4 de rebote · 1/4 o 0/4 = tendencia) y el índice dice lo mismo. Un aviso por episodio, con espera mínima.
+TF_LECTURAS = ("5m", "15m", "1h")
+ESPERA_VELAS = 24          # mínimo de velas entre dos avisos del mismo mercado y temporalidad
+
+
+def lectura_clara(x):
+    """1 = rebote claro · -1 = tendencia clara · 0 = no avisar."""
+    if not x or confianza(x) != 2:
+        return 0
+    v, m = votos(x), modo(x)
+    if v >= 3 and m == 1:
+        return 1
+    if v <= 1 and m == -1 and x.get("dir_t", 0) != 0:
+        return -1
+    return 0
+
+
+def que_hacer_lectura(x, lado):
+    if x["panico"] >= P_PANICO:
+        return "😰 Hay PÁNICO: mejor esperar; si entras, lote mínimo y SL más amplio."
+    if lado == 1:
+        dm = x.get("dist_m", 0.0)
+        if abs(dm) < 0.5:
+            return "🔄 Pegado a la media: espera que se aleje y entra a favor del regreso. Lote mínimo."
+        return (f"🔄 Busca entrar {'en VENTA ▼' if dm > 0 else 'en COMPRA ▲'} con una vela de giro (que cierre de vuelta). "
+                f"SL detrás del último extremo · TP en la media 50 ({x['media50']:.5g}). Lote mínimo.")
+    return (f"📈 Busca entrar {'en COMPRA ▲' if x['dir_t'] > 0 else 'en VENTA ▼'} a favor de la tendencia, en un retroceso "
+            "(no persigas la vela grande). SL detrás del último retroceso · TP en la 1ª zona. Lote mínimo.")
+
+
+def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tfs=TF_LECTURAS):
+    """🟢 Avisos de lectura clara con confianza ALTA, por mercado y temporalidad (velas cerradas)."""
+    import ballena_dorada as bd
+    est = mem.d.setdefault("escaner_alta", {})
+    n_env = 0
+    for nombre in nombres:
+        if nombre not in mercados or not bd.mercado_abierto(mercados[nombre][3], ahora):
+            continue
+        dfs = {}
+        for tf in tfs:
+            try:
+                dfs[tf] = bd.solo_cerradas(bd.historial(registrar(nombre), tf), tf, ahora)
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! 🟢 Escáner {nombre} {tf}: {ex}", flush=True)
+                dfs[tf] = None
+        for tf in tfs:
+            df = dfs[tf]
+            try:
+                if df is None or len(df) < N_ESC + N_BASE + 40:
+                    continue
+                k = f"{nombre}|{tf}"
+                e = est.setdefault(k, {"ult": "", "lado": 0, "n": 0, "env": -10 ** 9})
+                t = str(df.index[-1])
+                if e["ult"] == t:
+                    continue
+                e["ult"] = t
+                e["n"] += 1                               # contador de velas vistas
+                x = medir_tv(df)
+                lado = lectura_clara(x)
+                if lado == 0:
+                    e["lado"] = 0
+                    continue
+                if lado == e["lado"] or e["n"] - e["env"] < ESPERA_VELAS:
+                    e["lado"] = lado
+                    continue
+                e["lado"], e["env"] = lado, e["n"]
+                v = votos(x)
+                cab = (f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({TF_NOM.get(tf, tf)}) · 🟢 CONFIANZA ALTA\n"
+                       + (f"🔄 REBOTE claro · {v}/4 votos de rebote" if lado == 1 else f"📈 TENDENCIA clara · {4 - v}/4 votos de tendencia")
+                       + f" · índice {indice(x):+.0f}\n")
+                multi = multi_tf({t2: dfs[t2] for t2 in tfs})
+                enviar(cab + texto(x, 0, multi).replace(f"🧭 {consejo(modo(x), 0, x['panico'] >= P_PANICO)}",
+                                                        f"🧭 QUÉ HACER: {que_hacer_lectura(x, lado)}")
+                       + "\n⚠️ El índice es un resumen: todavía no pasó el examen con precios reales como señal.", mandar)
+                n_env += 1
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! 🟢 Escáner {nombre} {tf}: {ex}", flush=True)
+        mem.guardar()
+    return n_env
