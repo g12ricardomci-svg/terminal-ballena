@@ -3231,6 +3231,7 @@ def correr_jefa(a):
                "🟪 🐋🔬 BALLENA ESCÁNER (TODOS los mercados: Oro, Plata, Petróleo, Nasdaq, Dow, S&P, Russell, DAX, FTSE, Bitcoin, Ethereum y 7 pares de forex, en 15m como el gráfico): señal CRT con "
                "activación, SL, TP, objetivo del rango y la 🔬 naturaleza del mercado (rebote/tendencia, régimen calma/pánico) "
                "+ aviso cuando un mercado entra en 😰 pánico o vuelve a la calma · es contexto, lote mínimo.\n"
+               "🟢 Escáner CONFIANZA ALTA: en 5m, 15m y 1H, solo cuando los votos son claros (3/4-4/4 rebote o 1/4-0/4 tendencia).\n"
                "🔕 Jefa, ruptura de oro, brújula, noticias y paneles siguen calculando en silencio.",
                a.enviar)
     while True:
@@ -3242,6 +3243,7 @@ def correr_jefa(a):
             ronda_brujula(mem, a.enviar and BRUJULA_AVISOS)   # 🔕 se calcula en silencio (no paso el examen como entrada)
             ronda_crt(mem, a.enviar and CRT_AVISOS)           # 🐋🔬 Ballena Escáner: CRT + naturaleza (SÍ llega)
             ronda_escaner(mem, a.enviar and ESCANER_PANICO)   # 🐋🔬 Ballena Escáner: pánico / calma (SÍ llega)
+            ronda_lecturas_alta(mem, a.enviar and ESCANER_LECTURAS)   # 🟢 Escáner: confianza ALTA 5m/15m/1H (SÍ llega)
             ronda_inside(mem, a.enviar and IB_AVISOS)         # 🟦 Inside bar diario (Oro, BTC, ETH, USD/JPY)
             lecturas_programadas(mem, a.enviar and not SOLO_OPERAR and PANEL_AVISOS)
             noticias_importantes(mem, a.enviar and NOTICIAS_AVISOS)
@@ -3288,6 +3290,10 @@ PANEL_AVISOS = False       # panel periódico, lecturas y resumen de algoritmos
 # 🐋🔬 BALLENA ESCÁNER (10-dic-2026): el 📐 CRT llega con la naturaleza del mercado, y un aviso cuando un mercado
 # entra en 😰 PÁNICO o vuelve a la calma (1H). Apagar: ESCANER_PANICO = False (y crt_senal.ESCANER = False).
 ESCANER_PANICO = True
+# 🟢 BALLENA ESCÁNER · CONFIANZA ALTA (pedido del usuario, 10-dic-2026): en TODOS los mercados y en 5m, 15m y 1H,
+# avisa solo cuando la confianza es ALTA y los votos son claros (3/4-4/4 rebote o 1/4-0/4 tendencia).
+# Un aviso por episodio y mínimo 24 velas entre avisos del mismo mercado y temporalidad. Apagar: ESCANER_LECTURAS = False.
+ESCANER_LECTURAS = True
 
 
 def con_banda(banda):
@@ -3353,6 +3359,20 @@ def ronda_escaner(mem, mandar=True, ahora=None):
         return n
     except Exception as e:
         print(f"  ! 🔬 Escáner: {e}", flush=True)
+        return 0
+
+
+def ronda_lecturas_alta(mem, mandar=True, ahora=None):
+    """🟢 Ballena Escáner: lecturas con confianza ALTA y votos claros (5m, 15m, 1H) en todos los mercados."""
+    try:
+        import ballena_escaner as be
+        n = be.ronda_lecturas(mem, enviar, mandar, ahora, registrar=registrar, nombres=ESCANER_MERCADOS,
+                              mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA})
+        if n:
+            print(f"  -> 🟢 Escáner confianza alta: {n} mensajes", flush=True)
+        return n
+    except Exception as e:
+        print(f"  ! 🟢 Escáner confianza alta: {e}", flush=True)
         return 0
 
 
