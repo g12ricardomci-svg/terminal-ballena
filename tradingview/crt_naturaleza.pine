@@ -1,0 +1,319 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+//  📐 CRT + 🔬 ESCÁNER DE LA NATURALEZA DEL MERCADO
+//
+//  📐 CRT (el mismo del bot y de "Jefa · Decisión"):
+//     rango activo buscando en orden H12 → Diario → 2 Días (velas en hora de Nueva York: H12 abre 5:00 y 17:00,
+//     el día 17:00-17:00). Rango activo = la vela anterior barrió un extremo de su vela madre y cerró dentro.
+//     Objetivo = el extremo opuesto de la madre. ACTIVACIÓN (↩): una vela del gráfico barre el extremo de la anterior
+//     a favor y cierra de vuelta. Entrada al cierre · SL detrás del barrido (0,1 ATR, mínimo 0,2 ATR) · TP 1:2.
+//
+//  🔬 ESCÁNER (velas YA CERRADAS de la temporalidad del escáner, 1H por defecto, ventana de 512 velas):
+//     • Hurst (DFA) corregido: se le resta el Hurst que da un paseo al azar del mismo tamaño.
+//          < 0 → el precio tiende a REBOTAR · > 0 → tiende a SEGUIR (tendencia)
+//     • Variance Ratio (Lo y MacKinlay, q = 4): < 1 rebote · > 1 tendencia
+//     • Autocorrelación (lag 1, 200 velas): < 0 rebote · > 0 tendencia
+//     • Eficiencia de Kaufman (20 velas): 0 = serrucho · 1 = línea recta
+//     • Entropía de permutación (orden 3, 200 velas): 1 = azar puro · más baja = hay orden
+//     • Volatilidad relativa: ATR 14 / su mediana de 500 velas (>1,5 agitado · <0,7 comprimido)
+//     MODO: votos de rebote (Hurst<0, VR<1, autocorr<0, eficiencia<0,3): 3-4 🔄 REBOTE · 2 ⚖️ MIXTO · 0-1 📈 TENDENCIA
+//
+//  📊 EXAMEN CON PRECIOS REALES (10-dic-2026, 19 mercados, 1H, hasta 2025 | 2026-1 | 2026-2, control del azar):
+//     • El CRT solo NO ganó: TP 2R −0,15R | −0,18R | −0,19R. Es CONTEXTO, no señal (lote mínimo).
+//     • Ningún medidor del escáner mejoró al CRT de forma distinguible del azar. Úsalo como TERMÓMETRO.
+//     • Lo que sí mostró: a 1H casi todos los mercados tienen entropía ≈ 0,996 (99,6 % azar) y un leve sesgo a
+//       rebotar (VR < 1, autocorrelación < 0), más marcado en Oro, USD/CAD, Plata y Petróleo.
+//     • La única señal validada sigue siendo el ⭐ COMBO 1H (indicador "Jefa · Decisión").
+//  Todo con velas cerradas: no repinta.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+//@version=6
+indicator("CRT + Naturaleza del mercado", shorttitle = "CRT 🔬", overlay = true, max_lines_count = 60,
+     max_labels_count = 120, max_boxes_count = 10, max_bars_back = 1200)
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────── ENTRADAS
+G1 = "🔬 Escáner"
+tfEsc    = input.timeframe("60", "Temporalidad del escáner", group = G1,
+     tooltip = "El examen se hizo con 1H. Si el gráfico es mayor que esta temporalidad, se usa la última lectura.")
+nEsc     = input.int(512, "Ventana (velas)", options = [256, 512], group = G1,
+     tooltip = "512 = como el examen. Con menos velas el Hurst se equivoca más (sesgo de muestra pequeña).")
+diasCalc = input.int(45, "Calcular los últimos N días (rendimiento)", minval = 5, maxval = 400, group = G1)
+fondo    = input.bool(true, "Colorear el fondo según el modo", group = G1)
+
+G2 = "📐 CRT"
+verCRT   = input.bool(true, "Dibujar rango, objetivo y operación", group = G2)
+marcas   = input.bool(true, "Marcar las velas ↩ (barren y cierran de vuelta)", group = G2)
+filtro   = input.string("No (solo informar)", "Filtrar señales CRT por la naturaleza", group = G2,
+     options = ["No (solo informar)", "Solo en modo REBOTE", "Ocultar en modo TENDENCIA"],
+     tooltip = "En el examen real ningún filtro del escáner mejoró al CRT. Por eso viene apagado.")
+alertas  = input.bool(true, "Alerta en cada señal CRT (una por rango)", group = G2)
+
+G3 = "Cuadro"
+posTxt = input.string("Arriba derecha", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
+tamTxt = input.string("Pequeño", "Letra", options = ["Mínimo", "Pequeño", "Normal"], group = G3)
+posTb = posTxt == "Arriba derecha" ? position.top_right : posTxt == "Abajo derecha" ? position.bottom_right :
+     posTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
+tamTb = tamTxt == "Mínimo" ? size.tiny : tamTxt == "Normal" ? size.normal : size.small
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────── 🔬 ESCÁNER
+// Hurst DFA medio de un paseo al azar (calibrado por simulación, 2.000 series): la "vara de medir"
+hurstAzar(int n) => n == 256 ? 0.496 : 0.504
+
+escaner(int N) =>
+    float hAdj = na
+    float vr   = na
+    float ac   = na
+    float ent  = na
+    float erV  = math.abs(close - close[20]) / math.sum(math.abs(close - close[1]), 20)
+    float atrS = ta.sma(ta.tr(true), 14)
+    float volV = atrS / ta.median(atrS, 500)
+    bool calc = bar_index > N + 25 and time >= timenow - diasCalc * 86400000.0
+    if calc
+        // retornos logarítmicos, del más viejo (j = 0) al más nuevo (j = N - 1)
+        array<float> r = array.new<float>(N, 0.0)
+        float media = 0.0
+        for j = 0 to N - 1
+            int k = N - 1 - j
+            float v = math.log(close[k] / close[k + 1])
+            r.set(j, v)
+            media += v
+        media /= N
+        // ── Hurst por DFA: perfil acumulado, tramos de 8 a 128 velas, recta quitada en cada tramo
+        array<float> y = array.new<float>(N, 0.0)
+        float acum = 0.0
+        for j = 0 to N - 1
+            acum += r.get(j) - media
+            y.set(j, acum)
+        float sx = 0.0
+        float sy = 0.0
+        float sxx = 0.0
+        float sxy = 0.0
+        int np = 0
+        for esc = 3 to 7
+            int n = int(math.pow(2, esc))
+            int m = int(math.floor(N / n))
+            if m >= 2
+                float xm = (n - 1) / 2.0
+                float xss = n * (n * n - 1) / 12.0
+                float tot = 0.0
+                for s = 0 to m - 1
+                    float sm = 0.0
+                    for t = 0 to n - 1
+                        sm += y.get(s * n + t)
+                    sm /= n
+                    float b = 0.0
+                    for t = 0 to n - 1
+                        b += (y.get(s * n + t) - sm) * (t - xm)
+                    b /= xss
+                    for t = 0 to n - 1
+                        float res = y.get(s * n + t) - sm - b * (t - xm)
+                        tot += res * res
+                float F = math.sqrt(tot / (m * n))
+                if F > 0
+                    float lx = math.log(n)
+                    float ly = math.log(F)
+                    sx += lx
+                    sy += ly
+                    sxx += lx * lx
+                    sxy += lx * ly
+                    np += 1
+        if np >= 3
+            hAdj := (np * sxy - sx * sy) / (np * sxx - sx * sx) - hurstAzar(N)
+        // ── Variance Ratio q = 4 (sumas de 4 retornos solapadas)
+        float v1 = 0.0
+        for j = 0 to N - 1
+            v1 += math.pow(r.get(j) - media, 2)
+        v1 /= N
+        int ns = N - 3
+        float sMed = 0.0
+        for j = 0 to ns - 1
+            sMed += r.get(j) + r.get(j + 1) + r.get(j + 2) + r.get(j + 3) - 4 * media
+        sMed /= ns
+        float vs = 0.0
+        for j = 0 to ns - 1
+            vs += math.pow(r.get(j) + r.get(j + 1) + r.get(j + 2) + r.get(j + 3) - 4 * media - sMed, 2)
+        vs /= ns
+        vr := v1 > 0 ? vs / (4 * v1) : na
+        // ── Autocorrelación lag 1 y entropía de permutación (últimas 200 velas)
+        int i0 = N - 200
+        float ma = 0.0
+        float mb = 0.0
+        for j = i0 to N - 2
+            ma += r.get(j)
+            mb += r.get(j + 1)
+        ma /= 199
+        mb /= 199
+        float sab = 0.0
+        float saa = 0.0
+        float sbb = 0.0
+        for j = i0 to N - 2
+            float a1 = r.get(j) - ma
+            float b1 = r.get(j + 1) - mb
+            sab += a1 * b1
+            saa += a1 * a1
+            sbb += b1 * b1
+        ac := saa * sbb > 0 ? sab / math.sqrt(saa * sbb) : na
+        array<int> cuenta = array.new<int>(9, 0)
+        for j = i0 to N - 3
+            float pa = r.get(j)
+            float pb = r.get(j + 1)
+            float pc = r.get(j + 2)
+            int rA = (pb < pa ? 1 : 0) + (pc < pa ? 1 : 0)
+            int rB = (pa <= pb ? 1 : 0) + (pc < pb ? 1 : 0)
+            int id = rA * 3 + rB
+            cuenta.set(id, cuenta.get(id) + 1)
+        float H = 0.0
+        int totP = 198
+        for q = 0 to 8
+            int cq = cuenta.get(q)
+            if cq > 0
+                float p = cq / float(totP)
+                H -= p * math.log(p)
+        ent := H / math.log(6)
+    [hAdj, vr, ac, erV, ent, volV]
+
+escanerCerrado(int N) =>
+    [h0, v0, a0, e0, n0, o0] = escaner(N)
+    [h0[1], v0[1], a0[1], e0[1], n0[1], o0[1]]          // solo la vela YA CERRADA: no repinta
+
+[hu, vr, ac, er, ent, vol] = request.security(syminfo.tickerid, tfEsc, escanerCerrado(nEsc), lookahead = barmerge.lookahead_on)
+
+bool hayEsc = not na(hu) and not na(vr) and not na(ac) and not na(er)
+int votos = hayEsc ? (hu < 0 ? 1 : 0) + (vr < 1 ? 1 : 0) + (ac < 0 ? 1 : 0) + (er < 0.3 ? 1 : 0) : -1
+int modo = votos < 0 ? 0 : votos >= 3 ? 1 : votos <= 1 ? -1 : 2         // 1 rebote · -1 tendencia · 2 mixto
+string modoTxt = modo == 1 ? "🔄 REBOTE" : modo == -1 ? "📈 TENDENCIA" : modo == 2 ? "⚖️ MIXTO" : "⏳ calculando"
+color modoCol = modo == 1 ? color.aqua : modo == -1 ? color.orange : modo == 2 ? color.yellow : color.gray
+bgcolor(fondo and modo == 1 ? color.new(color.aqua, 95) : fondo and modo == -1 ? color.new(color.orange, 95) : na,
+     title = "Fondo según la naturaleza")
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────── 📐 CRT
+okCRT = timeframe.in_seconds() <= 3600
+tNYc = timestamp("UTC", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York"),
+     hour(time, "America/New_York"), minute(time, "America/New_York"))
+H_MS = 3600000.0
+kH12 = int(math.floor((tNYc - 5 * H_MS) / (12 * H_MS)))
+kD   = int(math.floor((tNYc - 17 * H_MS) / (24 * H_MS)))
+k2D  = int(math.floor((tNYc - 17 * H_MS) / (48 * H_MS)))
+crtVela(int key) =>
+    var float h0 = na
+    var float l0 = na
+    var float c0 = na
+    var float hS = na
+    var float lS = na
+    var float cS = na
+    var float hM = na
+    var float lM = na
+    var int ini = 0
+    var int iniS = 0
+    var int iniM = 0
+    if key != nz(key[1], -1)
+        hM := hS
+        lM := lS
+        iniM := iniS
+        hS := h0
+        lS := l0
+        cS := c0
+        iniS := ini
+        h0 := high
+        l0 := low
+        ini := bar_index
+    else
+        h0 := math.max(h0, high)
+        l0 := math.min(l0, low)
+    c0 := close
+    [hS, lS, cS, hM, lM, iniM]
+rangoCRT(float hS, float lS, float cS, float hM, float lM) =>
+    sbArr = hS > hM and lS >= lM and cS < hM and cS > lM      // barrió el máximo de la madre y cerró dentro → VENTAS
+    sbAba = lS < lM and hS <= hM and cS > lM and cS < hM      // barrió el mínimo de la madre y cerró dentro → COMPRAS
+    dd = sbArr ? -1.0 : sbAba ? 1.0 : 0.0
+    [dd, sbArr ? lM : sbAba ? hM : na]
+[sA, lA, cA, mHA, mLA, iMA] = crtVela(kH12)
+[sB, lB, cB, mHB, mLB, iMB] = crtVela(kD)
+[sC, lC, cC, mHC, mLC, iMC] = crtVela(k2D)
+[dA, oA] = rangoCRT(sA, lA, cA, mHA, mLA)
+[dB, oB] = rangoCRT(sB, lB, cB, mHB, mLB)
+[dC, oC] = rangoCRT(sC, lC, cC, mHC, mLC)
+crtDir = not okCRT ? 0.0 : dA != 0 ? dA : dB != 0 ? dB : dC
+crtObj = dA != 0 ? oA : dB != 0 ? oB : oC
+crtSrc = not okCRT ? "" : dA != 0 ? "H12" : dB != 0 ? "Diario" : dC != 0 ? "2 Días" : ""
+crtMH  = dA != 0 ? mHA : dB != 0 ? mHB : mHC
+crtML  = dA != 0 ? mLA : dB != 0 ? mLB : mLC
+crtIni = dA != 0 ? iMA : dB != 0 ? iMB : iMC
+
+float atr = ta.atr(14)
+revMarca = crtDir != 0 and (crtDir > 0 ? low < low[1] and close > low[1] : high > high[1] and close < high[1]) and
+     not na(crtObj) and (crtObj - close) * crtDir > 0 and atr > 0
+plotshape(marcas and revMarca and crtDir > 0, "↩ compra", shape.labelup, location.belowbar, color.new(color.purple, 0), text = "↩", textcolor = color.white, size = size.tiny)
+plotshape(marcas and revMarca and crtDir < 0, "↩ venta", shape.labeldown, location.abovebar, color.new(color.purple, 0), text = "↩", textcolor = color.white, size = size.tiny)
+
+bool pasaFiltro = filtro == "No (solo informar)" or (filtro == "Solo en modo REBOTE" and modo == 1) or
+     (filtro == "Ocultar en modo TENDENCIA" and modo != -1)
+string clave = crtSrc + "|" + str.tostring(crtIni)
+var string claveUsada = ""
+bool senal = revMarca and barstate.isconfirmed and clave != claveUsada and pasaFiltro
+
+float riesgo = crtDir > 0 ? math.max(close - (low - 0.1 * atr), 0.2 * atr) : math.max((high + 0.1 * atr) - close, 0.2 * atr)
+float slS = close - crtDir * riesgo
+float tpS = close + 2 * crtDir * riesgo
+
+consejo(int m, float dirc) =>
+    dirc == 0 ? "⏳ Sin rango CRT activo: no hay nada que operar con el CRT. Espera." :
+     m == 1 ? "🔄 La naturaleza REBOTA y el CRT busca reversión: van de acuerdo. Espera la vela ↩ hacia el objetivo, lote mínimo." :
+     m == -1 ? "📈 La naturaleza SIGUE TENDENCIA: el CRT va contra la corriente. Mejor no entrar; si entras, lote mínimo y SL estricto." :
+     m == 2 ? "⚖️ Naturaleza MIXTA: solo con una vela ↩ clara y lote mínimo." : "⏳ Escáner calculando."
+
+pctTxt(float x, float ref) => str.tostring((x / ref - 1) * 100, "+#.00;-#.00") + "%"
+
+if senal
+    claveUsada := clave
+    if verCRT
+        line.new(bar_index, slS, bar_index + 24, slS, color = color.red, width = 2)
+        line.new(bar_index, tpS, bar_index + 24, tpS, color = color.lime, width = 2)
+        line.new(bar_index, close, bar_index + 24, close, color = color.gray, style = line.style_dashed)
+        label.new(bar_index, crtDir > 0 ? low : high, (crtDir > 0 ? "🟢 CRT COMPRA" : "🔴 CRT VENTA") + " (" + crtSrc + ")\n" +
+             "Entrada " + str.tostring(close, format.mintick) + "\nSL " + str.tostring(slS, format.mintick) +
+             "\nTP 1:2 " + str.tostring(tpS, format.mintick) + "\n🔬 " + modoTxt,
+             style = crtDir > 0 ? label.style_label_up : label.style_label_down,
+             color = crtDir > 0 ? color.new(color.green, 0) : color.new(color.red, 0), textcolor = color.white, size = size.small)
+    if alertas
+        alert("📐 CRT " + (crtDir > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " · " + syminfo.ticker + " (" + timeframe.period + ") · rango " + crtSrc +
+             "\nEntrada " + str.tostring(close, format.mintick) + " · SL " + str.tostring(slS, format.mintick) + " (" + pctTxt(slS, close) +
+             ") · TP " + str.tostring(tpS, format.mintick) + " (" + pctTxt(tpS, close) + ")" +
+             "\n🔬 Naturaleza: " + modoTxt + " (" + str.tostring(votos) + "/4 votos de rebote)\n🧭 " + consejo(modo, crtDir) +
+             "\n⚠️ El CRT no pasó el examen solo: lote mínimo.", alert.freq_once_per_bar_close)
+
+// Rango y objetivo
+plot(verCRT and crtDir != 0 ? crtMH : na, "Madre: máximo", color.new(color.purple, 30), 1, plot.style_linebr)
+plot(verCRT and crtDir != 0 ? crtML : na, "Madre: mínimo", color.new(color.purple, 30), 1, plot.style_linebr)
+plot(verCRT and crtDir != 0 ? crtObj : na, "🎯 Objetivo del rango", color.new(color.orange, 0), 2, plot.style_linebr)
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────── CUADRO
+lect(float x, float corte, string bajo, string alto) => na(x) ? "—" : x < corte ? bajo : alto
+var table tb = table.new(posTb, 3, 13, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+celda(int f, string a, string b, string c, color cb) =>
+    table.cell(tb, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
+    table.cell(tb, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
+    table.cell(tb, 2, f, c, text_color = color.white, text_size = tamTb, text_halign = text.align_left)
+
+if barstate.islast
+    string fmt3 = "+0.000;-0.000"
+    celda(0, "🔬 NATURALEZA", modoTxt, votos < 0 ? "" : str.tostring(votos) + "/4 votos de rebote", modoCol)
+    celda(1, "Hurst", na(hu) ? "—" : str.tostring(hu, fmt3), lect(hu, 0, "🔄 tiende a rebotar", "📈 tiende a seguir"),
+         na(hu) ? color.gray : hu < 0 ? color.aqua : color.orange)
+    celda(2, "Variance Ratio", na(vr) ? "—" : str.tostring(vr, "0.000"), lect(vr, 1, "🔄 los movimientos se devuelven", "📈 se refuerzan"),
+         na(vr) ? color.gray : vr < 1 ? color.aqua : color.orange)
+    celda(3, "Autocorrelación", na(ac) ? "—" : str.tostring(ac, fmt3), lect(ac, 0, "🔄 vela contra vela", "📈 vela sigue a vela"),
+         na(ac) ? color.gray : ac < 0 ? color.aqua : color.orange)
+    celda(4, "Eficiencia", na(er) ? "—" : str.tostring(er, "0.00"), na(er) ? "—" : er < 0.3 ? "〰️ serrucho" : er < 0.6 ? "↗️ avance normal" : "🚀 línea recta",
+         na(er) ? color.gray : er < 0.3 ? color.aqua : color.orange)
+    celda(5, "Entropía", na(ent) ? "—" : str.tostring(ent, "0.000"), na(ent) ? "—" : ent >= 0.99 ? "🎲 casi azar puro" : ent >= 0.97 ? "🧩 algo de orden" : "🧠 mucho orden",
+         na(ent) ? color.gray : ent >= 0.99 ? color.gray : color.lime)
+    celda(6, "Volatilidad", na(vol) ? "—" : "×" + str.tostring(vol, "0.00"), na(vol) ? "—" : vol > 1.5 ? "🌪️ agitado: SL más amplio, lote menor" : vol < 0.7 ? "😴 comprimido: suele venir ruptura" : "🙂 normal",
+         na(vol) ? color.gray : vol > 1.5 ? color.red : vol < 0.7 ? color.yellow : color.white)
+    celda(7, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS" : crtDir < 0 ? "🔴 VENTAS" : okCRT ? "sin rango activo" : "usa un gráfico ≤ 1H",
+         crtDir != 0 ? "rango " + crtSrc + " · objetivo " + str.tostring(crtObj, format.mintick) : "", crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
+    celda(8, "Activación", revMarca ? "↩ AHORA" : "esperando ↩", crtDir != 0 ? (crtDir > 0 ? "barre el mínimo de la vela anterior y cierra arriba" : "barre el máximo de la vela anterior y cierra abajo") : "",
+         revMarca ? color.fuchsia : color.gray)
+    celda(9, "🧭 QUÉ HACER", "", consejo(modo, crtDir), color.white)
+    celda(10, "Filtro", filtro, "", color.gray)
+    celda(11, "📊 Examen real", "19 mercados", "El escáner describe, pero no mejoró al CRT (2026). El CRT es contexto: lote mínimo.", color.gray)
+    celda(12, "⭐ Validado", "COMBO 1H", "La única señal que pasó el examen (indicador Jefa · Decisión).", color.yellow)
