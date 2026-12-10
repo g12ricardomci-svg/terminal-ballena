@@ -27,7 +27,7 @@
 //     🎯 HASTA DÓNDE: rebote → la media 50 · tendencia → 1ª zona = máximo/mínimo de 50 velas (o ±2 ATR si ya está ahí),
 //       2ª zona = 1 ATR más allá (círculos naranjas) · mixto → el rango de 20 velas. Es una estimación, no garantía.
 //     🕐 VARIAS TEMPORALIDADES: cada fila dice SU temporalidad. Además lee las 3 mayores (gráfico <1H: 1H · 4H · D ·
-//       1H-4H: 4H · D · S · 4H-D: D · S · M) con su rebote/continuidad y hasta dónde, y si están de acuerdo.
+//       1H-2H: 4H · D · S · 4H: D · S · M · D: S · M · 3M) con su rebote/continuidad y hasta dónde, y si están de acuerdo.
 //  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
 //     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
