@@ -1545,8 +1545,9 @@ def simular(o, h, l, c, i, d, e, sl, tp, coste, max_velas=96, parcial=False, be=
     for k in range(i + 1, min(len(c), i + 1 + max_velas)):
         if (l[k] <= stop) if d > 0 else (h[k] >= stop):
             return banco + resto * (stop - e) * d / r - coste / r, k
-        if trail:                                               # STOP DINAMICO: desde +1R sigue al precio a `trail` R
-            mejor = max(mejor, h[k]) if d > 0 else min(mejor, l[k])
+        if trail:                                               # STOP DINAMICO: desde +1R sigue al CIERRE a `trail` R
+            # (con el maximo de la vela el examen se inflaba ~+0,07R: en un paseo al azar "ganaba"; con cierres da 0)
+            mejor = max(mejor, c[k]) if d > 0 else min(mejor, c[k])
             if (mejor - e) * d >= r:
                 nuevo = mejor - d * trail * r
                 if (nuevo - stop) * d > 0:
@@ -2384,7 +2385,7 @@ def texto_decision(nombre, dec, L, capital=None):
     if p.get("tp1"):
         li.append(f"🎯 TP1 {f(p['tp1'])}: cierra 50% y SL a la entrada")
     if p.get("trail"):
-        li.append(f"📈 Stop dinámico: desde {f(p['entrada'] + d * riesgo)} (+1R) el SL sigue al precio a 1R de distancia")
+        li.append(f"📈 Stop dinámico: desde {f(p['entrada'] + d * riesgo)} (+1R) el SL sigue al cierre de cada vela a 1R de distancia")
     if p.get("be"):
         li.append(f"🛡 En {f(p['entrada'] + d * riesgo)}: SL a la entrada")
     if dec.get("modo") == "REVERSIÓN":
@@ -2418,7 +2419,7 @@ def seguir(abierta, velas):
         if abierta.get("trail"):
             r0 = abierta.get("r0") or abs(abierta["entrada"] - sl)
             mejor = abierta.get("mejor", abierta["entrada"])
-            mejor = max(mejor, x["high"]) if d > 0 else min(mejor, x["low"])
+            mejor = max(mejor, x["close"]) if d > 0 else min(mejor, x["close"])   # sigue al CIERRE (como el examen)
             abierta["mejor"] = float(mejor)
             nuevo = mejor - d * abierta["trail"] * r0
             if (mejor - abierta["entrada"]) * d >= r0 and (nuevo - sl) * d >= 0.5 * r0:

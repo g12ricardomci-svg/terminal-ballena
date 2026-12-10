@@ -43,7 +43,7 @@ def gestionar(h, l, c, i, d, e, R, tp_r=None, tp_px=None, be=False, mitad=False,
     """Devuelve el resultado en R (sin costes)."""
     sl = e - d * R
     tp = tp_px if tp_px is not None else (e + d * tp_r * R if tp_r else None)
-    mejor, cobrado, resto = 0.0, 0.0, 1.0
+    mejor, mejor_c, cobrado, resto = 0.0, 0.0, 0.0, 1.0
     for k in range(i + 1, min(i + 1 + H, len(c))):
         if (l[k] <= sl) if d > 0 else (h[k] >= sl):
             return cobrado + resto * (sl - e) * d / R
@@ -52,11 +52,12 @@ def gestionar(h, l, c, i, d, e, R, tp_r=None, tp_px=None, be=False, mitad=False,
         if tp is not None and ((h[k] >= tp) if d > 0 else (l[k] <= tp)):
             return cobrado + resto * (tp - e) * d / R
         mejor = max(mejor, ((h[k] - e) if d > 0 else (e - l[k])) / R)
+        mejor_c = max(mejor_c, (c[k] - e) * d / R)     # el trailing sigue al CIERRE (con el maximo se inflaba ~+0,07R)
         if be and mejor >= 1:
             sl = e if d > 0 else e
             sl = max(sl, e) if d > 0 else min(sl, e)
-        if trail and mejor >= 1:
-            nuevo = e + d * (mejor - 1) * R
+        if trail and mejor_c >= 1:
+            nuevo = e + d * (mejor_c - 1) * R
             sl = max(sl, nuevo) if d > 0 else min(sl, nuevo)
     k = min(i + H, len(c) - 1)
     return cobrado + resto * (c[k] - e) * d / R

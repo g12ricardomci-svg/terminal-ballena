@@ -1,0 +1,24 @@
+name: "Estudio: escáner de la naturaleza como filtro del CRT"
+
+# Examen con precios reales: Hurst, Variance Ratio, autocorrelación, eficiencia, entropía y volatilidad
+# como filtros del CRT, con control del azar y prueba de cordura en paseos al azar. No envia nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_escaner.py, escaner_naturaleza.py, .github/workflows/estudio-escaner.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mercados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: python estudio_escaner.py
