@@ -1,0 +1,24 @@
+name: "Estudio: laboratorio del aviso del escáner"
+
+# Prueba cientos de variantes de las reglas del aviso con precios reales, examen ciego, control del azar y
+# paseos al azar. No envía nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_aviso.py, .github/workflows/estudio-aviso.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  laboratorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: PYTHONPATH=. python estudio_aviso.py 1h 15m

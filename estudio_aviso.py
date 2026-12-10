@@ -1,0 +1,295 @@
+# -*- coding: utf-8 -*-
+"""
+🔬 LABORATORIO DEL AVISO DEL BALLENA ESCÁNER (pedido del usuario, 10-dic-2026: "como un científico, prueba y error
+millones de veces hasta encontrar lo que buscamos"). PRECIOS REALES, los 15 mercados del escáner, 1H y 15m.
+
+Para CADA vela cerrada se mide el escáner EXACTAMENTE como el bot (be.medir_como_tv: escáner con la vela anterior,
+precio y vela de giro con la que cierra). Después se prueban MUCHAS VARIANTES de las reglas (filtros, entrada, SL, TP)
+y cada operación se sigue vela a vela: primero TP o SL (si una vela toca los dos = SL), máximo 96 velas. Resultado en R
+(1R = lo que se arriesga), con el spread restado.
+
+REGLAS CONTRA EL AUTOENGAÑO (lo que separa a un científico de un apostador):
+  - ENTRENAMIENTO = velas antes del 2026-07-01. Ahí se elige la mejor variante.
+  - EXAMEN CIEGO = desde el 2026-07-01. La ganadora se mide UNA vez ahí, sin tocar nada.
+  - CONTROL DEL AZAR: mismas velas de entrada, mismo SL/TP, dirección a la suerte (2.000 veces). Para pasar, la variante
+    tiene que ganarle al azar con p < 0,05 / número de variantes probadas (Bonferroni).
+  - CORDURA: todo se repite en PASEOS AL AZAR. Ahí ninguna variante debería ganar; si gana, el método está roto.
+No envía nada a Telegram.
+"""
+import itertools
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+import pandas as pd
+
+import ballena_escaner as be
+
+CORTE = pd.Timestamp("2026-07-01", tz="UTC")
+VENTANA = be.N_ESC + be.N_BASE + 42 + 520          # lo que necesita medir_tv (+500 velas del techo/piso)
+MAX_VELAS = 96
+RNG = np.random.default_rng(1012)
+
+
+# ─────────── 1) MEDIR cada vela como el bot
+def medir_serie(df):
+    """Una fila por vela cerrada i: el escáner medido como el bot en ese momento (sin mirar el futuro)."""
+    filas = []
+    for i in range(VENTANA, len(df)):
+        try:
+            x = be.medir_como_tv(df.iloc[i - VENTANA:i + 1])
+        except Exception:  # noqa: BLE001
+            x = None
+        if not x:
+            continue
+        filas.append(dict(i=i, conf=be.confianza(x), riesgo=be.riesgo(x), votos=be.votos(x), modo=be.modo(x),
+                          indice=be.indice(x), **{k: x[k] for k in ("close", "atr", "media50", "dist_m", "dir_t", "max50",
+                                                                    "min50", "max20", "min20", "techo", "piso",
+                                                                    "giro_up", "giro_dn", "panico", "vol")}))
+    return pd.DataFrame(filas)
+
+
+def _medir(args):
+    nombre, tf, df = args
+    return nombre, tf, medir_serie(df)
+
+
+# ─────────── 2) VARIANTES de las reglas
+def lado(F, conf_min, solo_verde, votos_reb=3):
+    ok = (F.conf >= conf_min) & ((F.riesgo == 0) if solo_verde else (F.riesgo < 2))
+    reb = ok & (F.votos >= votos_reb) & (F.modo == 1)
+    ten = ok & (F.votos <= 4 - votos_reb) & (F.modo == -1) & (F.dir_t != 0)
+    return np.where(reb, 1, np.where(ten, -1, 0))
+
+
+def plan(F, ld, tp_modo, sl_modo):
+    """Dirección, SL y TP para cada vela (NaN si no hay plan). tp_modo: 'bot' (media/zona/límite) | '1R' | '2R' | '3R'.
+    sl_modo: 'bot' (extremo 20 velas, 1-3 ATR) | '1ATR' | '2ATR'."""
+    c, a = F.close.to_numpy(), F.atr.to_numpy()
+    dm = F.dist_m.to_numpy()
+    d = np.where(ld == 1, np.where(np.abs(dm) < 0.5, 0, -np.sign(dm)), np.where(ld == -1, F.dir_t.to_numpy(), 0))
+    ext_sl = np.where(d > 0, F.min20.to_numpy(), F.max20.to_numpy())
+    if sl_modo == "bot":
+        r = np.clip(np.abs(c - ext_sl) + 0.1 * a, a, 3 * a)
+    else:
+        r = a * (1.0 if sl_modo == "1ATR" else 2.0)
+    sl = c - d * r
+    if tp_modo == "bot":
+        ext = np.where(d > 0, F.max50.to_numpy(), F.min50.to_numpy())
+        z1 = np.where((ext - c) * d > 0.3 * a, ext, c + d * 2 * a)
+        lim = np.where(d > 0, F.techo.to_numpy(), F.piso.to_numpy())
+        tp_t = np.where((lim - z1) * d > 0, z1, lim)
+        tp = np.where(ld == 1, F.media50.to_numpy(), tp_t)
+        sin_rec = (ld == -1) & ((lim - c) * d < a)
+        d = np.where(sin_rec, 0, d)
+    else:
+        tp = c + d * r * float(tp_modo[0])
+    d = np.where((tp - c) * d > 0, d, 0)                 # TP del lado correcto
+    return d.astype(int), sl, tp
+
+
+def episodios(ld, d, giro_ok, espera=24):
+    """Un aviso por episodio, con espera mínima (como el bot). Devuelve las posiciones de entrada."""
+    ent, lado_ep, hecho, ult = [], 0, False, -10 ** 9
+    for k in range(len(ld)):
+        if ld[k] == 0:
+            lado_ep, hecho = 0, False
+            continue
+        if ld[k] != lado_ep:
+            lado_ep, hecho = ld[k], False
+        if hecho or d[k] == 0 or not giro_ok[k] or k - ult < espera:
+            continue
+        hecho, ult = True, k
+        ent.append(k)
+    return np.array(ent, int)
+
+
+def simular(h, l, c, i, d, sl, tp, sp):
+    """Resultado en R de entrar al cierre de la vela i. Primero SL o TP (vela con los dos = SL). Spread restado."""
+    r = abs(c[i] - sl)
+    if not r > 0:
+        return np.nan
+    fin = min(len(c), i + 1 + MAX_VELAS)
+    for j in range(i + 1, fin):
+        if (l[j] <= sl) if d > 0 else (h[j] >= sl):
+            return -1.0 - sp / r
+        if (h[j] >= tp) if d > 0 else (l[j] <= tp):
+            return abs(tp - c[i]) / r - sp / r
+    if fin - i - 1 < MAX_VELAS:
+        return np.nan                                     # todavía abierta: no cuenta
+    return d * (c[fin - 1] - c[i]) / r - sp / r
+
+
+VARIANTES = list(itertools.product(
+    [2, 1],                    # confianza mínima (2 = 🟢 ALTA, la del bot)
+    [True, False],             # solo riesgo verde (bot) / también amarillo
+    [3, 4],                    # votos de rebote mínimos (3 = bot) / 4 de 4
+    ["giro", "sin giro"],      # esperar vela de giro (bot) / entrar ya
+    ["bot", "1R", "2R", "3R"],  # TP
+    ["bot", "1ATR", "2ATR"],   # SL
+    ["ambos", "rebote", "tendencia"],
+))
+BOT = (2, True, 3, "giro", "bot", "bot", "ambos")
+
+
+def operaciones(F, df, sp, v, dir_azar=None):
+    conf_min, verde, vr, giro, tpm, slm, cual = v
+    ld = lado(F, conf_min, verde, vr)
+    if cual == "rebote":
+        ld = np.where(ld == 1, 1, 0)
+    elif cual == "tendencia":
+        ld = np.where(ld == -1, -1, 0)
+    d, sl, tp = plan(F, ld, tpm, slm)
+    gok = np.where(d > 0, F.giro_up, np.where(d < 0, F.giro_dn, False)) if giro == "giro" else np.ones(len(F), bool)
+    ent = episodios(ld, d, gok)
+    h, l, c = (df[k].to_numpy(float) for k in ("high", "low", "close"))
+    ii = F.i.to_numpy()
+    out = []
+    for k in ent:
+        dd = d[k]
+        if dir_azar is not None:                          # control del azar: misma vela, dirección a la suerte
+            dd = dir_azar[len(out) % len(dir_azar)]
+            r = abs(c[ii[k]] - sl[k])
+            tp_k = c[ii[k]] + dd * abs(tp[k] - c[ii[k]])
+            sl_k = c[ii[k]] - dd * r
+        else:
+            tp_k, sl_k = tp[k], sl[k]
+        res = simular(h, l, c, ii[k], dd, sl_k, tp_k, sp)
+        if res == res:
+            out.append((df.index[ii[k]], res))
+    return out
+
+
+def paseo_azar(n, semilla, pasos=60):
+    g = np.random.default_rng(semilla)
+    x = 1000 + np.cumsum(g.standard_normal(n * pasos) * 2.4 / np.sqrt(pasos)).reshape(n, pasos)
+    idx = pd.date_range("2024-12-01", periods=n, freq="1h", tz="UTC")
+    return pd.DataFrame({"open": x[:, 0], "high": x.max(1), "low": x.min(1), "close": x[:, -1]}, index=idx)
+
+
+def resumen(ops):
+    if not ops:
+        return 0, np.nan, np.nan
+    r = np.array([x[1] for x in ops])
+    return len(r), r.mean(), (r > 0).mean()
+
+
+def main():
+    import estudio_tabla as et
+    from estudio_scalping import mercados_usuario
+    import ballena_analista as ba
+    usu = mercados_usuario()
+    merc = {**ba.MERCADOS, **ba.COMBO_EXTRA, **ba.BRUJULA_EXTRA}
+    tfs = sys.argv[1:] or ["1h", "15m"]
+    tareas, datos = [], {}
+    for nombre in ba.ESCANER_MERCADOS:
+        yf_t, ex = merc[nombre][1], merc[nombre][2]
+        sp = usu.get(nombre, (None, 0.0))[1] or 0.0
+        for tf in tfs:
+            try:
+                df = et.datos(yf_t, ex, tf)
+            except Exception as e:  # noqa: BLE001
+                print(f"! {nombre} {tf}: {e}", flush=True)
+                df = None
+            if df is None or len(df) < VENTANA + 300:
+                print(f"  {nombre} {tf}: sin datos suficientes", flush=True)
+                continue
+            df = df[["open", "high", "low", "close"]].astype(float)
+            print(f"  {nombre} {tf}: {len(df)} velas desde {df.index[0]:%Y-%m-%d} · spread {sp}", flush=True)
+            datos[(nombre, tf)] = (df, sp)
+            tareas.append((nombre, tf, df))
+    for s in range(1, 7):                                  # cordura: paseos al azar (1H)
+        df = paseo_azar(12000, s)
+        datos[(f"AZAR{s}", "1h")] = (df, 0.0)
+        tareas.append((f"AZAR{s}", "1h", df))
+
+    print(f"\nMidiendo el escáner vela a vela en {len(tareas)} series (como el bot)...", flush=True)
+    medidas = {}
+    with ProcessPoolExecutor() as px:
+        for nombre, tf, F in px.map(_medir, tareas):
+            medidas[(nombre, tf)] = F
+            print(f"  medido {nombre} {tf}: {len(F)} velas", flush=True)
+
+    reales = [k for k in medidas if not k[0].startswith("AZAR")]
+    azar_k = [k for k in medidas if k[0].startswith("AZAR")]
+
+    def correr(v, claves, tramo):
+        ops = []
+        for k in claves:
+            F = medidas[k]
+            if F.empty:
+                continue
+            df, sp = datos[k]
+            o = operaciones(F, df, sp, v)
+            ops += [x for x in o if (x[0] < CORTE) == (tramo == "train")] if tramo else o
+        return ops
+
+    print(f"\n================ ENTRENAMIENTO (antes de {CORTE:%Y-%m-%d}) · {len(VARIANTES)} variantes ================",
+          flush=True)
+    tabla = []
+    for v in VARIANTES:
+        for tf in sorted({k[1] for k in reales}):
+            ops = correr(v, [k for k in reales if k[1] == tf], "train")
+            n, m, w = resumen(ops)
+            tabla.append(dict(tf=tf, v=v, n=n, R=m, gana=w))
+    T = pd.DataFrame(tabla)
+    for tf in T.tf.unique():
+        t = T[(T.tf == tf) & (T.n >= 40)].sort_values("R", ascending=False)
+        print(f"\n--- {tf}: la regla ACTUAL del bot ---")
+        print(T[(T.tf == tf) & (T.v == BOT)][["n", "R", "gana"]].round(3).to_string(index=False))
+        print(f"--- {tf}: las 12 mejores variantes (mín. 40 operaciones) ---")
+        print("   (conf_min, solo_verde, votos, giro, TP, SL, tipo)")
+        for _, r in t.head(12).iterrows():
+            print(f"   {str(r.v):<60} n={r.n:<5} R={r.R:+.3f}  gana {r.gana * 100:.0f}%")
+        print(f"--- {tf}: las 5 peores ---")
+        for _, r in t.tail(5).iterrows():
+            print(f"   {str(r.v):<60} n={r.n:<5} R={r.R:+.3f}  gana {r.gana * 100:.0f}%")
+
+    n_pruebas = len(VARIANTES) * T.tf.nunique()
+    print(f"\n================ EXAMEN CIEGO (desde {CORTE:%Y-%m-%d}) de la mejor de cada TF y de la del bot ================")
+    print(f"   Bonferroni: hay que ganarle al azar con p < {0.05 / n_pruebas:.6f} ({n_pruebas} pruebas)")
+    for tf in T.tf.unique():
+        t = T[(T.tf == tf) & (T.n >= 40)].sort_values("R", ascending=False)
+        cand = [("MEJOR del entrenamiento", t.iloc[0].v)] if len(t) else []
+        cand.append(("REGLA ACTUAL del bot", BOT))
+        for etq, v in cand:
+            claves = [k for k in reales if k[1] == tf]
+            ops = correr(v, claves, "test")
+            n, m, w = resumen(ops)
+            if not n:
+                print(f"   {tf} {etq}: sin operaciones en el examen")
+                continue
+            sims = []
+            for _ in range(2000):
+                o2 = []
+                for k in claves:
+                    F = medidas[k]
+                    if F.empty:
+                        continue
+                    df, sp = datos[k]
+                    da = RNG.choice([-1, 1], size=500)
+                    o2 += [x for x in operaciones(F, df, sp, v, dir_azar=da) if x[0] >= CORTE]
+                sims.append(np.mean([x[1] for x in o2]) if o2 else 0.0)
+                if len(sims) >= 200 and n < 15:
+                    break
+            sims = np.array(sims)
+            p = (np.sum(sims >= m) + 1) / (len(sims) + 1)
+            ok = m > 0 and p < 0.05 / n_pruebas
+            print(f"   {tf} {etq} {v}: n={n} · R medio {m:+.3f} · gana {w * 100:.0f}% · azar {sims.mean():+.3f} · p={p:.4f}"
+                  + ("   ✅✅ PASA" if ok else "   ❌ no pasa"))
+
+    print("\n================ CORDURA: PASEOS AL AZAR (aquí nada debería ganar) ================")
+    za = []
+    for v in VARIANTES:
+        n, m, w = resumen(correr(v, azar_k, None))
+        if n >= 40:
+            za.append((m, n, v))
+    za.sort(reverse=True)
+    print(f"   regla del bot en el azar: n={resumen(correr(BOT, azar_k, None))[0]} R={resumen(correr(BOT, azar_k, None))[1]:+.3f}")
+    print("   mejores 5 variantes en el AZAR (lo que da la pura suerte al elegir la mejor entre muchas):")
+    for m, n, v in za[:5]:
+        print(f"   {str(v):<60} n={n:<5} R={m:+.3f}")
+
+
+if __name__ == "__main__":
+    main()
