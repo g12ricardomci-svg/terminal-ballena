@@ -1,0 +1,22 @@
+name: Revisar aviso (solo lectura)
+
+# Lee velas reales del oro y revisa el estado de un aviso. NO envía nada a Telegram.
+on:
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [herramientas/revisar_aviso_oro.py, .github/workflows/revisar-aviso.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      - run: PYTHONPATH=. python herramientas/revisar_aviso_oro.py
