@@ -82,3 +82,13 @@ def test_aviso_panico_dice_que_hacer():
     assert "QUÉ HACER" in m and "No abras operaciones nuevas en S&P 500" in m and "CAE" in m
     c = be.aviso_panico(dict(x, panico=0.1), False)
     assert "Volvió la CALMA" in c and "operar normal" in c
+
+
+def test_hasta_donde():
+    base = {"hurst": 0.2, "vr": 1.3, "ac": 0.15, "er": 0.6, "er_med": 0.2, "ent": 0.99, "vol": 1.0, "panico": 0.05,
+            "media50": 95.0, "dir_t": 1, "dist_m": 2.5, "close": 100.0, "atr": 2.0, "max50": 104.0, "min50": 90.0,
+            "max20": 101.0, "min20": 96.0}
+    assert "1ª zona 104 (máximo reciente)" in be.hasta(base)        # tendencia ▲: primero el máximo
+    reb = dict(base, hurst=-0.2, vr=0.75, ac=-0.15, er=0.05)
+    assert "media 50 en 95" in be.hasta(reb)                         # rebote: vuelve a la media
+    assert "🎯" in be.texto(base)
