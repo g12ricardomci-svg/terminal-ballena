@@ -403,6 +403,22 @@ def plan_txt(p):
     return t
 
 
+def medir_como_tv(df):
+    """📐 EXACTAMENTE como el indicador de TradingView (pedido del usuario, 10-dic-2026): el escáner, la media 50, el ATR,
+    los extremos y el techo/piso se miden con la vela ANTERIOR ya cerrada (en Pine: valor[1] con lookahead_on), y el
+    precio de entrada y la vela de giro con la vela que ACABA de cerrar."""
+    if df is None or len(df) < N_ESC + N_BASE + 42:
+        return None
+    x = medir_tv(df.iloc[:-1])
+    if not x:
+        return None
+    h, l, c = df.high.to_numpy(float), df.low.to_numpy(float), df.close.to_numpy(float)
+    x = dict(x, close=float(c[-1]), giro_up=bool(l[-1] < l[-2] and c[-1] > l[-2]),
+             giro_dn=bool(h[-1] > h[-2] and c[-1] < h[-2]))
+    x["dist_m"] = (x["close"] - x["media50"]) / x["atr"] if x["atr"] > 0 else 0.0
+    return x
+
+
 def giro(x, d):
     """🔁 ¿La última vela cerrada es una vela de giro a favor de d? (compra: barre el mínimo anterior y cierra arriba
     de él · venta: barre el máximo anterior y cierra abajo). Es el "DESDE DÓNDE": se entra al cierre de esa vela."""
@@ -460,7 +476,7 @@ def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres
         for tf in tfs:
             df = dfs[tf]
             try:
-                if df is None or len(df) < N_ESC + N_BASE + 40:
+                if df is None or len(df) < N_ESC + N_BASE + 42:
                     continue
                 k = f"{nombre}|{tf}"
                 e = est.setdefault(k, {"ult": "", "lado": 0, "n": 0, "env": -10 ** 9})
@@ -469,7 +485,7 @@ def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres
                     continue
                 e["ult"] = t
                 e["n"] += 1                               # contador de velas vistas
-                x = medir_tv(df)
+                x = medir_como_tv(df)                    # las mismas velas y reglas que TradingView
                 lado = lectura_clara(x)
                 if lado == 0:
                     e["lado"], e["hecho"] = 0, False
@@ -480,13 +496,15 @@ def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres
                     continue
                 p = plan_lectura(x, lado)
                 # 📍 DESDE DÓNDE: solo se avisa al cierre de una VELA DE GIRO a favor (y con espera mínima)
-                if not p or not giro(x, p["dir"]) or e["n"] - e["env"] < ESPERA_VELAS:
+                # espera mínima contada con las velas reales del gráfico (como bar_index en TradingView)
+                desde = int((df.index > pd.Timestamp(e["env_t"])).sum()) if e.get("env_t") else 10 ** 9
+                if not p or not giro(x, p["dir"]) or desde < ESPERA_VELAS:
                     continue
-                e["hecho"], e["env"] = True, e["n"]
+                e["hecho"], e["env"], e["env_t"] = True, e["n"], str(df.index[-1])
                 xs = {}
                 for t2 in tfs:
                     try:
-                        xs[t2] = medir_tv(dfs[t2]) if dfs[t2] is not None else None
+                        xs[t2] = medir_como_tv(dfs[t2])
                     except Exception:  # noqa: BLE001
                         xs[t2] = None
                 enviar(mensaje_lectura(nombre, tf, x, lado, p, xs), mandar)
