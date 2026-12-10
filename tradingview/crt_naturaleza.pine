@@ -1,6 +1,6 @@
 // This Pine Script® code is subject to the terms of the Mozilla Public License 2.0
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
-//  📐 CRT + 🔬 ESCÁNER DE LA NATURALEZA DEL MERCADO
+//  🐋 BALLENA ESCÁNER · 📐 CRT + 🔬 NATURALEZA DEL MERCADO + 📲 AVISOS A TELEGRAM
 //
 //  📐 CRT (el mismo del bot y de "Jefa · Decisión"), ADAPTADO A CADA TEMPORALIDAD:
 //     gráfico 1m-1H: H12 → Diario → 2 Días (hora de Nueva York: H12 abre 5:00 y 17:00, el día 17:00-17:00)
@@ -31,7 +31,7 @@
 //  Todo con velas cerradas: no repinta.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 //@version=6
-indicator("CRT + Naturaleza del mercado", shorttitle = "CRT 🔬", overlay = true, max_lines_count = 60,
+indicator("🐋 Ballena Escáner", shorttitle = "Ballena 🔬", overlay = true, max_lines_count = 60,
      max_labels_count = 120, max_boxes_count = 10)
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── ENTRADAS
@@ -54,6 +54,13 @@ filtro   = input.string("No (solo informar)", "Filtrar señales CRT por la natur
      options = ["No (solo informar)", "Solo en modo REBOTE", "Ocultar en modo TENDENCIA"],
      tooltip = "En el examen real ningún filtro del escáner mejoró al CRT. Por eso viene apagado.")
 alertas  = input.bool(true, "Alerta en cada señal CRT (una por rango)", group = G2)
+
+G4 = "📲 Telegram"
+alBot    = input.bool(true, "Mensaje listo para Telegram (alerta con webhook)", group = G4,
+     tooltip = "Encendido: la alerta sale en formato JSON para la URL del webhook https://api.telegram.org/bot<TU_TOKEN>/sendMessage. El token lo pones tú en TradingView, NUNCA en este código. Apagado: texto normal (app, correo, notificación).")
+chatId   = input.string("1496321437", "Chat de Telegram", group = G4)
+alPanico = input.bool(true, "Avisar cuando entra o sale el PÁNICO", group = G4)
+alModo   = input.bool(false, "Avisar cuando cambia la naturaleza (rebote / mixto / tendencia)", group = G4)
 
 G3 = "Cuadro"
 posTxt = input.string("Abajo izquierda", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
@@ -223,6 +230,14 @@ consejo(int m, float dirc, bool pan) =>
      m == -1 ? "📈 La naturaleza SIGUE TENDENCIA: el CRT va contra la corriente. Mejor no entrar; si entras, lote mínimo y SL estricto." :
      m == 2 ? "⚖️ Naturaleza MIXTA: solo con una vela ↩ clara y lote mínimo." : "⏳ Escáner calculando."
 
+// ─────────── 📲 AVISOS (a Telegram o como texto)
+// Crea UNA alerta: Condición "Ballena 🔬" → "Cualquier llamada a la función alert()". Para Telegram, en Notificaciones
+// marca "URL del webhook" y pon  https://api.telegram.org/bot<TU_TOKEN>/sendMessage  (el token va SOLO en TradingView).
+esc(string t) => str.replace_all(t, '"', "'")              // sin comillas dobles dentro del texto (rompen el JSON)
+aviso(string t) =>
+    string txt = "🐋🔬 BALLENA ESCÁNER · " + syminfo.ticker + " · " + str.tostring(close, format.mintick) + " (" + timeframe.period + ")\\n" + t
+    alert(alBot ? '{"chat_id":"' + chatId + '","text":"' + esc(txt) + '"}' : str.replace_all(txt, "\\n", " · "), alert.freq_once_per_bar_close)
+
 pctTxt(float x, float ref) => str.tostring((x / ref - 1) * 100, "+#.00;-#.00") + "%"
 
 if senal
@@ -237,11 +252,18 @@ if senal
              style = crtDir > 0 ? label.style_label_up : label.style_label_down,
              color = crtDir > 0 ? color.new(color.green, 0) : color.new(color.red, 0), textcolor = color.white, size = size.small)
     if alertas
-        alert("📐 CRT " + (crtDir > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " · " + syminfo.ticker + " (" + timeframe.period + ") · rango " + crtSrc +
-             "\nEntrada " + str.tostring(close, format.mintick) + " · SL " + str.tostring(slS, format.mintick) + " (" + pctTxt(slS, close) +
-             ") · TP " + str.tostring(tpS, format.mintick) + " (" + pctTxt(tpS, close) + ")" +
-             "\n🔬 Naturaleza: " + modoTxt + " (" + str.tostring(votos) + "/4 votos de rebote) · Régimen " + regTxt + "\n🧭 " + consejo(modo, crtDir, panico) +
-             "\n⚠️ El CRT no pasó el examen solo: lote mínimo.", alert.freq_once_per_bar_close)
+        aviso("📐 CRT " + (crtDir > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " · rango " + crtSrc +
+             "\\nEntrada " + str.tostring(close, format.mintick) + "\\nSL " + str.tostring(slS, format.mintick) + " (" + pctTxt(slS, close) +
+             ")\\nTP 1:2 " + str.tostring(tpS, format.mintick) + " (" + pctTxt(tpS, close) + ")" +
+             "\\n🔬 Naturaleza: " + modoTxt + " (" + str.tostring(votos) + "/4 votos de rebote) · Régimen " + regTxt +
+             "\\n🧭 " + consejo(modo, crtDir, panico) + "\\n⚠️ El CRT no pasó el examen solo: lote mínimo.")
+
+// Avisos de la naturaleza (velas cerradas, sin repintar)
+if barstate.isconfirmed and alPanico and not na(pPan) and not na(pPan[1]) and panico != (pPan[1] >= pPanico)
+    aviso(panico ? "😰 Entró el PÁNICO (prob. " + str.tostring(pPan * 100, "0") + "%)\\nEl riesgo manda: lote mínimo, SL más amplio, o mejor esperar." :
+         "😌 Volvió la CALMA (prob. de pánico " + str.tostring(pPan * 100, "0") + "%)\\nRiesgo normal otra vez.")
+if barstate.isconfirmed and alModo and modo != 0 and modo[1] != 0 and modo != modo[1]
+    aviso("🔬 La naturaleza cambió a " + modoTxt + " (" + str.tostring(votos) + "/4 votos de rebote)\\n🧭 " + consejo(modo, crtDir, panico))
 
 // Rango y objetivo
 plot(verCRT and crtDir != 0 ? crtMH : na, "Madre: máximo", color.new(color.purple, 30), 1, plot.style_linebr)
