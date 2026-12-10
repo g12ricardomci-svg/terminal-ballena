@@ -1,0 +1,145 @@
+# -*- coding: utf-8 -*-
+"""
+🐋🔬 BALLENA ESCÁNER en el bot (pedido del usuario, 10-dic-2026): lo MISMO que el indicador de TradingView
+"🐋 Ballena Escáner" (tradingview/crt_naturaleza.pine), para que llegue a Telegram sin crear alertas.
+  - medir_tv(df): los medidores con las mismas fórmulas del indicador (ventana 256, lo "normal" = 200 velas):
+      Hurst por varianza agregada (2..32) menos el del azar (0,466) · Variance Ratio q=4 · autocorrelación (199 pares)
+      · eficiencia 20 contra su promedio de 200 · entropía de permutación (198 ventanas) · volatilidad ATR14/promedio
+      · RÉGIMEN: HMM de 2 estados filtrado hacia adelante (calma 0,7σ / pánico 2,2σ).
+  - modo / votos de rebote (3-4 🔄 REBOTE · 2 ⚖️ MIXTO · 0-1 📈 TENDENCIA) y el consejo (qué hacer).
+  - ronda_panico: aviso cuando un mercado ENTRA en pánico (≥70 %) o vuelve a la calma (<50 %, con histéresis).
+OJO: en el examen con precios reales ningún medidor mejoró al CRT: describe el mercado, no es una señal.
+"""
+import math
+
+import numpy as np
+import pandas as pd
+
+import escaner_naturaleza as en
+
+N_ESC = 256
+N_BASE = 200
+P_PANICO = 0.70
+P_CALMA = 0.50            # histéresis: para decir "volvió la calma" tiene que bajar de 50 %
+HURST_AZAR = {256: 0.466, 512: 0.484}
+
+
+def _var(x):
+    x = np.asarray(x, float)
+    return float(x.var()) if len(x) else float("nan")
+
+
+def panico_serie(ret, n=N_ESC):
+    """Probabilidad de pánico vela a vela (HMM filtrado, solo pasado), igual que el indicador."""
+    r = pd.Series(ret, dtype=float)
+    sig = r.rolling(n).var(ddof=0).pow(0.5).to_numpy()
+    p, out = 0.1, np.full(len(r), np.nan)
+    rv = r.to_numpy()
+    for i in range(len(rv)):
+        s = sig[i]
+        if not (s > 0) or np.isnan(rv[i]):
+            continue
+        s1, s2 = 0.7 * s, 2.2 * s
+        prior = p * 0.97 + (1 - p) * 0.01
+        l1 = math.exp(-rv[i] ** 2 / (2 * s1 * s1)) / s1
+        l2 = math.exp(-rv[i] ** 2 / (2 * s2 * s2)) / s2
+        den = prior * l2 + (1 - prior) * l1
+        p = prior * l2 / den if den > 0 else p
+        out[i] = p
+    return out
+
+
+def medir_tv(df, n=N_ESC, base=N_BASE):
+    """Medidores del indicador sobre velas YA cerradas (la última fila es la última vela cerrada)."""
+    c = df.close.to_numpy(float)
+    if len(c) < n + base + 40:
+        return None
+    ret = np.diff(np.log(c))
+    v1 = _var(ret[-n:])
+    if not v1 > 0:
+        return None
+    rs = pd.Series(ret)
+    y = {q: math.log(_var(rs.rolling(q).sum().to_numpy()[-n:]) / (q * v1)) for q in (2, 4, 8, 16, 32)}
+    pend = (-2 * y[2] - y[4] + y[16] + 2 * y[32]) / (10 * math.log(2))
+    cs = pd.Series(c)
+    er = ((cs - cs.shift(20)).abs() / cs.diff().abs().rolling(20).sum()).to_numpy()
+    h, l = df.high.to_numpy(float), df.low.to_numpy(float)
+    tr = np.maximum(h[1:] - l[1:], np.maximum(np.abs(h[1:] - c[:-1]), np.abs(l[1:] - c[:-1])))
+    atr = pd.Series(tr).rolling(14).mean()
+    vol = float(atr.iloc[-1] / atr.rolling(base).mean().iloc[-1])
+    pp = panico_serie(ret, n)
+    return {"hurst": 0.5 + 0.5 * pend - HURST_AZAR.get(n, 0.466), "vr": math.exp(y[4]), "ac": en.autocorr(ret[-200:]),
+            "er": float(er[-1]), "er_med": float(np.nanmean(er[-base:])), "ent": en.entropia(ret[-200:]),
+            "vol": vol, "panico": float(pp[-1]), "panico_ant": float(pp[-2])}
+
+
+def votos(x):
+    return int(x["hurst"] < 0) + int(x["vr"] < 1) + int(x["ac"] < 0) + int(x["er"] < x["er_med"])
+
+
+def modo(x):
+    v = votos(x)
+    return 1 if v >= 3 else (-1 if v <= 1 else 2)
+
+
+MODO_TXT = {1: "🔄 REBOTE", -1: "📈 TENDENCIA", 2: "⚖️ MIXTO"}
+
+
+def consejo(m, d, pan):
+    if pan:
+        return "😰 Régimen de PÁNICO: el riesgo manda. Si operas, lote mínimo y SL más amplio; mejor esperar la calma."
+    if d == 0:
+        return "⏳ Sin rango CRT activo. " + ("Naturaleza en TENDENCIA: es terreno del ⭐ COMBO." if m == -1 else "Espera.")
+    return {1: "🔄 La naturaleza REBOTA y el CRT busca reversión: van de acuerdo. Lote mínimo.",
+            -1: "📈 La naturaleza SIGUE TENDENCIA: el CRT va contra la corriente. Mejor no entrar; si entras, lote mínimo.",
+            2: "⚖️ Naturaleza MIXTA: solo si la vela ↩ es clara, lote mínimo."}[m]
+
+
+def texto(x, d=0):
+    """Bloque de naturaleza para el mensaje (d = dirección del CRT, 0 si no hay)."""
+    m, pan = modo(x), x["panico"] >= P_PANICO
+    vol = x["vol"]
+    return (f"🔬 Naturaleza: {MODO_TXT[m]} ({votos(x)}/4 votos de rebote)\n"
+            f"   Hurst {x['hurst']:+.3f} · VR {x['vr']:.3f} · autocorr {x['ac']:+.3f} · "
+            f"eficiencia {x['er']:.2f} (normal {x['er_med']:.2f})\n"
+            f"   entropía {x['ent']:.3f} · volatilidad ×{vol:.2f}"
+            + (" 🌪️ agitado: SL más amplio, lote menor" if vol > 1.5 else " 😴 comprimido" if vol < 0.7 else "") + "\n"
+            f"{'😰 PÁNICO' if pan else '😌 CALMA'} (prob. de pánico {100 * x['panico']:.0f}%)\n"
+            f"🧭 {consejo(m, d, pan)}")
+
+
+def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tf="1h"):
+    """😰 Aviso cuando un mercado entra en pánico o vuelve a la calma (al cierre de cada vela de 1H)."""
+    import ballena_dorada as bd
+    est = mem.d.setdefault("escaner_panico", {})
+    ult = mem.d.setdefault("escaner_ult", {})
+    n_env = 0
+    for nombre in nombres:
+        if nombre not in mercados or not bd.mercado_abierto(mercados[nombre][3], ahora):
+            continue
+        try:
+            df = bd.solo_cerradas(bd.historial(registrar(nombre), tf), tf, ahora)
+            if df is None or len(df) < N_ESC + N_BASE + 40 or ult.get(nombre) == str(df.index[-1]):
+                continue
+            ult[nombre] = str(df.index[-1])
+            x = medir_tv(df)
+            if not x:
+                continue
+            if nombre not in est:                     # primera vez: solo anota el estado, sin avisar
+                est[nombre] = x["panico"] >= P_PANICO
+                mem.guardar()
+                continue
+            antes = est[nombre]
+            ahora_pan = x["panico"] >= P_PANICO if not antes else x["panico"] >= P_CALMA
+            if ahora_pan != antes:
+                est[nombre] = ahora_pan
+                enviar(f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({tf})\n"
+                       + (f"😰 Entró el PÁNICO (prob. {100 * x['panico']:.0f}%)\nEl riesgo manda: lote mínimo, SL más amplio, "
+                          "o mejor esperar." if ahora_pan else
+                          f"😌 Volvió la CALMA (prob. de pánico {100 * x['panico']:.0f}%)\nRiesgo normal otra vez.")
+                       + f"\n{MODO_TXT[modo(x)]} ({votos(x)}/4 votos de rebote)", mandar)
+                n_env += 1
+            mem.guardar()
+        except Exception as ex:  # noqa: BLE001
+            print(f"  ! 🔬 Escáner {nombre}: {ex}", flush=True)
+    return n_env

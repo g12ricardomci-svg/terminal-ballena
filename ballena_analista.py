@@ -3225,26 +3225,26 @@ def correr_jefa(a):
                f"riesgo {CAPITAL['riesgo_pct']:g}% por operación, máximo {CAPITAL['max_stops_dia']} stops al día.\n"
                "⭐ COMBO activo en Nasdaq, Dow, S&P, Oro y Russell (1H, 20-23 UTC) con nota de la IA (LightGBM) y "
                "⭐⭐⭐ ALTA cuando hay consenso: te aviso la entrada y la salida.\n"
-               "🔕 Solo te escribo cuando hay que OPERAR (entrada, salida, mover SL) y las noticias importantes.\n"
-               "🟧 🥇 Ruptura de Oro 24h (1H, a cualquier hora) · 🟨 ⭐ COMBO con 🚦 sensores, ⚡ intradía y 🚦🚦 adaptados.\n"
-               "🔕 La 🧭 brújula ya no manda mensajes.\n"
-
-               "🟪 📐 MENSAJE CRT (EUR/USD, Bitcoin, Oro, S&P, Dow, Nasdaq y más, en 15m como el gráfico): activación, SL, TP y objetivo del rango H12/Diario/2 Días · es contexto, lote mínimo.\n"
-               "👑 Un solo mensaje: ahora SOLO habla la jefa; las demás ballenas trabajan en silencio y le dan su opinión.",
+               "🔕 Ahora SOLO te llegan dos cosas: ⭐ COMBO (entrada y salida) y 🐋🔬 BALLENA ESCÁNER.\n"
+               "🟪 🐋🔬 BALLENA ESCÁNER (EUR/USD, Bitcoin, Oro, S&P, Dow, Nasdaq y más, en 15m como el gráfico): señal CRT con "
+               "activación, SL, TP, objetivo del rango y la 🔬 naturaleza del mercado (rebote/tendencia, régimen calma/pánico) "
+               "+ aviso cuando un mercado entra en 😰 pánico o vuelve a la calma · es contexto, lote mínimo.\n"
+               "🔕 Jefa, ruptura de oro, brújula, noticias y paneles siguen calculando en silencio.",
                a.enviar)
     while True:
         print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa {len(MERCADOS)} mercados", flush=True)
         try:
-            print(f"  -> {ronda_jefa(mem, a.enviar)} mensajes", flush=True)     # primero las entradas: sin demora
-            ronda_estrella(mem, a.enviar)
-            ronda_oro(mem, a.enviar)
+            print(f"  -> {ronda_jefa(mem, a.enviar and JEFA_AVISOS)} mensajes", flush=True)   # primero las entradas
+            ronda_estrella(mem, a.enviar)                     # ⭐ COMBO: SÍ llega
+            ronda_oro(mem, a.enviar and ORO_AVISOS)
             ronda_brujula(mem, a.enviar and BRUJULA_AVISOS)   # 🔕 se calcula en silencio (no paso el examen como entrada)
-            ronda_crt(mem, a.enviar and CRT_AVISOS)           # 📐 MENSAJE CRT (pedido del usuario)
+            ronda_crt(mem, a.enviar and CRT_AVISOS)           # 🐋🔬 Ballena Escáner: CRT + naturaleza (SÍ llega)
+            ronda_escaner(mem, a.enviar and ESCANER_PANICO)   # 🐋🔬 Ballena Escáner: pánico / calma (SÍ llega)
             ronda_inside(mem, a.enviar and IB_AVISOS)         # 🟦 Inside bar diario (Oro, BTC, ETH, USD/JPY)
-            lecturas_programadas(mem, a.enviar and not SOLO_OPERAR)
-            noticias_importantes(mem, a.enviar)                 # las noticias SI llegan
-            resumen_algoritmos(mem, a.enviar and not SOLO_OPERAR)
-            panel_periodico(mem, a.enviar, cada=a.panel)
+            lecturas_programadas(mem, a.enviar and not SOLO_OPERAR and PANEL_AVISOS)
+            noticias_importantes(mem, a.enviar and NOTICIAS_AVISOS)
+            resumen_algoritmos(mem, a.enviar and not SOLO_OPERAR and PANEL_AVISOS)
+            panel_periodico(mem, a.enviar and PANEL_AVISOS, cada=a.panel)
         except Exception as e:
             print(f"  ! Error en la ronda: {e}", flush=True)
         if a.una_vez:
@@ -3277,6 +3277,15 @@ CRT_AVISOS = True
 # 🟦 INSIDE BAR diario (pedido del usuario, 9-dic-2026): paso estudio_mundo + estudio_insidebar SOLO en Oro, BTC, ETH y
 # USD/JPY. Ordenes pendientes OCO al cierre de la vela diaria (17:00 NY). Apagar: IB_AVISOS = False.
 IB_AVISOS = False          # apagado a pedido del usuario (9-dic-2026): solo CRT y COMBO
+# 🔕 Pedido del usuario (10-dic-2026): "deja solo a COMBO y al bot escáner; el resto que no envíe".
+# Todo se sigue calculando y queda en el registro; solo deja de llegar a Telegram. Para volver: poner en True.
+JEFA_AVISOS = False        # entradas de la jefa
+ORO_AVISOS = False         # 🥇 ruptura de oro
+NOTICIAS_AVISOS = False    # 📰 noticias importantes
+PANEL_AVISOS = False       # panel periódico, lecturas y resumen de algoritmos
+# 🐋🔬 BALLENA ESCÁNER (10-dic-2026): el 📐 CRT llega con la naturaleza del mercado, y un aviso cuando un mercado
+# entra en 😰 PÁNICO o vuelve a la calma (1H). Apagar: ESCANER_PANICO = False (y crt_senal.ESCANER = False).
+ESCANER_PANICO = True
 
 
 def con_banda(banda):
@@ -3328,6 +3337,20 @@ def ronda_crt(mem, mandar=True, ahora=None):
         return n
     except Exception as e:
         print(f"  ! 📐 CRT: {e}", flush=True)
+        return 0
+
+
+def ronda_escaner(mem, mandar=True, ahora=None):
+    """🐋🔬 Ballena Escáner: aviso cuando un mercado entra en 😰 pánico o vuelve a la calma (1H)."""
+    try:
+        import ballena_escaner as be
+        n = be.ronda_panico(mem, enviar, mandar, ahora, registrar=registrar, nombres=BRUJULA_MERCADOS,
+                            mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA})
+        if n:
+            print(f"  -> 🔬 Escáner: {n} mensajes", flush=True)
+        return n
+    except Exception as e:
+        print(f"  ! 🔬 Escáner: {e}", flush=True)
         return 0
 
 
