@@ -305,8 +305,11 @@ if senal
 
 // Avisos de la naturaleza (velas cerradas, sin repintar)
 if barstate.isconfirmed and alPanico and not na(pPan) and not na(pPan[1]) and panico != (pPan[1] >= pPanico)
-    aviso(panico ? "😰 Entró el PÁNICO (prob. " + str.tostring(pPan * 100, "0") + "%)\\nEl riesgo manda: lote mínimo, SL más amplio, o mejor esperar." :
-         "😌 Volvió la CALMA (prob. de pánico " + str.tostring(pPan * 100, "0") + "%)\\nRiesgo normal otra vez.")
+    string movTxt = distM <= -1 ? "▼ el precio CAE con fuerza" : distM >= 1 ? "▲ el precio SUBE con fuerza" : "↕️ sacudidas fuertes en ambos sentidos"
+    aviso(panico ? "😰 Entró el PÁNICO (prob. " + str.tostring(pPan * 100, "0") + "%)\\n📍 Qué pasa: las velas se volvieron mucho más grandes de lo normal · " + movTxt +
+         ".\\n🧭 QUÉ HACER:\\n1️⃣ No abras operaciones nuevas aquí por ahora.\\n2️⃣ Si ya tienes una abierta: no le sumes lotes ni alejes el SL. Si va ganando, asegura (SL a la entrada o cierra la mitad)." +
+         "\\n3️⃣ Espera el aviso 😌 VOLVIÓ LA CALMA para operar normal otra vez.\\n⚠️ Si igual entras: lote mínimo y SL más amplio.\\n🧠 " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ")" :
+         "😌 Volvió la CALMA (prob. de pánico " + str.tostring(pPan * 100, "0") + "%)\\n🧭 QUÉ HACER: ya puedes operar normal con tus señales (⭐ COMBO), con tu lote de siempre.\\n🧠 " + modoTxt + " · ➡️ " + dirTxt)
 if barstate.isconfirmed and alModo and modo != 0 and modo[1] != 0 and modo != modo[1]
     aviso("🧠 La naturaleza cambió a " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ", confianza " + confTxt + ")\\n🧭 " + consejo(modo, crtDir, panico))
 
