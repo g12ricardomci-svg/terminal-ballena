@@ -27,6 +27,7 @@ ESCALERAS = {
 }
 PINE = ("pine", "pine", "fuerte o envolvente", "ambos", 20, "plan", "pine")
 BOT = (2, True, 3, "giro", "bot", "bot", "ambos")
+F6 = ("a favor", "pine", "fuerte o envolvente", "tendencia", 30, "3R", "2ATR")
 # Las reglas del torneo: las del bot y del panel, y las MEJORES de cada laboratorio (aunque no pasaron el examen:
 # justamente el torneo en vivo dirá si eran ventaja o suerte). Nada se cambia mientras corre.
 REGLAS = {
@@ -44,6 +45,12 @@ REGLAS = {
                v=(2, True, 4, "sin giro", "3R", "1ATR", "tendencia")),
     "E4": dict(nom="🐋 Escáner 1H: barrido + envolvente (la mejor de 1H)", tipo="escaner", tf="1h",
                v=(1, True, 3, "patrón: barrido + envolvente (la foto)", "2R", "bot", "rebote")),
+    # ✅ F6: la PRIMERA regla validada (estudio_f4, 10-dic-2026). Elegida SOLO con datos de 2024 → abr-2026 y examinada
+    # UNA vez en lo nuevo: 155 operaciones, +0,15R por operación, PF 1,21, le gana a su gemela al azar (p=0,01), con
+    # costes al doble. 8 de sus 10 hermanas también ganaron (meseta, no pico). Por pedido del usuario ("lo que quiero
+    # es que podamos operar") esta SÍ manda avisos de entrada y de resultado por Telegram (avisar=True).
+    "F6": dict(nom="✅ F6 Fractal 15m tendencia (VALIDADA en examen ciego)", tipo="fractal", esc="A", avisar=True,
+               v=F6),
 }
 
 
@@ -110,8 +117,10 @@ def alinear(base_cierre, df_htf, delta, cols):
 
 
 def tabla(db, h1, esc, ultimas=3):
-    """Las pantallas (clima, zona, plan, puerta) en las últimas velas de entrada, sin mirar el futuro."""
+    """Las pantallas (clima, zona, plan, puerta) en las últimas velas de entrada, sin mirar el futuro.
+    ultimas=None: TODA la historia (para el backtest; el índice del plan se mide en todas sus velas)."""
     E = ESCALERAS[esc]
+    ultimas = ultimas or len(db)
     a_base = atr_w(db)[-ultimas:]
     db = db.iloc[-ultimas:]
     dp = h1 if esc == "A" else rs(h1, E["plan"])
@@ -121,7 +130,7 @@ def tabla(db, h1, esc, ultimas=3):
     T["vela"] = tipo_vela(db)
     T["atr"] = a_base
     e, d = ema_dir(dp)
-    P = alinear(cierre, dp, pd.Timedelta(E["plan"]), dict(ix=indice_ultimas(dp), e50=e, dT=d, atr=atr_w(dp),
+    P = alinear(cierre, dp, pd.Timedelta(E["plan"]), dict(ix=indice_ultimas(dp, 4 if ultimas <= 3 else len(dp)), e50=e, dT=d, atr=atr_w(dp),
                                                           c=dp.close.to_numpy()))
     T["p_ix"], T["p_e50"], T["p_dT"], T["p_atr"], T["p_c"] = P.ix, P.e50, P.dT, P.atr, P.c
     dz = rs(h1, E["zona"])
@@ -137,8 +146,8 @@ def tabla(db, h1, esc, ultimas=3):
     return T
 
 
-def senal_fractal(T, v):
-    """(dir, sl, tp) si la ÚLTIMA vela alinea las pantallas (y la anterior no), o None. Mismas reglas del laboratorio."""
+def senales_fractal(T, v):
+    """Todas las velas donde las pantallas se ALINEAN (y la anterior no): (posiciones, dir, sl, tp, tipo)."""
     clima_r, zona_r, puerta_r, plan_r, thr, tp_r, sl_r = v
     ix, c = T.p_ix.to_numpy(), T.close.to_numpy()
     dm = (T.p_c.to_numpy() - T.p_e50.to_numpy()) / np.where(T.p_atr > 0, T.p_atr, np.nan)
@@ -175,19 +184,29 @@ def senal_fractal(T, v):
         ok &= cok == 1
     elif clima_r == "no contra":
         ok &= cok >= 0
-    if not (len(ok) >= 2 and ok[-1] and not ok[-2]):
-        return None
-    a = T.atr.to_numpy()[-1]
-    c_, dd = c[-1], int(d[-1])
+    nuevo = ok & ~np.r_[False, ok[:-1]]
+    a = T.atr.to_numpy()
     if sl_r == "pine":
-        sl = min(T.low.iloc[-1] - 0.1 * a, c_ - 0.5 * a) if dd > 0 else max(T.high.iloc[-1] + 0.1 * a, c_ + 0.5 * a)
+        sl = np.where(d > 0, np.minimum(T.low.to_numpy() - 0.1 * a, c - 0.5 * a), np.maximum(T.high.to_numpy() + 0.1 * a, c + 0.5 * a))
     else:
-        sl = c_ - dd * a * (1.0 if sl_r == "1ATR" else 2.0)
-    r = abs(c_ - sl)
-    tp = (T.p_e50.iloc[-1] if tipo[-1] == 1 else c_ + dd * 2 * T.p_atr.iloc[-1]) if tp_r == "plan" else c_ + dd * r * float(tp_r[0])
-    if not (tp - c_) * dd > 0 or not r > 0:
+        sl = c - d * a * (1.0 if sl_r == "1ATR" else 2.0)
+    r = np.abs(c - sl)
+    if tp_r == "plan":
+        tp = np.where(tipo == 1, T.p_e50.to_numpy(), c + d * 2 * T.p_atr.to_numpy())
+    else:
+        tp = c + d * r * float(tp_r[0])
+    with np.errstate(invalid="ignore"):
+        nuevo &= ((tp - c) * d > 0) & (r > 0)
+    return np.nonzero(nuevo)[0], d, sl, tp, tipo
+
+
+def senal_fractal(T, v):
+    """(dir, sl, tp) si la ÚLTIMA vela alinea las pantallas (y la anterior no), o None. Mismas reglas del laboratorio."""
+    pos, d, sl, tp, _ = senales_fractal(T, v)
+    k = len(T) - 1
+    if len(T) < 2 or not len(pos) or pos[-1] != k:
         return None
-    return dd, float(sl), float(tp)
+    return int(d[k]), float(sl[k]), float(tp[k])
 
 
 # ─────────── 🐋 escáner (las mismas reglas que el laboratorio del aviso)
@@ -231,6 +250,33 @@ def senal_escaner(df, v, est):
         return None
     est["hecho"] = True
     return dd, float(sl[0]), float(tp[0])
+
+
+# ─────────── 📲 avisos reales (solo reglas con avisar=True: hoy F6)
+def _px(x):
+    return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
+
+
+def mensaje_entrada(R, op):
+    lado = "🟢 COMPRA" if op["d"] > 0 else "🔴 VENTA"
+    pct = lambda x: f"{(x / op['e'] - 1) * 100:+.2f}%"
+    rr = abs(op["tp"] - op["e"]) / abs(op["e"] - op["sl"]) if op["e"] != op["sl"] else 0
+    return (f"✅ F6 · {op['m']} · 15m · REGLA VALIDADA\n"
+            f"📈 Tendencia del 1H a favor · clima D/2D a favor · vela fuerte de 15m\n"
+            f"📍 {lado} ahora {_px(op['e'])}\n"
+            f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])})\n"
+            f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
+            f"📊 Examen ciego: gana ~1 de cada 3, pero cada acierto paga 3 veces el riesgo (+0,15R por operación).\n"
+            f"⚠️ Arriesga poco por operación (1% o menos): habrá rachas de pérdidas.")
+
+
+def mensaje_cierre(op, r, marcador_f6):
+    ok = r > 0
+    m = metricas(marcador_f6) or dict(n=0, gana=0, total=0)
+    return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · F6 · {op['m']} · 15m\n"
+            f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
+            f"{r:+.2f}R\n"
+            f"📊 Marcador F6 en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
 
 
 # ─────────── 📒 operaciones de papel
@@ -340,6 +386,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 op["r"] = r
                 est["abiertas"].remove(op)
                 est["hechas"].append(op)
+                if REGLAS.get(op["regla"], {}).get("avisar"):
+                    enviar(mensaje_cierre(op, r, [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]), mandar)
         # 2) nuevas señales (solo con una vela nueva)
         for k, R in REGLAS.items():
             tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
@@ -378,6 +426,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                                         atr=a, vol=x_vol, da=int(rng.choice([-1, 1])), r_azar=None))
             est["ult"][kk] = t
             nuevas += 1
+            if R.get("avisar"):
+                enviar(mensaje_entrada(R, est["abiertas"][-1]), mandar)
     # 3) marcador diario
     hoy = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
     if hoy.hour >= HORA_MARCADOR and est.get("dia") != hoy.strftime("%Y-%m-%d"):

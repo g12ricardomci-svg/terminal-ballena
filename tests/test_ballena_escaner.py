@@ -235,6 +235,9 @@ def test_torneo_en_papel(monkeypatch):
     envia = lambda m, mandar=True: msgs.append(m)
     n = bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 10:00", tz="UTC"), **kw)
     assert n == len(bt.REGLAS)                                  # una operación de papel por regla
+    assert sum("REGLA VALIDADA" in m and "F6" in m and "SL" in m and "TP" in m for m in msgs) == 1   # ✅ F6 avisa de verdad
+    op6 = next(o for o in mem.d["torneo"]["abiertas"] if o["regla"] == "F6")
+    assert "SE CUMPLIÓ" in bt.mensaje_cierre(op6, 3.0, [3.0, -1.0]) and "FALLÓ" in bt.mensaje_cierre(op6, -1.0, [-1.0])
     assert bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 10:05", tz="UTC"), **kw) == 0   # misma vela: nada
     est = mem.d["torneo"]
     op = est["abiertas"][0]
