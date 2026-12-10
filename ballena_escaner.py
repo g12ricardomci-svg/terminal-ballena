@@ -300,7 +300,7 @@ def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(
 # ─────────── 🟢 LECTURAS DE CONFIANZA ALTA (pedido del usuario, 10-dic-2026)
 # En TODOS los mercados y en 5m, 15m y 1H: avisa SOLO cuando la confianza es 🟢 ALTA y los votos son claros
 # (3/4 o 4/4 de rebote · 1/4 o 0/4 = tendencia) y el índice dice lo mismo. Un aviso por episodio, con espera mínima.
-TF_LECTURAS = ("15m", "1h")      # 5m quitado a pedido del usuario (10-dic-2026): muchos avisos
+TF_LECTURAS = ("5m", "15m", "1h")   # 5m vuelto a poner a pedido del usuario (10-dic-2026)
 ESPERA_VELAS = 24          # mínimo de velas entre dos avisos del mismo mercado y temporalidad
 
 
