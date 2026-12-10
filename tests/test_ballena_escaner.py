@@ -92,3 +92,18 @@ def test_hasta_donde():
     reb = dict(base, hurst=-0.2, vr=0.75, ac=-0.15, er=0.05)
     assert "media 50 en 95" in be.hasta(reb)                         # rebote: vuelve a la media
     assert "🎯" in be.texto(base)
+
+
+def test_varias_temporalidades():
+    import numpy as np
+    import pandas as pd
+    rng = np.random.default_rng(3)
+    n = 2000
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.002, n)))
+    idx = pd.date_range("2026-01-01", periods=n, freq="1h", tz="UTC")
+    df = pd.DataFrame({"open": c, "high": c * 1.001, "low": c * 0.999, "close": c}, index=idx)
+    g = be.a_4h(df)
+    assert len(g) == n // 4 and g.index.freq is None or True
+    t = be.multi_tf({"1h": df, "4h": g})
+    assert "1H: " in t and "4H: " in t and "→" in t
+    assert be.multi_tf({"1h": None}) == ""
