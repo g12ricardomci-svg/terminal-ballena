@@ -110,8 +110,10 @@ def alinear(base_cierre, df_htf, delta, cols):
 
 
 def tabla(db, h1, esc, ultimas=3):
-    """Las pantallas (clima, zona, plan, puerta) en las últimas velas de entrada, sin mirar el futuro."""
+    """Las pantallas (clima, zona, plan, puerta) en las últimas velas de entrada, sin mirar el futuro.
+    ultimas=None: TODA la historia (para el backtest; el índice del plan se mide en todas sus velas)."""
     E = ESCALERAS[esc]
+    ultimas = ultimas or len(db)
     a_base = atr_w(db)[-ultimas:]
     db = db.iloc[-ultimas:]
     dp = h1 if esc == "A" else rs(h1, E["plan"])
@@ -121,7 +123,7 @@ def tabla(db, h1, esc, ultimas=3):
     T["vela"] = tipo_vela(db)
     T["atr"] = a_base
     e, d = ema_dir(dp)
-    P = alinear(cierre, dp, pd.Timedelta(E["plan"]), dict(ix=indice_ultimas(dp), e50=e, dT=d, atr=atr_w(dp),
+    P = alinear(cierre, dp, pd.Timedelta(E["plan"]), dict(ix=indice_ultimas(dp, 4 if ultimas <= 3 else len(dp)), e50=e, dT=d, atr=atr_w(dp),
                                                           c=dp.close.to_numpy()))
     T["p_ix"], T["p_e50"], T["p_dT"], T["p_atr"], T["p_c"] = P.ix, P.e50, P.dT, P.atr, P.c
     dz = rs(h1, E["zona"])
@@ -137,8 +139,8 @@ def tabla(db, h1, esc, ultimas=3):
     return T
 
 
-def senal_fractal(T, v):
-    """(dir, sl, tp) si la ÚLTIMA vela alinea las pantallas (y la anterior no), o None. Mismas reglas del laboratorio."""
+def senales_fractal(T, v):
+    """Todas las velas donde las pantallas se ALINEAN (y la anterior no): (posiciones, dir, sl, tp, tipo)."""
     clima_r, zona_r, puerta_r, plan_r, thr, tp_r, sl_r = v
     ix, c = T.p_ix.to_numpy(), T.close.to_numpy()
     dm = (T.p_c.to_numpy() - T.p_e50.to_numpy()) / np.where(T.p_atr > 0, T.p_atr, np.nan)
@@ -175,19 +177,29 @@ def senal_fractal(T, v):
         ok &= cok == 1
     elif clima_r == "no contra":
         ok &= cok >= 0
-    if not (len(ok) >= 2 and ok[-1] and not ok[-2]):
-        return None
-    a = T.atr.to_numpy()[-1]
-    c_, dd = c[-1], int(d[-1])
+    nuevo = ok & ~np.r_[False, ok[:-1]]
+    a = T.atr.to_numpy()
     if sl_r == "pine":
-        sl = min(T.low.iloc[-1] - 0.1 * a, c_ - 0.5 * a) if dd > 0 else max(T.high.iloc[-1] + 0.1 * a, c_ + 0.5 * a)
+        sl = np.where(d > 0, np.minimum(T.low.to_numpy() - 0.1 * a, c - 0.5 * a), np.maximum(T.high.to_numpy() + 0.1 * a, c + 0.5 * a))
     else:
-        sl = c_ - dd * a * (1.0 if sl_r == "1ATR" else 2.0)
-    r = abs(c_ - sl)
-    tp = (T.p_e50.iloc[-1] if tipo[-1] == 1 else c_ + dd * 2 * T.p_atr.iloc[-1]) if tp_r == "plan" else c_ + dd * r * float(tp_r[0])
-    if not (tp - c_) * dd > 0 or not r > 0:
+        sl = c - d * a * (1.0 if sl_r == "1ATR" else 2.0)
+    r = np.abs(c - sl)
+    if tp_r == "plan":
+        tp = np.where(tipo == 1, T.p_e50.to_numpy(), c + d * 2 * T.p_atr.to_numpy())
+    else:
+        tp = c + d * r * float(tp_r[0])
+    with np.errstate(invalid="ignore"):
+        nuevo &= ((tp - c) * d > 0) & (r > 0)
+    return np.nonzero(nuevo)[0], d, sl, tp, tipo
+
+
+def senal_fractal(T, v):
+    """(dir, sl, tp) si la ÚLTIMA vela alinea las pantallas (y la anterior no), o None. Mismas reglas del laboratorio."""
+    pos, d, sl, tp, _ = senales_fractal(T, v)
+    k = len(T) - 1
+    if len(T) < 2 or not len(pos) or pos[-1] != k:
         return None
-    return dd, float(sl), float(tp)
+    return int(d[k]), float(sl[k]), float(tp[k])
 
 
 # ─────────── 🐋 escáner (las mismas reglas que el laboratorio del aviso)
