@@ -26,6 +26,8 @@
 //       tiende a volver a la media: arriba de ella → rebote ▼, abajo → rebote ▲.
 //     🎯 HASTA DÓNDE: rebote → la media 50 · tendencia → 1ª zona = máximo/mínimo de 50 velas (o ±2 ATR si ya está ahí),
 //       2ª zona = 1 ATR más allá (círculos naranjas) · mixto → el rango de 20 velas. Es una estimación, no garantía.
+//     🕐 VARIAS TEMPORALIDADES: cada fila dice SU temporalidad. Además lee las 3 mayores (gráfico <1H: 1H · 4H · D ·
+//       1H-4H: 4H · D · S · 4H-D: D · S · M) con su rebote/continuidad y hasta dónde, y si están de acuerdo.
 //  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
 //     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
@@ -171,11 +173,24 @@ string riesPor = panico ? "régimen en pánico: lote mínimo o esperar" : nRies 
      nRies == 1 ? "velas pequeñas: suele venir una ruptura" : "calma y volatilidad normal"
 color riesCol = nRies == 2 ? color.red : nRies == 1 ? color.yellow : color.lime
 fmtPt(float x) => na(x) ? "" : " (" + str.tostring(x, "+0;-0") + ")"
-// ── DIRECCIÓN: hacia dónde va la tendencia y hacia dónde sería el rebote (media de 50 velas del gráfico)
-float media50 = ta.ema(close, 50)
-int dirT = close > media50 and media50 >= media50[10] ? 1 : close < media50 and media50 <= media50[10] ? -1 : 0
-float atr14 = ta.atr(14)
-float distM = atr14 > 0 ? (close - media50) / atr14 : 0.0
+// ── DIRECCIÓN: hacia dónde va la tendencia y hacia dónde sería el rebote (media de 50 velas de la temporalidad del escáner)
+nivelesTF() =>
+    float e50 = ta.ema(close, 50)
+    int dT = close > e50 and e50 >= e50[10] ? 1 : close < e50 and e50 <= e50[10] ? -1 : 0
+    float a14 = ta.atr(14)
+    float h50 = ta.highest(high, 50)
+    float l50 = ta.lowest(low, 50)
+    float h20 = ta.highest(high, 20)
+    float l20 = ta.lowest(low, 20)
+    [e50[1], dT[1], a14[1], h50[1], l50[1], h20[1], l20[1]]
+[media50, dirTr, atr14, hi50, lo50, hi20, lo20] = request.security(syminfo.tickerid, tfEsc, nivelesTF(), lookahead = barmerge.lookahead_on)
+int dirT = nz(dirTr)
+float distM = nz(atr14) > 0 ? (close - media50) / atr14 : 0.0
+// nombre corto de una temporalidad: 15m, 1H, 4H, D, S, M
+tfNom(string t) =>
+    int sg = timeframe.in_seconds(t)
+    sg < 3600 ? str.tostring(sg / 60, "#") + "m" : sg < 86400 ? str.tostring(sg / 3600, "#") + "H" : sg < 604800 ? "D" : sg < 2419200 ? "S" : sg < 7776000 ? "M" : "3M"
+string tfN = tfNom(tfEsc)
 string tendTxt = dirT > 0 ? "▲ ALCISTA" : dirT < 0 ? "▼ BAJISTA" : "↔ LATERAL"
 string dirTxt = modo == 1 ? (math.abs(distM) < 0.5 ? "🔄 pegado a la media: rebota en ambos lados" :
      distM > 0 ? "🔄 arriba de la media → rebote ▼ hacia " + str.tostring(media50, format.mintick) :
@@ -183,10 +198,6 @@ string dirTxt = modo == 1 ? (math.abs(distM) < 0.5 ? "🔄 pegado a la media: re
      modo == -1 ? (dirT > 0 ? "📈 sigue ▲ SUBIENDO" : dirT < 0 ? "📉 sigue ▼ BAJANDO" : "↔ sin rumbo claro") :
      modo == 2 ? "⚖️ tendencia " + tendTxt + ", sin fuerza clara" : "⏳"
 // ── 🎯 HASTA DÓNDE: zona probable (estimación con la media 50, el ATR y los extremos recientes; no es garantía)
-float hi50 = ta.highest(high, 50)
-float lo50 = ta.lowest(low, 50)
-float hi20 = ta.highest(high, 20)
-float lo20 = ta.lowest(low, 20)
 float ext50 = dirT > 0 ? hi50 : lo50
 bool usaExt = dirT != 0 and (ext50 - close) * dirT > 0.3 * atr14
 float z1 = usaExt ? ext50 : close + dirT * 2 * atr14
@@ -198,6 +209,46 @@ string hastaTxt = modo == 1 ? (math.abs(distM) < 0.5 ? "rebota entre " + fp(clos
      hayEsc ? "sin rumbo: entre " + fp(lo20) + " y " + fp(hi20) : "—"
 plot(verMedia and modo == -1 and dirT != 0 ? z1 : na, "🎯 1ª zona de la tendencia", color.new(color.orange, 40), 1, plot.style_circles)
 color dirCol = modo == 1 ? color.aqua : dirT > 0 ? color.lime : dirT < 0 ? color.red : color.gray
+// ── 🕐 VARIAS TEMPORALIDADES: la misma lectura en las 3 temporalidades mayores a la del gráfico
+datosTF(int N) =>
+    [h0, v0, a0, e0, n0, o0, m0, p0] = escaner(N)
+    float e50 = ta.ema(close, 50)
+    int dT = close > e50 and e50 >= e50[10] ? 1 : close < e50 and e50 <= e50[10] ? -1 : 0
+    float a14 = ta.atr(14)
+    float h50 = ta.highest(high, 50)
+    float l50 = ta.lowest(low, 50)
+    float h20 = ta.highest(high, 20)
+    float l20 = ta.lowest(low, 20)
+    bool ok = not na(h0) and not na(v0) and not na(a0) and not na(e0) and not na(m0) and m0 > 0
+    float ix = ok ? (100 * corta(h0 / 0.15) + 100 * corta((v0 - 1) / 0.23) + 100 * corta(a0 / 0.14) + 100 * corta((e0 / m0 - 1) / 1.45)) / 4 : na
+    [ix[1], e50[1], dT[1], a14[1], h50[1], l50[1], h20[1], l20[1], p0[1]]
+leerTF(float ix, float e50, int dT, float a14, float h50, float l50, float h20, float l20, float pp) =>
+    bool hay = not na(ix) and not na(a14) and a14 > 0 and not na(e50)
+    float dm = hay ? (close - e50) / a14 : 0.0
+    float ext = dT > 0 ? h50 : l50
+    bool ue = dT != 0 and (ext - close) * dT > 0.3 * a14
+    float z = ue ? ext : close + dT * 2 * a14
+    string num = hay ? " " + str.tostring(ix, "+0;-0") : ""
+    string pan = not na(pp) and pp >= pPanico ? " 😰" : ""
+    not hay ? "— (pocas velas)" :
+     ix <= -20 ? "🔄" + num + (math.abs(dm) < 0.5 ? " rebota entre " + fp(close - a14) + " y " + fp(close + a14) : dm > 0 ? " rebote ▼ hasta " + fp(e50) : " rebote ▲ hasta " + fp(e50)) + pan :
+     ix >= 20 and dT != 0 ? (dT > 0 ? "📈" + num + " sigue ▲ hasta " : "📉" + num + " sigue ▼ hasta ") + fp(z) + pan :
+     "⚖️" + num + (dT > 0 ? " ▲" : dT < 0 ? " ▼" : " ↔") + " sin fuerza · entre " + fp(l20) + " y " + fp(h20) + pan
+colTF(float ix, int dT) => na(ix) ? color.gray : ix <= -20 ? color.aqua : ix >= 20 ? (dT > 0 ? color.lime : dT < 0 ? color.red : color.orange) : color.yellow
+int sgG = timeframe.in_seconds()
+string tf1 = sgG < 3600 ? "60" : sgG < 14400 ? "240" : sgG < 86400 ? "D" : "W"
+string tf2 = sgG < 3600 ? "240" : sgG < 14400 ? "D" : sgG < 86400 ? "W" : "M"
+string tf3 = sgG < 3600 ? "D" : sgG < 14400 ? "W" : sgG < 86400 ? "M" : "3M"
+[ix1, e1, d1, a1, hh1, ll1, h21, l21, p1] = request.security(syminfo.tickerid, tf1, datosTF(256), lookahead = barmerge.lookahead_on)
+[ix2, e2, d2, a2, hh2, ll2, h22, l22, p2] = request.security(syminfo.tickerid, tf2, datosTF(256), lookahead = barmerge.lookahead_on)
+[ix3, e3, d3, a3, hh3, ll3, h23, l23, p3] = request.security(syminfo.tickerid, tf3, datosTF(256), lookahead = barmerge.lookahead_on)
+string lee1 = leerTF(ix1, e1, nz(d1), a1, hh1, ll1, h21, l21, p1)
+string lee2 = leerTF(ix2, e2, nz(d2), a2, hh2, ll2, h22, l22, p2)
+string lee3 = leerTF(ix3, e3, nz(d3), a3, hh3, ll3, h23, l23, p3)
+int nReb = (modo == 1 ? 1 : 0) + (not na(ix1) and ix1 <= -20 ? 1 : 0) + (not na(ix2) and ix2 <= -20 ? 1 : 0) + (not na(ix3) and ix3 <= -20 ? 1 : 0)
+int nTen = (modo == -1 ? 1 : 0) + (not na(ix1) and ix1 >= 20 ? 1 : 0) + (not na(ix2) and ix2 >= 20 ? 1 : 0) + (not na(ix3) and ix3 >= 20 ? 1 : 0)
+string acuerdoTxt = nReb >= 3 ? "✅ " + str.tostring(nReb) + "/4 dicen REBOTE" : nTen >= 3 ? "✅ " + str.tostring(nTen) + "/4 dicen TENDENCIA" : "⚠️ no están de acuerdo: más cuidado"
+string multiTxt = tfN + " " + modoTxt + " · " + tfNom(tf1) + " " + lee1 + " · " + tfNom(tf2) + " " + lee2 + " · " + tfNom(tf3) + " " + lee3 + " → " + acuerdoTxt
 plot(verMedia ? media50 : na, "Media 50 (imán del rebote)", color.new(color.gray, 20), 1)
 bgcolor(fondo and panico ? color.new(color.red, 93) : fondo and modo == 1 ? color.new(color.aqua, 95) : fondo and modo == -1 ? color.new(color.orange, 95) : na,
      title = "Fondo según la naturaleza")
@@ -318,17 +369,17 @@ if senal
              "\\nEntrada " + str.tostring(close, format.mintick) + "\\nSL " + str.tostring(slS, format.mintick) + " (" + pctTxt(slS, close) +
              ")\\nTP 1:2 " + str.tostring(tpS, format.mintick) + " (" + pctTxt(tpS, close) + ")" +
              "\\n🧠 Escáner: " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ") · confianza " + confTxt + " · riesgo " + riesTxt +
-             "\\n➡️ Tendencia " + tendTxt + " · " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt + "\\n🧭 " + consejo(modo, crtDir, panico) + "\\n⚠️ El CRT no pasó el examen solo: lote mínimo.")
+             "\\n➡️ " + tfN + ": " + tendTxt + " · " + dirTxt + "\\n🎯 Hasta dónde (" + tfN + "): " + hastaTxt + "\\n🕐 " + multiTxt + "\\n🧭 " + consejo(modo, crtDir, panico) + "\\n⚠️ El CRT no pasó el examen solo: lote mínimo.")
 
 // Avisos de la naturaleza (velas cerradas, sin repintar)
 if barstate.isconfirmed and alPanico and not na(pPan) and not na(pPan[1]) and panico != (pPan[1] >= pPanico)
     string movTxt = distM <= -1 ? "▼ el precio CAE con fuerza" : distM >= 1 ? "▲ el precio SUBE con fuerza" : "↕️ sacudidas fuertes en ambos sentidos"
     aviso(panico ? "😰 Entró el PÁNICO (prob. " + str.tostring(pPan * 100, "0") + "%)\\n📍 Qué pasa: las velas se volvieron mucho más grandes de lo normal · " + movTxt +
          ".\\n🧭 QUÉ HACER:\\n1️⃣ No abras operaciones nuevas aquí por ahora.\\n2️⃣ Si ya tienes una abierta: no le sumes lotes ni alejes el SL. Si va ganando, asegura (SL a la entrada o cierra la mitad)." +
-         "\\n3️⃣ Espera el aviso 😌 VOLVIÓ LA CALMA para operar normal otra vez.\\n⚠️ Si igual entras: lote mínimo y SL más amplio.\\n🧠 " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ") · ➡️ " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt :
-         "😌 Volvió la CALMA (prob. de pánico " + str.tostring(pPan * 100, "0") + "%)\\n🧭 QUÉ HACER: ya puedes operar normal con tus señales (⭐ COMBO), con tu lote de siempre.\\n🧠 " + modoTxt + " · ➡️ " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt)
+         "\\n3️⃣ Espera el aviso 😌 VOLVIÓ LA CALMA para operar normal otra vez.\\n⚠️ Si igual entras: lote mínimo y SL más amplio.\\n🧠 " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ") · ➡️ " + dirTxt + "\\n🎯 Hasta dónde (" + tfN + "): " + hastaTxt + "\\n🕐 " + multiTxt :
+         "😌 Volvió la CALMA (prob. de pánico " + str.tostring(pPan * 100, "0") + "%)\\n🧭 QUÉ HACER: ya puedes operar normal con tus señales (⭐ COMBO), con tu lote de siempre.\\n🧠 " + modoTxt + " · ➡️ " + dirTxt + "\\n🎯 Hasta dónde (" + tfN + "): " + hastaTxt + "\\n🕐 " + multiTxt)
 if barstate.isconfirmed and alModo and modo != 0 and modo[1] != 0 and modo != modo[1]
-    aviso("🧠 La naturaleza cambió a " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ", confianza " + confTxt + ")\\n➡️ " + dirTxt + "\\n🎯 Hasta dónde: " + hastaTxt + "\\n🧭 " + consejo(modo, crtDir, panico))
+    aviso("🧠 La naturaleza cambió a " + modoTxt + " (índice " + str.tostring(indice, "+0;-0") + ", confianza " + confTxt + ")\\n➡️ " + dirTxt + "\\n🎯 Hasta dónde (" + tfN + "): " + hastaTxt + "\\n🕐 " + multiTxt + "\\n🧭 " + consejo(modo, crtDir, panico))
 
 // Rango y objetivo
 plot(verCRT and crtDir != 0 ? crtMH : na, "Madre: máximo", color.new(color.purple, 30), 1, plot.style_linebr)
@@ -337,7 +388,7 @@ plot(verCRT and crtDir != 0 ? crtObj : na, "🎯 Objetivo del rango", color.new(
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── CUADRO
 lect(float x, float corte, string bajo, string alto) => na(x) ? "—" : x < corte ? bajo : alto
-var table tb = table.new(posTb, 3, 17, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tb = table.new(posTb, 3, 20, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celda(int f, string a, string b, string c, color cb) =>
     table.cell(tb, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tb, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -354,8 +405,8 @@ if barstate.islast and compacto
     celda(0, "🧠 " + tfEsc, modoTxt + (hayEsc ? " " + str.tostring(indice, "+0;-0") : ""), "", modoCol)
     celda(1, "Confianza", confTxt, "", nConf == 2 ? color.lime : nConf == 1 ? color.yellow : color.gray)
     celda(2, "Riesgo", riesTxt, "", riesCol)
-    celda(3, "➡️", dirTxt, "", dirCol)
-    celda(4, "Tendencia", tendTxt, "", dirT > 0 ? color.lime : dirT < 0 ? color.red : color.gray)
+    celda(3, "➡️ " + tfN, dirTxt, "", dirCol)
+    celda(4, "Tendencia " + tfN, tendTxt, "", dirT > 0 ? color.lime : dirT < 0 ? color.red : color.gray)
     celda(5, "Hurst", na(hu) ? "—" : str.tostring(hu, f3) + fmtPt(ptH), "", na(hu) ? color.gray : hu < 0 ? color.aqua : color.orange)
     celda(6, "VR", na(vr) ? "—" : str.tostring(vr, "0.000") + fmtPt(ptV), "", na(vr) ? color.gray : vr < 1 ? color.aqua : color.orange)
     celda(7, "Autocorr", na(ac) ? "—" : str.tostring(ac, f3) + fmtPt(ptA), "", na(ac) ? color.gray : ac < 0 ? color.aqua : color.orange)
@@ -369,7 +420,11 @@ if barstate.islast and compacto
     celda(13, "🎯 / ↩", crtDir != 0 ? str.tostring(crtObj, format.mintick) + (revMarca ? " · ↩ AHORA" : " · esperando ↩") : "—", "",
          revMarca ? color.fuchsia : color.gray)
     celda(14, "🧭", consejoCorto(modo, crtDir, panico), "", color.white)
-    celda(15, "🎯 Hasta", hastaTxt, "", dirCol)
+    celda(15, "🎯 Hasta " + tfN, hastaTxt, "", dirCol)
+    celda(16, "🕐 " + tfNom(tf1), lee1, "", colTF(ix1, nz(d1)))
+    celda(17, "🕐 " + tfNom(tf2), lee2, "", colTF(ix2, nz(d2)))
+    celda(18, "🕐 " + tfNom(tf3), lee3, "", colTF(ix3, nz(d3)))
+    celda(19, "🕐 Acuerdo", acuerdoTxt, "", nReb >= 3 or nTen >= 3 ? color.lime : color.yellow)
 
 if barstate.islast and not compacto
     string fmt3 = "+0.000;-0.000"
@@ -377,7 +432,7 @@ if barstate.islast and not compacto
          "−100 rebote · 0 neutro · +100 tendencia (promedio de los 4 de abajo)", modoCol)
     celda(1, "Confianza", confTxt, confPor, nConf == 2 ? color.lime : nConf == 1 ? color.yellow : color.gray)
     celda(2, "Riesgo", riesTxt, riesPor, riesCol)
-    celda(3, "➡️ Hacia dónde", tendTxt, dirTxt, dirCol)
+    celda(3, "➡️ Hacia dónde " + tfN, tendTxt, dirTxt, dirCol)
     celda(4, "Votos", votos < 0 ? "—" : str.tostring(votos) + "/4 de rebote", "cuántos de los 4 medidores dicen rebote", color.gray)
     celda(5, "Hurst", na(hu) ? "—" : str.tostring(hu, fmt3) + fmtPt(ptH), lect(hu, 0, "🔄 tiende a rebotar", "📈 tiende a seguir"),
          na(hu) ? color.gray : hu < 0 ? color.aqua : color.orange)
@@ -398,5 +453,9 @@ if barstate.islast and not compacto
          crtDir != 0 ? "rango " + crtSrc + " · objetivo " + str.tostring(crtObj, format.mintick) + (revMarca ? " · ↩ AHORA" : " · esperando ↩") : "",
          crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
     celda(13, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
-    celda(15, "🎯 Hasta dónde", hastaTxt, "zona probable (media 50, ATR y extremos recientes): estimación, no garantía", dirCol)
+    celda(15, "🎯 Hasta dónde " + tfN, hastaTxt, "zona probable (media 50, ATR y extremos recientes): estimación, no garantía", dirCol)
+    celda(16, "🕐 " + tfNom(tf1), lee1, "temporalidad mayor: hacia dónde rebota o sigue, y hasta dónde", colTF(ix1, nz(d1)))
+    celda(17, "🕐 " + tfNom(tf2), lee2, "", colTF(ix2, nz(d2)))
+    celda(18, "🕐 " + tfNom(tf3), lee3, "", colTF(ix3, nz(d3)))
+    celda(19, "🕐 Acuerdo", acuerdoTxt, "si 3 o 4 temporalidades dicen lo mismo, la lectura es más sólida", nReb >= 3 or nTen >= 3 ? color.lime : color.yellow)
     celda(14, "📊 Examen real", "19 mercados", "El índice es un resumen: aún no pasó el examen como señal. El CRT es contexto: lote mínimo. ⭐ COMBO 1H es lo validado.", color.gray)

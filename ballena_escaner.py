@@ -169,13 +169,14 @@ def hasta(x):
     return f"🎯 Hasta dónde: sin rumbo, se mueve entre {f(x['min20'])} y {f(x['max20'])} (20 velas)"
 
 
-def texto(x, d=0):
+def texto(x, d=0, multi=""):
     """Bloque del escáner para el mensaje (d = dirección del CRT, 0 si no hay): todo resumido en el índice."""
     m, pan, p = modo(x), x["panico"] >= P_PANICO, puntos(x)
     return (f"🧠 Escáner: {modo_txt(x)} (índice {indice(x):+.0f}) · confianza {CONF_TXT[confianza(x)]} · "
             f"riesgo {RIES_TXT[riesgo(x)]}\n"
             f"➡️ {TEND_TXT[x.get('dir_t', 0)]} · {direccion(x)}\n"
             + (f"{hasta(x)}\n" if hasta(x) else "")
+            + (f"{multi}\n" if multi else "")
             + f"   Hurst {p['hurst']:+.0f} · VR {p['vr']:+.0f} · autocorr {p['ac']:+.0f} · eficiencia {p['er']:+.0f} · "
             f"entropía {x['ent']:.3f} · vol ×{x['vol']:.2f} · pánico {100 * x['panico']:.0f}%\n"
             f"🧭 {consejo(m, d, pan)}")
@@ -187,7 +188,7 @@ def mov_txt(x):
     return "▼ el precio CAE con fuerza" if dm <= -1 else "▲ el precio SUBE con fuerza" if dm >= 1 else "↕️ sacudidas fuertes en ambos sentidos"
 
 
-def aviso_panico(x, entra, nombre=""):
+def aviso_panico(x, entra, nombre="", multi=""):
     """Mensaje claro de pánico / calma: qué pasa y QUÉ HACER, paso a paso."""
     pp = 100 * x["panico"]
     if entra:
@@ -199,10 +200,63 @@ def aviso_panico(x, entra, nombre=""):
                 f"(SL a la entrada o cierra la mitad).\n"
                 f"3️⃣ Espera el aviso 😌 VOLVIÓ LA CALMA para operar normal otra vez.\n"
                 f"⚠️ Si igual entras: lote mínimo y SL más amplio (las velas son más grandes).\n"
-                f"🧠 {modo_txt(x)} (índice {indice(x):+.0f}) · ➡️ {direccion(x)}" + (f"\n{hasta(x)}" if hasta(x) else ""))
+                f"🧠 {modo_txt(x)} (índice {indice(x):+.0f}) · ➡️ {direccion(x)}" + (f"\n{hasta(x)}" if hasta(x) else "")
+                + (f"\n{multi}" if multi else ""))
     return (f"😌 Volvió la CALMA (prob. de pánico {pp:.0f}%)\n"
             f"🧭 QUÉ HACER: ya puedes operar normal con tus señales (⭐ COMBO), con tu lote de siempre.\n"
-            f"🧠 {modo_txt(x)} (índice {indice(x):+.0f}) · ➡️ {direccion(x)}" + (f"\n{hasta(x)}" if hasta(x) else ""))
+            f"🧠 {modo_txt(x)} (índice {indice(x):+.0f}) · ➡️ {direccion(x)}" + (f"\n{hasta(x)}" if hasta(x) else "")
+                + (f"\n{multi}" if multi else ""))
+
+
+# ─────────── 🕐 VARIAS TEMPORALIDADES: la misma lectura en 15m, 1H y 4H (se adapta a cada una)
+TF_NOM = {"5m": "5m", "15m": "15m", "1h": "1H", "4h": "4H", "1d": "D"}
+
+
+def a_4h(df):
+    """Velas de 4H armadas con las de 1H (solo velas de 4H ya cerradas)."""
+    if df is None or df.empty:
+        return None
+    g = df.resample("4h").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    if len(g) and df.index[-1] + pd.Timedelta(hours=1) < g.index[-1] + pd.Timedelta(hours=4):
+        g = g.iloc[:-1]                               # la de 4H en curso todavía no cerró
+    return g
+
+
+def mini(x):
+    """Lectura corta de una temporalidad, con hacia dónde y hasta dónde: 🔄 −32 rebote ▼ hasta 2650 (+😰 si hay pánico)."""
+    if not x:
+        return "— (pocas velas)"
+    i, dt, f = indice(x), x.get("dir_t", 0), (lambda v: f"{v:.5g}")
+    c, a, dm = x.get("close"), x.get("atr", 0), x.get("dist_m", 0.0)
+    pan = " 😰" if x["panico"] >= P_PANICO else ""
+    if c is None or not a > 0:
+        return ("🔄" if i <= -20 else "📈" if i >= 20 else "⚖️") + f" {i:+.0f}" + pan
+    if i <= -20:
+        r = (f"rebota entre {f(c - a)} y {f(c + a)}" if abs(dm) < 0.5 else
+             f"rebote {'▼' if dm > 0 else '▲'} hasta {f(x['media50'])}")
+        return f"🔄 {i:+.0f} {r}{pan}"
+    if i >= 20 and dt != 0:
+        ext = x["max50"] if dt > 0 else x["min50"]
+        z = ext if (ext - c) * dt > 0.3 * a else c + dt * 2 * a
+        return f"{'📈' if dt > 0 else '📉'} {i:+.0f} sigue {'▲' if dt > 0 else '▼'} hasta {f(z)}{pan}"
+    return f"⚖️ {i:+.0f} {TEND_TXT[dt][0]} sin fuerza · entre {f(x['min20'])} y {f(x['max20'])}{pan}"
+
+
+def multi_tf(dfs):
+    """🕐 Línea con la lectura de cada temporalidad y si están de acuerdo. dfs = {"15m": df, "1h": df, "4h": df}."""
+    xs = {}
+    for tf, df in dfs.items():
+        try:
+            xs[tf] = medir_tv(df) if df is not None else None
+        except Exception:  # noqa: BLE001
+            xs[tf] = None
+    ok = [x for x in xs.values() if x]
+    if not ok:
+        return ""
+    modos = [modo(x) for x in ok]
+    acuerdo = ("✅ todas dicen REBOTE" if all(m == 1 for m in modos) else "✅ todas dicen TENDENCIA" if all(m == -1 for m in modos)
+               else "⚠️ no están de acuerdo: más cuidado")
+    return "🕐 Por temporalidad:\n" + "\n".join(f"   {TF_NOM.get(tf, tf)}: {mini(x)}" for tf, x in xs.items()) + f"\n   → {acuerdo}"
 
 
 def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tf="1h"):
@@ -230,7 +284,12 @@ def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(
             ahora_pan = x["panico"] >= P_PANICO if not antes else x["panico"] >= P_CALMA
             if ahora_pan != antes:
                 est[nombre] = ahora_pan
-                enviar(f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({tf})\n" + aviso_panico(x, ahora_pan, nombre), mandar)
+                try:
+                    d15 = bd.solo_cerradas(bd.historial(registrar(nombre), "15m"), "15m", ahora)
+                except Exception:  # noqa: BLE001
+                    d15 = None
+                multi = multi_tf({"15m": d15, "1h": df, "4h": a_4h(df)})
+                enviar(f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({tf})\n" + aviso_panico(x, ahora_pan, nombre, multi), mandar)
                 n_env += 1
             mem.guardar()
         except Exception as ex:  # noqa: BLE001

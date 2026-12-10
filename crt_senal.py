@@ -55,14 +55,18 @@ def pct(x, ref):
 ESCANER = True        # 🐋🔬 Ballena Escáner (10-dic-2026): añade la naturaleza del mercado al mensaje. Apagar: False.
 
 
-def naturaleza(h1, d):
+def naturaleza(h1, d, tf="", d1h=None):
     """Bloque 🔬 del escáner (mismas fórmulas que el indicador de TradingView), o "" si no se puede medir."""
     if not ESCANER:
         return ""
     try:
         import ballena_escaner as be
         x = be.medir_tv(h1)
-        return be.texto(x, d) if x else ""
+        if not x:
+            return ""
+        base = d1h if d1h is not None else (h1 if tf == "1h" else None)      # 🕐 15m · 1H · 4H
+        dfs = {"15m": h1 if tf == "15m" else None, "1h": base, "4h": be.a_4h(base)} if tf else {}
+        return be.texto(x, d, be.multi_tf({k: v for k, v in dfs.items() if v is not None}) if dfs else "")
     except Exception as ex:  # noqa: BLE001
         print(f"  ! 🔬 escáner: {ex}", flush=True)
         return ""
@@ -176,7 +180,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             except Exception:  # noqa: BLE001
                 d1h = None
             enviar(texto(nombre, d, e, sl, tp, obj, fuente, tend_txt(tendencias(h1, fuente, d5, d1h, tf), d), tf,
-                         naturaleza(h1, d)), mandar)
+                         naturaleza(h1, d, tf, d1h)), mandar)
             est[nombre] = {"dir": d, "entrada": e, "sl": sl, "tp": tp, "t": t_ult, "tf": tf}
             mem.guardar()
             n_env += 1
