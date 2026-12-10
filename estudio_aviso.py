@@ -6,7 +6,9 @@ millones de veces hasta encontrar lo que buscamos"). PRECIOS REALES, los 15 merc
 Para CADA vela cerrada se mide el escáner EXACTAMENTE como el bot (be.medir_como_tv: escáner con la vela anterior,
 precio y vela de giro con la que cierra). Después se prueban MUCHAS VARIANTES de las reglas (filtros, entrada, SL, TP)
 y cada operación se sigue vela a vela: primero TP o SL (si una vela toca los dos = SL), máximo 96 velas. Resultado en R
-(1R = lo que se arriesga), con el spread restado.
+(1R = lo que se arriesga), con el spread y el SLIPPAGE restados (0,05 ATR; 0,15 ATR con velas agitadas).
+MÉTRICAS (guía de backtesting confiable, pedido del usuario): expectativa, win rate, R:R real, profit factor, drawdown
+máximo, peor racha, y todo separado por RÉGIMEN (tendencia / rango / mixto × volatilidad alta / normal / baja).
 
 REGLAS CONTRA EL AUTOENGAÑO (lo que separa a un científico de un apostador):
   - ENTRENAMIENTO = velas antes del 2026-07-01. Ahí se elige la mejor variante.
@@ -203,6 +205,7 @@ def operaciones(F, df, sp, v, dir_azar=None):
             n = giro[len("patrón: "):]
             gok = np.where(d > 0, P["pc"][n][ii], np.where(d < 0, P["pv"][n][ii], False))
     ent = episodios(ld, d, gok)
+    atr_k, vol_k, modo_k = F.atr.to_numpy(), F.vol.to_numpy(), F.modo.to_numpy()
     out = []
     for k in ent:
         dd = d[k]
@@ -213,10 +216,53 @@ def operaciones(F, df, sp, v, dir_azar=None):
             sl_k = c[ii[k]] - dd * r
         else:
             tp_k, sl_k = tp[k], sl[k]
-        res = simular(h, l, c, ii[k], dd, sl_k, tp_k, sp)
+        # 💸 SLIPPAGE (deslizamiento, ida y vuelta): 0,05 ATR normal · 0,15 ATR con velas agitadas (volatilidad > 1,5)
+        slip = SLIP * atr_k[k] * (3.0 if vol_k[k] > 1.5 else 1.0)
+        res = simular(h, l, c, ii[k], dd, sl_k, tp_k, sp + slip)
         if res == res:
-            out.append((df.index[ii[k]], res))
+            out.append((df.index[ii[k]], res, regimen(modo_k[k], vol_k[k])))
     return out
+
+
+SLIP = 0.05
+
+
+def regimen(m, vol):
+    """🌦️ El tipo de mercado al entrar: carácter (tendencia / rango) y volatilidad (alta / normal / baja)."""
+    car = "tendencia" if m == -1 else "rango (rebote)" if m == 1 else "mixto"
+    vo = "vol. ALTA" if vol > 1.5 else "vol. BAJA" if vol < 0.7 else "vol. normal"
+    return car + " · " + vo
+
+
+def informe(ops, etq=""):
+    """📊 Las métricas de un backtest confiable: expectativa, win rate, R:R, profit factor, drawdown y rachas."""
+    if not ops:
+        return f"   {etq}sin operaciones"
+    ops = sorted(ops, key=lambda x: x[0])
+    r = np.array([x[1] for x in ops])
+    g, p_ = r[r > 0], r[r <= 0]
+    pf = g.sum() / -p_.sum() if p_.sum() < 0 else float("inf")
+    curva = np.cumsum(r)
+    dd = float((np.maximum.accumulate(np.r_[0, curva]) - np.r_[0, curva]).max())
+    racha, peor = 0, 0
+    for x in r:
+        racha = racha + 1 if x <= 0 else 0
+        peor = max(peor, racha)
+    rr = (g.mean() / -p_.mean()) if len(g) and len(p_) and p_.mean() < 0 else float("nan")
+    return (f"   {etq}n={len(r)} · expectativa {r.mean():+.3f}R · gana {len(g) / len(r) * 100:.0f}% · "
+            f"ganancia media {g.mean() if len(g) else 0:+.2f}R vs pérdida media {p_.mean() if len(p_) else 0:+.2f}R (R:R real 1:{rr:.2f}) · "
+            f"profit factor {pf:.2f} · drawdown máx {dd:.1f}R · peor racha {peor} pérdidas seguidas · total {r.sum():+.1f}R")
+
+
+def por_regimen(ops):
+    out = []
+    for reg in sorted({x[2] for x in ops}):
+        sub = [x for x in ops if x[2] == reg]
+        if len(sub) >= 10:
+            r = np.array([x[1] for x in sub])
+            g, p_ = r[r > 0].sum(), -r[r <= 0].sum()
+            out.append(f"      {reg:<32} n={len(r):<5} expectativa {r.mean():+.3f}R · gana {(r > 0).mean() * 100:.0f}% · PF {g / p_ if p_ > 0 else float('inf'):.2f}")
+    return "\n".join(out) if out else "      (muy pocas operaciones por régimen)"
 
 
 def paseo_azar(n, semilla, pasos=60):
@@ -336,6 +382,12 @@ def main():
             ok = m > 0 and p < 0.05 / n_pruebas
             print(f"   {tf} {etq} {v}: n={n} · R medio {m:+.3f} · gana {w * 100:.0f}% · azar {sims.mean():+.3f} · p={p:.4f}"
                   + ("   ✅✅ PASA" if ok else "   ❌ no pasa"))
+            print(informe(correr(v, claves, "train"), "📊 ENTRENAMIENTO: "))
+            print(informe(ops, "📊 EXAMEN CIEGO:  "))
+            print("   🌦️ examen ciego por RÉGIMEN (¿gana solo en algún tipo de mercado?):")
+            print(por_regimen(ops))
+            print("   🌦️ entrenamiento por RÉGIMEN:")
+            print(por_regimen(correr(v, claves, "train")))
 
     print("\n================ CORDURA: PASEOS AL AZAR (aquí nada debería ganar) ================")
     za = []
