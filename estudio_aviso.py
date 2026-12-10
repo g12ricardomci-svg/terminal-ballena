@@ -124,7 +124,7 @@ VARIANTES = list(itertools.product(
     [2, 1],                    # confianza mínima (2 = 🟢 ALTA, la del bot)
     [True, False],             # solo riesgo verde (bot) / también amarillo
     [3, 4],                    # votos de rebote mínimos (3 = bot) / 4 de 4
-    ["giro", "sin giro"],      # esperar vela de giro (bot) / entrar ya
+    ["giro", "giro fuerte", "sin giro"],   # vela de giro (bot) / giro FUERTE (cierra arriba, con cuerpo) / entrar ya
     ["bot", "1R", "2R", "3R"],  # TP
     ["bot", "1ATR", "2ATR"],   # SL
     ["ambos", "rebote", "tendencia"],
@@ -140,10 +140,19 @@ def operaciones(F, df, sp, v, dir_azar=None):
     elif cual == "tendencia":
         ld = np.where(ld == -1, -1, 0)
     d, sl, tp = plan(F, ld, tpm, slm)
-    gok = np.where(d > 0, F.giro_up, np.where(d < 0, F.giro_dn, False)) if giro == "giro" else np.ones(len(F), bool)
-    ent = episodios(ld, d, gok)
     h, l, c = (df[k].to_numpy(float) for k in ("high", "low", "close"))
+    o = df.open.to_numpy(float)
     ii = F.i.to_numpy()
+    gok = np.where(d > 0, F.giro_up, np.where(d < 0, F.giro_dn, False)) if giro != "sin giro" else np.ones(len(F), bool)
+    if giro == "giro fuerte":
+        # 🕯️ calidad de la vela de giro (observación del usuario, 10-dic-2026: un doji con mecha larga es RECHAZO):
+        # compra = cierra en el 40 % de arriba de la vela · venta = en el 40 % de abajo · y cuerpo >= 30 % del rango
+        rng_ = np.maximum(h[ii] - l[ii], 1e-12)
+        pos = (c[ii] - l[ii]) / rng_
+        cuerpo = np.abs(c[ii] - o[ii]) / rng_
+        fuerte = (cuerpo >= 0.3) & np.where(d > 0, pos >= 0.6, np.where(d < 0, pos <= 0.4, False))
+        gok = gok & fuerte
+    ent = episodios(ld, d, gok)
     out = []
     for k in ent:
         dd = d[k]
@@ -194,7 +203,7 @@ def main():
             if df is None or len(df) < VENTANA + 300:
                 print(f"  {nombre} {tf}: sin datos suficientes", flush=True)
                 continue
-            df = df[["open", "high", "low", "close"]].astype(float)
+            df = df[["open", "high", "low", "close"]].astype(float)  # open: para la calidad de la vela
             print(f"  {nombre} {tf}: {len(df)} velas desde {df.index[0]:%Y-%m-%d} · spread {sp}", flush=True)
             datos[(nombre, tf)] = (df, sp)
             tareas.append((nombre, tf, df))
