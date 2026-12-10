@@ -198,3 +198,18 @@ def test_medir_como_tradingview():
     assert x["close"] == df.close.iloc[-1]                                                         # precio de ahora
     l, c = df.low.to_numpy(), df.close.to_numpy()
     assert x["giro_up"] == (l[-1] < l[-2] and c[-1] > l[-2])
+
+
+def test_resultado_cumplio_o_fallo():
+    idx = pd.date_range("2026-01-01", periods=6, freq="15min", tz="UTC")
+    df = pd.DataFrame({"open": 100.0, "high": [101, 101, 102, 103, 106, 101], "low": [99, 99, 99.5, 100, 101, 95],
+                       "close": 100.0}, index=idx)
+    ab = {"t": str(idx[1]), "dir": 1, "entrada": 100.0, "sl": 98.0, "tp": 105.0, "cuando": "01-Jan 00:15"}
+    assert be.revisar_abierto(ab, df) == ("tp", 105.0, 3)           # compra: toca TP antes que SL
+    assert be.revisar_abierto(dict(ab, tp=110.0), df) == ("sl", 98.0, 4)
+    assert be.revisar_abierto(dict(ab, t=str(idx[3]), tp=110.0, sl=90.0), df) is None   # sigue abierto
+    v = dict(ab, dir=-1, sl=106.0, tp=99.0)                          # venta: vela que toca ambos = falló
+    assert be.revisar_abierto(v, df)[0] == "sl"
+    m = be.mensaje_resultado("Oro (XAU)", "15m", ab, ("tp", 105.0, 3), {"g": 3, "p": 1})
+    assert "✅ SE CUMPLIÓ" in m and "+5.00%" in m and "3 ✅ · 1 ❌ (75% aciertos)" in m
+    assert "❌ FALLÓ" in be.mensaje_resultado("Oro (XAU)", "15m", ab, ("sl", 98.0, 4), {"g": 0, "p": 1})
