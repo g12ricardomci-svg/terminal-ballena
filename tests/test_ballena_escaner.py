@@ -123,12 +123,27 @@ def test_ronda_lecturas_solo_confianza_alta(monkeypatch):
     msgs, mem = [], Mem()
     kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", None, "metal")})
     envia = lambda m, mandar=True: msgs.append(m)
-    assert be.ronda_lecturas(mem, envia, **kw) == 3          # 5m, 15m y 1H
+    hay_giro = {"v": False}
+    monkeypatch.setattr(be, "giro", lambda x, d: hay_giro["v"])
+    assert be.ronda_lecturas(mem, envia, **kw) == 0          # lectura clara pero SIN vela de giro: espera
+    hay_giro["v"] = True
+    datos["df"] = velas(e[1:] - 0.8 * e[:-1], inicio="2026-01-01 00:30")
+    assert be.ronda_lecturas(mem, envia, **kw) == 3          # vela de giro: avisa en 5m, 15m y 1H
     m = msgs[0]
-    assert "SL " in m and "TP " in m and "CONFIANZA 🟢 ALTA" in m and "votos de rebote" in m and "QUÉ HACER" in m and "15m:" in m and "1H:" in m
+    assert "SL " in m and "TP " in m and "CONFIANZA 🟢 ALTA" in m and "votos" in m and "ahora" in m and "vela de giro" in m
+    assert "15m " in m and "1H " in m and len(m.splitlines()) <= 9                   # corto y ordenado
     assert be.ronda_lecturas(mem, envia, **kw) == 0          # misma vela: nada
     datos["df"] = velas(e[1:] - 0.8 * e[:-1], inicio="2026-01-01 01:00")
-    assert be.ronda_lecturas(mem, envia, **kw) == 0          # sigue igual: no repite
+    assert be.ronda_lecturas(mem, envia, **kw) == 0          # mismo episodio: no repite
+
+
+def test_vela_de_giro():
+    x = {"giro_up": True, "giro_dn": False}
+    assert be.giro(x, 1) and not be.giro(x, -1) and not be.giro(x, 0)
+    df = velas(np.random.default_rng(3).normal(0, 0.001, 1200))
+    y = be.medir_tv(df)
+    l, h, c = df.low.to_numpy(), df.high.to_numpy(), df.close.to_numpy()
+    assert y["giro_up"] == (l[-1] < l[-2] and c[-1] > l[-2]) and y["giro_dn"] == (h[-1] > h[-2] and c[-1] < h[-2])
 
 
 def test_solo_riesgo_verde_y_mercados():

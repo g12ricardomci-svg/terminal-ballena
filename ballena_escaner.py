@@ -77,7 +77,9 @@ def medir_tv(df, n=N_ESC, base=N_BASE):
             "vol": vol, "panico": float(pp[-1]), "panico_ant": float(pp[-2]),
             "media50": m50, "dir_t": dir_t, "dist_m": float((c[-1] - m50) / atr_w.iloc[-1]) if atr_w.iloc[-1] > 0 else 0.0,
             "close": float(c[-1]), "atr": float(atr_w.iloc[-1]), "max50": float(h[-50:].max()), "min50": float(l[-50:].min()),
-            "max20": float(h[-20:].max()), "min20": float(l[-20:].min())}
+            "max20": float(h[-20:].max()), "min20": float(l[-20:].min()),
+            # 🔁 VELA DE GIRO de la última vela cerrada: barre el extremo de la anterior y cierra de vuelta
+            "giro_up": bool(l[-1] < l[-2] and c[-1] > l[-2]), "giro_dn": bool(h[-1] > h[-2] and c[-1] < h[-2])}
 
 
 def votos(x):
@@ -378,6 +380,43 @@ def plan_txt(p):
     return t
 
 
+def giro(x, d):
+    """🔁 ¿La última vela cerrada es una vela de giro a favor de d? (compra: barre el mínimo anterior y cierra arriba
+    de él · venta: barre el máximo anterior y cierra abajo). Es el "DESDE DÓNDE": se entra al cierre de esa vela."""
+    return bool(x.get("giro_up") if d > 0 else x.get("giro_dn") if d < 0 else False)
+
+
+def corto(x):
+    """Icono corto de una temporalidad: 🔄▲ rebote al alza · 🔄▼ · 📈▲ / 📉▼ tendencia · ⚖️ sin fuerza."""
+    if not x:
+        return "—"
+    i, dt, dm = indice(x), x.get("dir_t", 0), x.get("dist_m", 0.0)
+    if i <= -20:
+        return "🔄" + ("↔" if abs(dm) < 0.5 else "▼" if dm > 0 else "▲")
+    if i >= 20 and dt:
+        return "📈▲" if dt > 0 else "📉▼"
+    return "⚖️"
+
+
+def mensaje_lectura(nombre, tf, x, lado, p, xs=None):
+    """📲 Mensaje CORTO y ordenado (pedido del usuario, 10-dic-2026)."""
+    c = p["entrada"]
+    pct = lambda v: f"{(v / c - 1) * 100:+.2f}%"
+    v, flecha = votos(x), "▲" if p["dir"] > 0 else "▼"
+    t = (f"🐋 {nombre.upper()} · {TF_NOM.get(tf, tf)} · CONFIANZA {CONF_TXT[confianza(x)]}\n"
+         + (f"🔄 REBOTE {flecha} · {v}/4 votos" if lado == 1 else f"📈 TENDENCIA {flecha} · {4 - v}/4 votos") + "\n"
+         f"📍 {'🟢 COMPRA' if p['dir'] > 0 else '🔴 VENTA'} ahora {_px(c)} (vela de giro ✅)\n"
+         f"🛑 SL {_px(p['sl'])} ({pct(p['sl'])})\n"
+         f"✅ TP {_px(p['tp'])} ({pct(p['tp'])}) · R:R 1:{p['rr']:.1f}")
+    if p.get("tp2") is not None:
+        t += f"\n✅ TP2 {_px(p['tp2'])} ({pct(p['tp2'])})"
+    if xs:
+        t += "\n🕐 " + " · ".join(f"{TF_NOM.get(k, k)} {corto(y)}" for k, y in xs.items())
+    if p["rr"] < 1:
+        t += "\n⚠️ TP más cerca que el SL: mejor lote mínimo o esperar"
+    return t + "\n⚠️ Lote mínimo (el índice aún no pasó el examen)"
+
+
 def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, tfs=TF_LECTURAS):
     """🟢 Avisos de lectura clara con confianza ALTA, por mercado y temporalidad (velas cerradas)."""
     import ballena_dorada as bd
@@ -408,20 +447,24 @@ def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres
                 x = medir_tv(df)
                 lado = lectura_clara(x)
                 if lado == 0:
-                    e["lado"] = 0
+                    e["lado"], e["hecho"] = 0, False
                     continue
-                if lado == e["lado"] or e["n"] - e["env"] < ESPERA_VELAS:
-                    e["lado"] = lado
+                if lado != e["lado"]:                     # empieza un episodio nuevo
+                    e["lado"], e["hecho"] = lado, False
+                if e.get("hecho"):                        # ya se avisó en este episodio
                     continue
-                e["lado"], e["env"] = lado, e["n"]
-                v = votos(x)
-                cab = (f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({TF_NOM.get(tf, tf)}) · CONFIANZA {CONF_TXT[confianza(x)]}\n"
-                       + (f"🔄 REBOTE claro · {v}/4 votos de rebote" if lado == 1 else f"📈 TENDENCIA clara · {4 - v}/4 votos de tendencia")
-                       + f" · índice {indice(x):+.0f}\n")
-                multi = multi_tf({t2: dfs[t2] for t2 in tfs})
-                enviar(cab + plan_txt(plan_lectura(x, lado)) + "\n" + texto(x, 0, multi).replace(f"🧭 {consejo(modo(x), 0, x['panico'] >= P_PANICO)}",
-                                                        f"🧭 QUÉ HACER: {que_hacer_lectura(x, lado)}")
-                       + "\n⚠️ El índice es un resumen: todavía no pasó el examen con precios reales como señal.", mandar)
+                p = plan_lectura(x, lado)
+                # 📍 DESDE DÓNDE: solo se avisa al cierre de una VELA DE GIRO a favor (y con espera mínima)
+                if not p or not giro(x, p["dir"]) or e["n"] - e["env"] < ESPERA_VELAS:
+                    continue
+                e["hecho"], e["env"] = True, e["n"]
+                xs = {}
+                for t2 in tfs:
+                    try:
+                        xs[t2] = medir_tv(dfs[t2]) if dfs[t2] is not None else None
+                    except Exception:  # noqa: BLE001
+                        xs[t2] = None
+                enviar(mensaje_lectura(nombre, tf, x, lado, p, xs), mandar)
                 n_env += 1
             except Exception as ex:  # noqa: BLE001
                 print(f"  ! 🟢 Escáner {nombre} {tf}: {ex}", flush=True)
