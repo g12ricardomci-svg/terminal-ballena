@@ -15,8 +15,12 @@
 //     • Autocorrelación (lag 1, 200 velas): < 0 rebote · > 0 tendencia
 //     • Eficiencia de Kaufman (20 velas): 0 = serrucho · 1 = línea recta
 //     • Entropía de permutación (orden 3, 200 velas): 1 = azar puro · más baja = hay orden
+//          y comparada con SU PROPIA MEDIANA de 500 velas (lo que recomienda la literatura, no un número fijo)
 //     • Volatilidad relativa: ATR 14 / su mediana de 500 velas (>1,5 agitado · <0,7 comprimido)
-//     MODO: votos de rebote (Hurst<0, VR<1, autocorr<0, eficiencia<0,3): 3-4 🔄 REBOTE · 2 ⚖️ MIXTO · 0-1 📈 TENDENCIA
+//     • RÉGIMEN 😌 CALMA ↔ 😰 PÁNICO: modelo oculto de Markov de 2 estados (HMM) FILTRADO, vela a vela, solo con el
+//       pasado (sin la trampa del "suavizado" que mira el futuro). Sirve para cuidar el riesgo, no para entrar.
+//     MODO: votos de rebote (Hurst<0, VR<1, autocorr<0, eficiencia bajo su mediana): 3-4 🔄 REBOTE · 2 ⚖️ MIXTO · 0-1 📈 TENDENCIA
+//     El CRT es de REVERSIÓN (le conviene 🔄). El ⭐ COMBO es de TENDENCIA (le conviene 📈).
 //
 //  📊 EXAMEN CON PRECIOS REALES (10-dic-2026, 19 mercados, 1H, hasta 2025 | 2026-1 | 2026-2, control del azar):
 //     • El CRT solo NO ganó: TP 2R −0,15R | −0,18R | −0,19R. Es CONTEXTO, no señal (lote mínimo).
@@ -38,6 +42,7 @@ nEsc     = input.int(512, "Ventana (velas)", options = [256, 512], group = G1,
      tooltip = "512 = como el examen. Con menos velas el Hurst se equivoca más (sesgo de muestra pequeña).")
 diasCalc = input.int(45, "Calcular los últimos N días (rendimiento)", minval = 5, maxval = 400, group = G1)
 fondo    = input.bool(true, "Colorear el fondo según el modo", group = G1)
+pPanico  = input.float(0.7, "Régimen: probabilidad para llamar PÁNICO", minval = 0.5, maxval = 0.95, step = 0.05, group = G1)
 
 G2 = "📐 CRT"
 verCRT   = input.bool(true, "Dibujar rango, objetivo y operación", group = G2)
@@ -66,6 +71,19 @@ escaner(int N) =>
     float erV  = math.abs(close - close[20]) / math.sum(math.abs(close - close[1]), 20)
     float atrS = ta.sma(ta.tr(true), 14)
     float volV = atrS / ta.median(atrS, 500)
+    float erMed = ta.median(erV, 500)                       // la eficiencia "normal" de ESTE mercado
+    // ── RÉGIMEN: HMM de 2 estados (calma σ baja / pánico σ alta), filtro hacia adelante (solo pasado)
+    float ret = math.log(close / close[1])
+    float sigB = ta.stdev(ret, 500)
+    var float pPan = 0.1
+    if not na(ret) and sigB > 0
+        float s1 = 0.7 * sigB
+        float s2 = 2.2 * sigB
+        float prior = pPan * 0.97 + (1 - pPan) * 0.01       // el pánico dura; la calma rara vez salta a pánico
+        float L1 = math.exp(-ret * ret / (2 * s1 * s1)) / s1
+        float L2 = math.exp(-ret * ret / (2 * s2 * s2)) / s2
+        float den = prior * L2 + (1 - prior) * L1
+        pPan := den > 0 ? prior * L2 / den : pPan
     bool calc = bar_index > N + 25 and time >= timenow - diasCalc * 86400000.0
     if calc
         // retornos logarítmicos, del más viejo (j = 0) al más nuevo (j = N - 1)
@@ -169,20 +187,22 @@ escaner(int N) =>
                 float p = cq / float(totP)
                 H -= p * math.log(p)
         ent := H / math.log(6)
-    [hAdj, vr, ac, erV, ent, volV]
+    [hAdj, vr, ac, erV, ent, volV, erMed, pPan]
 
 escanerCerrado(int N) =>
-    [h0, v0, a0, e0, n0, o0] = escaner(N)
-    [h0[1], v0[1], a0[1], e0[1], n0[1], o0[1]]          // solo la vela YA CERRADA: no repinta
+    [h0, v0, a0, e0, n0, o0, m0, p0] = escaner(N)
+    [h0[1], v0[1], a0[1], e0[1], n0[1], o0[1], m0[1], p0[1]]   // solo la vela YA CERRADA: no repinta
 
-[hu, vr, ac, er, ent, vol] = request.security(syminfo.tickerid, tfEsc, escanerCerrado(nEsc), lookahead = barmerge.lookahead_on)
+[hu, vr, ac, er, ent, vol, erMed, pPan] = request.security(syminfo.tickerid, tfEsc, escanerCerrado(nEsc), lookahead = barmerge.lookahead_on)
 
-bool hayEsc = not na(hu) and not na(vr) and not na(ac) and not na(er)
-int votos = hayEsc ? (hu < 0 ? 1 : 0) + (vr < 1 ? 1 : 0) + (ac < 0 ? 1 : 0) + (er < 0.3 ? 1 : 0) : -1
+bool hayEsc = not na(hu) and not na(vr) and not na(ac) and not na(er) and not na(erMed)
+int votos = hayEsc ? (hu < 0 ? 1 : 0) + (vr < 1 ? 1 : 0) + (ac < 0 ? 1 : 0) + (er < erMed ? 1 : 0) : -1
+bool panico = not na(pPan) and pPan >= pPanico
+string regTxt = na(pPan) ? "—" : panico ? "😰 PÁNICO" : "😌 CALMA"
 int modo = votos < 0 ? 0 : votos >= 3 ? 1 : votos <= 1 ? -1 : 2         // 1 rebote · -1 tendencia · 2 mixto
 string modoTxt = modo == 1 ? "🔄 REBOTE" : modo == -1 ? "📈 TENDENCIA" : modo == 2 ? "⚖️ MIXTO" : "⏳ calculando"
 color modoCol = modo == 1 ? color.aqua : modo == -1 ? color.orange : modo == 2 ? color.yellow : color.gray
-bgcolor(fondo and modo == 1 ? color.new(color.aqua, 95) : fondo and modo == -1 ? color.new(color.orange, 95) : na,
+bgcolor(fondo and panico ? color.new(color.red, 93) : fondo and modo == 1 ? color.new(color.aqua, 95) : fondo and modo == -1 ? color.new(color.orange, 95) : na,
      title = "Fondo según la naturaleza")
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── 📐 CRT
@@ -255,8 +275,9 @@ float riesgo = crtDir > 0 ? math.max(close - (low - 0.1 * atr), 0.2 * atr) : mat
 float slS = close - crtDir * riesgo
 float tpS = close + 2 * crtDir * riesgo
 
-consejo(int m, float dirc) =>
-    dirc == 0 ? "⏳ Sin rango CRT activo: no hay nada que operar con el CRT. Espera." :
+consejo(int m, float dirc, bool pan) =>
+    pan ? "😰 Régimen de PÁNICO: el riesgo manda. Si operas, lote mínimo y SL más amplio; mejor esperar a que vuelva la calma." :
+     dirc == 0 ? "⏳ Sin rango CRT activo. " + (m == -1 ? "Naturaleza en TENDENCIA: es terreno del ⭐ COMBO." : "Espera.") :
      m == 1 ? "🔄 La naturaleza REBOTA y el CRT busca reversión: van de acuerdo. Espera la vela ↩ hacia el objetivo, lote mínimo." :
      m == -1 ? "📈 La naturaleza SIGUE TENDENCIA: el CRT va contra la corriente. Mejor no entrar; si entras, lote mínimo y SL estricto." :
      m == 2 ? "⚖️ Naturaleza MIXTA: solo con una vela ↩ clara y lote mínimo." : "⏳ Escáner calculando."
@@ -278,7 +299,7 @@ if senal
         alert("📐 CRT " + (crtDir > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " · " + syminfo.ticker + " (" + timeframe.period + ") · rango " + crtSrc +
              "\nEntrada " + str.tostring(close, format.mintick) + " · SL " + str.tostring(slS, format.mintick) + " (" + pctTxt(slS, close) +
              ") · TP " + str.tostring(tpS, format.mintick) + " (" + pctTxt(tpS, close) + ")" +
-             "\n🔬 Naturaleza: " + modoTxt + " (" + str.tostring(votos) + "/4 votos de rebote)\n🧭 " + consejo(modo, crtDir) +
+             "\n🔬 Naturaleza: " + modoTxt + " (" + str.tostring(votos) + "/4 votos de rebote) · Régimen " + regTxt + "\n🧭 " + consejo(modo, crtDir, panico) +
              "\n⚠️ El CRT no pasó el examen solo: lote mínimo.", alert.freq_once_per_bar_close)
 
 // Rango y objetivo
@@ -288,7 +309,7 @@ plot(verCRT and crtDir != 0 ? crtObj : na, "🎯 Objetivo del rango", color.new(
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────── CUADRO
 lect(float x, float corte, string bajo, string alto) => na(x) ? "—" : x < corte ? bajo : alto
-var table tb = table.new(posTb, 3, 13, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tb = table.new(posTb, 3, 14, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celda(int f, string a, string b, string c, color cb) =>
     table.cell(tb, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tb, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -303,17 +324,20 @@ if barstate.islast
          na(vr) ? color.gray : vr < 1 ? color.aqua : color.orange)
     celda(3, "Autocorrelación", na(ac) ? "—" : str.tostring(ac, fmt3), lect(ac, 0, "🔄 vela contra vela", "📈 vela sigue a vela"),
          na(ac) ? color.gray : ac < 0 ? color.aqua : color.orange)
-    celda(4, "Eficiencia", na(er) ? "—" : str.tostring(er, "0.00"), na(er) ? "—" : er < 0.3 ? "〰️ serrucho" : er < 0.6 ? "↗️ avance normal" : "🚀 línea recta",
-         na(er) ? color.gray : er < 0.3 ? color.aqua : color.orange)
+    celda(4, "Eficiencia", na(er) ? "—" : str.tostring(er, "0.00") + " (normal " + str.tostring(erMed, "0.00") + ")",
+         na(er) or na(erMed) ? "—" : er < erMed ? "〰️ más serrucho que lo normal" : er < 2 * erMed ? "↗️ más directo que lo normal" : "🚀 línea recta",
+         na(er) or na(erMed) ? color.gray : er < erMed ? color.aqua : color.orange)
     celda(5, "Entropía", na(ent) ? "—" : str.tostring(ent, "0.000"), na(ent) ? "—" : ent >= 0.99 ? "🎲 casi azar puro" : ent >= 0.97 ? "🧩 algo de orden" : "🧠 mucho orden",
          na(ent) ? color.gray : ent >= 0.99 ? color.gray : color.lime)
     celda(6, "Volatilidad", na(vol) ? "—" : "×" + str.tostring(vol, "0.00"), na(vol) ? "—" : vol > 1.5 ? "🌪️ agitado: SL más amplio, lote menor" : vol < 0.7 ? "😴 comprimido: suele venir ruptura" : "🙂 normal",
          na(vol) ? color.gray : vol > 1.5 ? color.red : vol < 0.7 ? color.yellow : color.white)
+    celda(13, "Régimen (HMM)", regTxt, na(pPan) ? "" : "prob. de pánico " + str.tostring(pPan * 100, "0") + "% · " +
+         (panico ? "cuida el riesgo" : "riesgo normal"), panico ? color.red : color.lime)
     celda(7, "📐 CRT", crtDir > 0 ? "🟢 COMPRAS" : crtDir < 0 ? "🔴 VENTAS" : okCRT ? "sin rango activo" : "usa un gráfico ≤ 1H",
          crtDir != 0 ? "rango " + crtSrc + " · objetivo " + str.tostring(crtObj, format.mintick) : "", crtDir > 0 ? color.lime : crtDir < 0 ? color.red : color.gray)
     celda(8, "Activación", revMarca ? "↩ AHORA" : "esperando ↩", crtDir != 0 ? (crtDir > 0 ? "barre el mínimo de la vela anterior y cierra arriba" : "barre el máximo de la vela anterior y cierra abajo") : "",
          revMarca ? color.fuchsia : color.gray)
-    celda(9, "🧭 QUÉ HACER", "", consejo(modo, crtDir), color.white)
+    celda(9, "🧭 QUÉ HACER", "", consejo(modo, crtDir, panico), color.white)
     celda(10, "Filtro", filtro, "", color.gray)
     celda(11, "📊 Examen real", "19 mercados", "El escáner describe, pero no mejoró al CRT (2026). El CRT es contexto: lote mínimo.", color.gray)
     celda(12, "⭐ Validado", "COMBO 1H", "La única señal que pasó el examen (indicador Jefa · Decisión).", color.yellow)
