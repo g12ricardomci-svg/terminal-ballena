@@ -125,7 +125,7 @@ def test_ronda_lecturas_solo_confianza_alta(monkeypatch):
     envia = lambda m, mandar=True: msgs.append(m)
     assert be.ronda_lecturas(mem, envia, **kw) == 3          # 5m, 15m y 1H
     m = msgs[0]
-    assert "CONFIANZA ALTA" in m and "votos de rebote" in m and "QUÉ HACER" in m and "15m:" in m and "1H:" in m
+    assert "CONFIANZA 🟢 ALTA" in m and "votos de rebote" in m and "QUÉ HACER" in m and "15m:" in m and "1H:" in m
     assert be.ronda_lecturas(mem, envia, **kw) == 0          # misma vela: nada
     datos["df"] = velas(e[1:] - 0.8 * e[:-1], inicio="2026-01-01 01:00")
     assert be.ronda_lecturas(mem, envia, **kw) == 0          # sigue igual: no repite
@@ -140,3 +140,9 @@ def test_solo_riesgo_verde_y_mercados():
     assert be.lectura_clara(dict(x, panico=0.9)) == 0       # pánico: no avisa
     import ballena_analista as a
     assert not set(a.ESCANER_FUERA) & set(a.ESCANER_MERCADOS) and len(a.ESCANER_MERCADOS) == 15
+
+
+def test_confianza_media_tambien():
+    x = {"hurst": -0.05, "vr": 0.9, "ac": -0.03, "er": 0.1, "er_med": 0.2, "ent": 0.999, "vol": 1.0,
+         "panico": 0.05, "dir_t": 1, "dist_m": 1.0, "media50": 100.0}
+    assert be.confianza(x) == 1 and be.votos(x) == 4 and be.lectura_clara(x) == 1

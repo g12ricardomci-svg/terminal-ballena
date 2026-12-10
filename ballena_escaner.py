@@ -302,12 +302,13 @@ def ronda_panico(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(
 # (3/4 o 4/4 de rebote · 1/4 o 0/4 = tendencia) y el índice dice lo mismo. Un aviso por episodio, con espera mínima.
 TF_LECTURAS = ("5m", "15m", "1h")   # 5m vuelto a poner a pedido del usuario (10-dic-2026)
 ESPERA_VELAS = 24          # mínimo de velas entre dos avisos del mismo mercado y temporalidad
+CONF_MIN = 1               # pedido del usuario (10-dic-2026): también confianza 🟡 MEDIA (2 = solo ALTA)
 SOLO_RIESGO_VERDE = True   # pedido del usuario (10-dic-2026): solo avisar con riesgo 🟢 NORMAL (sin pánico ni vol. rara)
 
 
 def lectura_clara(x):
     """1 = rebote claro · -1 = tendencia clara · 0 = no avisar."""
-    if not x or confianza(x) != 2 or (SOLO_RIESGO_VERDE and riesgo(x) != 0):
+    if not x or confianza(x) < CONF_MIN or (SOLO_RIESGO_VERDE and riesgo(x) != 0):
         return 0
     v, m = votos(x), modo(x)
     if v >= 3 and m == 1:
@@ -367,7 +368,7 @@ def ronda_lecturas(mem, enviar, mandar=True, ahora=None, registrar=None, nombres
                     continue
                 e["lado"], e["env"] = lado, e["n"]
                 v = votos(x)
-                cab = (f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({TF_NOM.get(tf, tf)}) · 🟢 CONFIANZA ALTA\n"
+                cab = (f"🐋🔬 BALLENA ESCÁNER · {nombre.upper()} ({TF_NOM.get(tf, tf)}) · CONFIANZA {CONF_TXT[confianza(x)]}\n"
                        + (f"🔄 REBOTE claro · {v}/4 votos de rebote" if lado == 1 else f"📈 TENDENCIA clara · {4 - v}/4 votos de tendencia")
                        + f" · índice {indice(x):+.0f}\n")
                 multi = multi_tf({t2: dfs[t2] for t2 in tfs})
