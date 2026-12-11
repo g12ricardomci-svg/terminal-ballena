@@ -348,3 +348,22 @@ def test_velas_japonesas_en_avisos():
     op = dict(regla="F6", m="Oro (XAU)", d=1, e=100.0, sl=98.0, tp=106.0, vela="🕯️ Vela: Martillo ▲ ✅ a favor")
     assert bt.mensaje_entrada(bt.REGLAS["F6"], op).endswith("🕯️ Vela: Martillo ▲ ✅ a favor")
     assert "🕯️" not in bt.mensaje_entrada(bt.REGLAS["F6"], dict(op, vela=""))
+
+
+def test_velas_aviso_propio():
+    """🔔 Aviso de cada patrón: naturaleza, dirección, hasta dónde (2 zonas) y dónde se anula."""
+    import pandas as pd
+
+    import velas_japonesas as vj
+    g = np.random.default_rng(12)
+    c = 2600 * np.exp(np.cumsum(g.normal(0, 0.004, 1500)))
+    o = np.r_[c[0], c[:-1]] * (1 + g.normal(0, 0.002, 1500))
+    df = pd.DataFrame({"open": o, "high": np.maximum(o, c) * 1.002, "low": np.minimum(o, c) * 0.998, "close": c},
+                      index=pd.date_range("2025-01-01", periods=1500, freq="h", tz="UTC"))
+    msgs = [m for m in (vj.aviso(df.iloc[:j], "Oro (XAU)", "1H", tend=1) for j in range(1200, 1500)) if m]
+    assert msgs
+    for m in msgs:
+        assert "PATRÓN DE VELAS" in m and "zona" in m and "Se anula" in m and ("▲" in m or "▼" in m)
+        e = float(m.split("Precio ")[1].split("\n")[0].replace(",", ""))
+        z1 = float(m.split("1ª zona ")[1].split(" ")[0].replace(",", ""))
+        assert (z1 > e) == ("▲" in m.split("\n")[1])          # sube si es alcista, baja si es bajista

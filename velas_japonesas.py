@@ -123,3 +123,87 @@ def linea(df, d_op=0):
         return f"🕯️ Vela: {nom} ◆ (indecisión)"
     fav = "" if not d_op else (" ✅ a favor" if d == d_op else " ⚠️ en contra")
     return f"🕯️ Vela: {nom} {'▲' if d > 0 else '▼'}{fav} (solo referencia)"
+
+
+# ─────────── 🔔 aviso de cada patrón (pedido 11-dic-2026: "que den la alarma diciendo la naturaleza del patrón, si va
+# para arriba y hasta dónde sube o dónde baja"). Medida clásica del patrón: la ALTURA del patrón (máximo − mínimo de
+# sus velas, mínimo 1 ATR) proyectada desde el cierre = 1ª zona; el doble = 2ª zona. Se anula si cierra más allá del
+# extremo del patrón. Filtro "como dice el libro": los de giro solo al final de un movimiento en contra (EMA20) y los
+# de continuidad dentro del movimiento — así no avisa de cualquier vela suelta.
+_EXTRA_TIPO = {"Pin bar en soporte / resistencia": "giro", "Vela gigante (extenuación)": "giro",
+               "Vela grande que sale de la consolidación": "continuidad"}
+
+
+def analizar(df):
+    """dict del patrón en la última vela cerrada (nom, d, n, tipo, hi, lo, atr, ok_libro) · indecisión → d=0 · o None."""
+    import estudio_libro_velas as lv
+    import estudio_manual_velas as mv
+    x = df.iloc[-120:]
+    o, h, l, c = (x[n].to_numpy(float) for n in ("open", "high", "low", "close"))
+    if len(c) < 40:
+        return None
+    tr = np.maximum(h - l, np.maximum(np.abs(h - np.r_[np.nan, c[:-1]]), np.abs(l - np.r_[np.nan, c[:-1]])))
+    a = float(pd.Series(tr).ewm(alpha=1 / 14, adjust=False).mean().iloc[-1])
+    hallado = None
+    for fn in (lv.patrones_alcistas, mv.patrones_manual):
+        A, B = fn(o, h, l, c), fn(-o, -l, -h, -c)
+        for clave in A:
+            for d, P in ((1, A), (-1, B)):
+                if P[clave][0][-1]:
+                    hallado = (nombre(clave, d), d, P[clave][1], P[clave][2])
+                    break
+            if hallado:
+                break
+        if hallado:
+            break
+    if not hallado:
+        for clave, D in extras(o, h, l, c).items():
+            if D[-1]:
+                hallado = (clave, int(D[-1]), 1, _EXTRA_TIPO[clave])
+                break
+    if not hallado:
+        n0 = indecision(o, h, l, c)[-1]
+        return dict(nom=n0, d=0, n=1, tipo="indecisión", hi=h[-1], lo=l[-1], atr=a, ok_libro=False) if n0 else None
+    nom, d, n, tipo = hallado
+    cs = pd.Series(c)
+    e20 = cs.ewm(span=20, adjust=False).mean()
+    mov = np.where((cs < e20) & (e20 < e20.shift(5)), -1, np.where((cs > e20) & (e20 > e20.shift(5)), 1, 0))
+    antes = mov[-n - 1]
+    ok = (antes == -d) if tipo == "giro" else (antes == d)
+    return dict(nom=nom, d=d, n=n, tipo=tipo, hi=float(h[-n:].max()), lo=float(l[-n:].min()), atr=a, ok_libro=bool(ok))
+
+
+def _px(x):
+    return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
+
+
+def aviso(df, mercado, tf, tend=0, solo_libro=True):
+    """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""
+    try:
+        P = analizar(df)
+    except Exception:  # noqa: BLE001
+        return ""
+    if not P or P["d"] == 0 or (solo_libro and not P["ok_libro"]):
+        return ""
+    d, e = P["d"], float(df.close.iloc[-1])
+    alto = max(P["hi"] - P["lo"], P["atr"])
+    z1, z2 = e + d * alto, e + d * 2 * alto
+    anula = P["lo"] if d > 0 else P["hi"]
+    pct = lambda x: f"{(x / e - 1) * 100:+.2f}%"
+    if P["tipo"] == "giro":
+        nat = (f"GIRO {'ALCISTA ▲' if d > 0 else 'BAJISTA ▼'}: tras una {'caída' if d > 0 else 'subida'}, los "
+               f"{'compradores' if d > 0 else 'vendedores'} toman el control → el precio suele {'subir' if d > 0 else 'bajar'}")
+    else:
+        nat = (f"CONTINUIDAD {'ALCISTA ▲' if d > 0 else 'BAJISTA ▼'}: el movimiento sigue → el precio suele "
+               f"seguir {'subiendo' if d > 0 else 'bajando'}")
+    fav = "" if not tend else ("\n✅ A favor de la tendencia (lo que mejor funcionó)" if tend == d
+                               else "\n⚠️ En contra de la tendencia: más riesgo")
+    return (f"🕯️ PATRÓN DE VELAS · {mercado} · {tf}\n"
+            f"{P['nom']} {'▲' if d > 0 else '▼'}\n"
+            f"📖 {nat}\n"
+            f"📍 Precio {_px(e)}\n"
+            f"🎯 {'Hasta dónde sube' if d > 0 else 'Hasta dónde baja'} (medida del patrón): 1ª zona {_px(z1)} ({pct(z1)}) · "
+            f"2ª zona {_px(z2)} ({pct(z2)})\n"
+            f"🛑 Se anula si cierra {'bajo' if d > 0 else 'sobre'} {_px(anula)} ({pct(anula)})"
+            f"{fav}\n"
+            f"⚠️ Patrón solo: referencia, no pasó el examen. Mejor si coincide con una regla validada.")

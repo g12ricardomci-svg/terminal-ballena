@@ -87,6 +87,12 @@ REGLAS = {
 # una línea con el patrón de velas japonesas de esa vela (los 15 del libro + 27 del Manual + DB Investing + indecisión),
 # a favor o en contra. Solo información: NINGÚN patrón pasó el examen solo, así que no generan avisos propios.
 VELAS_EN_AVISOS = True
+# 🔔 Y además un AVISO PROPIO por cada patrón (pedido 11-dic-2026: "que den la alarma diciendo la naturaleza de ese
+# patrón, si va para arriba y hasta dónde sube o dónde baja"). En velas de 1H ya cerradas, uno por mercado y vela,
+# solo "como dice el libro" (giro tras un movimiento en contra / continuidad dentro del movimiento). Objetivos = la
+# medida del patrón (su altura proyectada ×1 y ×2). Se apaga con False.
+VELAS_AVISOS = True
+VELAS_AVISOS_TF = "1h"
 FX_PARES = {"EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "AUD/USD": "AUDUSD=X", "USD/JPY": "JPY=X",
             "USD/CAD": "CAD=X", "USD/CHF": "CHF=X", "NZD/USD": "NZDUSD=X", "EUR/JPY": "EURJPY=X", "GBP/JPY": "GBPJPY=X",
             "EUR/CHF": "EURCHF=X", "EUR/AUD": "EURAUD=X", "GBP/CHF": "GBPCHF=X", "CAD/JPY": "CADJPY=X",
@@ -686,6 +692,24 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     else:
                         marc = [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]
                     enviar(mensaje_cierre(op, r, marc), mandar)
+        # 1b) 🕯️ aviso de cada patrón de velas (vela de 1H nueva)
+        if VELAS_AVISOS and dfs.get(VELAS_AVISOS_TF) is not None and len(dfs[VELAS_AVISOS_TF]) > 300:
+            dv = dfs[VELAS_AVISOS_TF]
+            kv, tv = f"VELA|{nombre}", str(dv.index[-1])
+            if est["visto"].get(kv) != tv:
+                est["visto"][kv] = tv
+                try:
+                    import velas_japonesas as vj
+                    cv = dv.close.astype(float)
+                    e2 = cv.ewm(span=200, adjust=False).mean()
+                    t2 = 1 if (cv.iloc[-1] > e2.iloc[-1] and e2.iloc[-1] > e2.iloc[-49]) else (
+                        -1 if (cv.iloc[-1] < e2.iloc[-1] and e2.iloc[-1] < e2.iloc[-49]) else 0)
+                    tend = t2 if t2 and _tend_htf(cv, "1D", 50, 5, dv.index[-1]) == t2 else 0
+                    mv_ = vj.aviso(dv.iloc[-300:], nombre, VELAS_AVISOS_TF.upper(), tend=tend)
+                    if mv_:
+                        enviar(mv_, mandar)
+                except Exception as ex:  # noqa: BLE001
+                    print(f"  ! 🕯️ Velas {nombre}: {ex}", flush=True)
         # 2) nuevas señales (solo con una vela nueva)
         for k, R in REGLAS.items():
             tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
