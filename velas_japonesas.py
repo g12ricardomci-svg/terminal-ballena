@@ -174,7 +174,9 @@ def analizar(df):
 
 
 def _px(x):
-    return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
+    """Precio con los decimales que hacen falta: Forex 1,08453 → 5 · USD/JPY 161,234 → 3 · índices y oro → 2."""
+    a = abs(x)
+    return f"{x:,.2f}" if a >= 1000 else f"{x:,.3f}" if a >= 20 else f"{x:.5f}"
 
 
 def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None):
