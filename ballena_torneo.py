@@ -103,6 +103,7 @@ VELAS_EN_AVISOS = True
 VELAS_AVISOS = True
 VELAS_AVISOS_TF = "1h"            # (antes: una sola temporalidad; ahora manda VELAS_AVISOS_TFS)
 VELAS_AVISOS_TFS = ("1h", "15m")  # temporalidades con aviso de patrón de velas (para quitar una, se saca de aquí)
+VELAS_PRECIO_BROKER = True        # 💱 oro: patrones con el precio del bróker (XAUUSD al contado), no PAXG
 VELAS_RESUMEN = True              # 🌙 resumen de los patrones del día cada noche
 VELAS_RESUMEN_HORA = 21          # hora Colombia del resumen
 VELAS_VELA_COMPLETA = True        # el aviso sale solo con la vela completa (armada con sus velas menores cerradas)
@@ -754,8 +755,21 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                         marc = [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]
                     enviar(mensaje_cierre(op, r, marc), mandar)
         # 1b) 🕯️ aviso de cada patrón de velas, en cada temporalidad de VELAS_AVISOS_TFS, al cerrar la vela
+        # 💱 donde hay una fuente con el precio del bróker (oro = XAUUSD al contado), los patrones se leen ahí
+        dfv, nota_v = dfs, None
+        if VELAS_PRECIO_BROKER and VELAS_AVISOS:
+            try:
+                import fuente_spot as fs
+                if nombre in fs.FUENTES:
+                    alt = {tf: fs.velas(nombre, tf, ahora=ahora) for tf in ("1h", "15m", "5m")}
+                    if all(v is not None for v in alt.values()):
+                        dfv, nota_v = alt, ""
+                    else:
+                        print(f"  ! 💱 {nombre}: sin precio del bróker, uso los datos de siempre", flush=True)
+            except Exception as exs:  # noqa: BLE001
+                print(f"  ! 💱 {nombre}: {exs}", flush=True)
         for tfv in (VELAS_AVISOS_TFS if VELAS_AVISOS else ()):
-            dv = dfs.get(tfv)
+            dv = dfv.get(tfv)
             if dv is None or len(dv) <= 300:
                 continue
             kv, tv = ("VELA|" if tfv == "1h" else f"VELA{tfv}|") + nombre, str(dv.index[-1])
@@ -764,7 +778,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             # la vela se arma con sus velas menores YA CERRADAS (1H = 4 de 15m · 15m = 3 de 5m): si Yahoo todavía no
             # trae la última, no se avisa nada y se vuelve a mirar en la próxima ronda, nunca con la vela a medias
             sub = _VELA_MENOR.get(tfv)
-            mn = dfs.get(sub) if sub else None
+            mn = dfv.get(sub) if sub else None
             if VELAS_VELA_COMPLETA and mn is not None and len(mn):
                 ini, fin = dv.index[-1], dv.index[-1] + pd.Timedelta(tfv)
                 if mn.index[-1] < fin - pd.Timedelta(sub):
@@ -785,7 +799,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                         -1 if (cv.iloc[-1] < e2.iloc[-1] and e2.iloc[-1] < e2.iloc[-49]) else 0)
                     tend = t2 if t2 and _tend_htf(cv, "1D", 50, 5, dv.index[-1]) == t2 else 0
                 else:
-                    tend = tend_triple(dv, h1)                    # 15m: tendencia triple (15m + 4H + diario)
+                    tend = tend_triple(dv, dfv.get("1h", h1))     # 15m: tendencia triple (15m + 4H + diario)
                 ahora_ = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
                 ahora_ = ahora_.tz_localize("UTC") if ahora_.tzinfo is None else ahora_
                 cierre = dv.index[-1] + pd.Timedelta(tfv)
@@ -793,7 +807,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 pl = []
                 mv_ = "" if tarde else vj.aviso(dv.iloc[-300:], nombre, tfv.upper(), tend=tend,
                                                 solo_tend=VELAS_SOLO_A_FAVOR, vela_t=dv.index[-1],
-                                                tf_delta=pd.Timedelta(tfv), plan=pl)
+                                                tf_delta=pd.Timedelta(tfv), plan=pl, nota_fuente=nota_v)
                 if tarde:
                     print(f"  🕯️ {nombre} {tfv}: vela de {dv.index[-1]} llegó tarde ({ahora_ - cierre}): no se avisa", flush=True)
                 if mv_:
@@ -809,7 +823,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 continue
             try:
                 import velas_japonesas as vj
-                av["estado"], ult = vj.seguir_plan(av, dfs.get(av["tf"]), dfs.get(_VELA_MENOR.get(av["tf"])))
+                av["estado"], ult = vj.seguir_plan(av, dfv.get(av["tf"]), dfv.get(_VELA_MENOR.get(av["tf"])))
                 av["ult"] = ult if ult is not None else av.get("ult")
             except Exception as ex:  # noqa: BLE001
                 print(f"  ! 🕯️ Seguir {nombre}: {ex}", flush=True)

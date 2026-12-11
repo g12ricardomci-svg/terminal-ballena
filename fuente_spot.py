@@ -1,0 +1,61 @@
+# -*- coding: utf-8 -*-
+"""
+💱 PRECIO COMO EL DEL BRÓKER (pedido 11-dic-2026: "mi bróker es Vantage y el que envía los mensajes es el bot, así que
+arréglalo"). El oro del bot venía de PAXG (~22 USD por debajo del XAUUSD de Vantage) y la vela no era la misma.
+Comparado con la vela de Vantage (11-dic, 18:00 UTC, máximo 3,726.99):
+    Hyperliquid XYZ-GOLD   3,727.70  (+0.71)   ← la más parecida: perpetuo que sigue al oro al contado
+    Bitget XAU/USDT        3,730.73  (+3.74)   ← respaldo
+    PAXG / XAUT            ~3,705    (−20)     ← la de antes
+    Yahoo GC=F (futuros)   3,749.40  (+22)
+Aquí se bajan las velas de esa fuente para los AVISOS DE PATRONES (vela, precio y objetivos como en Vantage).
+Si falla, el aviso sale con los datos de siempre y la nota de "usa las distancias".
+"""
+import time
+
+import pandas as pd
+
+# mercado → [(exchange de ccxt, símbolo), ...] en orden de preferencia
+FUENTES = {
+    "Oro (XAU)": [("hyperliquid", "XYZ-GOLD/USDC:USDC"), ("bitget", "XAU/USDT:USDT")],
+}
+NOMBRE = {"Oro (XAU)": "XAUUSD al contado"}
+_CACHE = {}
+_EX = {}
+
+
+def _ex(nombre):
+    if nombre not in _EX:
+        import ccxt
+        _EX[nombre] = getattr(ccxt, nombre)({"enableRateLimit": True})
+    return _EX[nombre]
+
+
+def velas(mercado, tf, n=1500, ahora=None):
+    """DataFrame (open, high, low, close, volume) con índice UTC, solo velas CERRADAS, o None si no hay fuente."""
+    if mercado not in FUENTES:
+        return None
+    ahora = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
+    ahora = ahora.tz_localize("UTC") if ahora.tzinfo is None else ahora
+    paso = pd.Timedelta(tf)
+    clave = (mercado, tf)
+    ult_cierre = ahora.floor(tf.replace("m", "min"))
+    if clave in _CACHE and _CACHE[clave][0] == ult_cierre and time.time() - _CACHE[clave][2] < 240:
+        return _CACHE[clave][1]
+    for ex_id, sym in FUENTES[mercado]:
+        try:
+            desde = int((ahora - n * paso).timestamp() * 1000)
+            raw = _ex(ex_id).fetch_ohlcv(sym, tf, since=desde, limit=n)
+            if not raw or len(raw) < 320:
+                continue
+            d = pd.DataFrame(raw, columns=["t", "open", "high", "low", "close", "volume"])
+            d.index = pd.to_datetime(d.t, unit="ms", utc=True)
+            d = d.drop(columns="t").astype(float)
+            d = d[~d.index.duplicated(keep="last")].sort_index()
+            d = d[d.index + paso <= ahora]                     # solo cerradas
+            if d.empty or ahora - (d.index[-1] + paso) > 3 * paso:
+                continue                                       # fuente atrasada: se prueba la siguiente
+            _CACHE[clave] = (ult_cierre, d, time.time())
+            return d
+        except Exception as ex:  # noqa: BLE001
+            print(f"  ! 💱 {mercado} {tf} {ex_id}: {str(ex)[:120]}", flush=True)
+    return None
