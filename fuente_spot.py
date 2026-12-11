@@ -59,3 +59,48 @@ def velas(mercado, tf, n=1500, ahora=None):
         except Exception as ex:  # noqa: BLE001
             print(f"  ! 💱 {mercado} {tf} {ex_id}: {str(ex)[:120]}", flush=True)
     return None
+
+
+# ── 📈 ÍNDICES: el bot lee los FUTUROS (se mueven casi 24 h, igual que el CFD del bróker), pero el CFD del bróker cotiza
+# al CONTADO. Comparado el 11-dic-2026: NASDAQ futuros +20 a +33 puntos sobre el contado, Dow +34, S&P +4 a +7.
+# Solución: misma vela de los futuros (la forma no cambia) corrida por la diferencia futuro − contado medida en la
+# última sesión de bolsa (cambia muy despacio: es el "valor justo" hasta el vencimiento).
+CONTADO = {"NASDAQ 100": ("^NDX", "NQ=F"), "S&P 500": ("^GSPC", "ES=F"), "Dow Jones (US30)": ("^DJI", "YM=F"),
+           "Russell 2000": ("^RUT", "RTY=F")}
+_AJ = {}
+
+
+def ajuste(mercado, ahora=None):
+    """Puntos a SUMAR a los futuros para llevarlos al contado (negativo casi siempre), o None si no se puede medir."""
+    if mercado not in CONTADO:
+        return None
+    if mercado in _AJ and time.time() - _AJ[mercado][1] < 3600:
+        return _AJ[mercado][0]
+    try:
+        import ballena_dorada as bd
+        cash_tk, fut_tk = CONTADO[mercado]
+        desde = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC")) - pd.Timedelta(days=6)
+        cash, fut = bd.velas_yf(cash_tk, "15m", desde=desde), bd.velas_yf(fut_tk, "15m", desde=desde)
+        if cash is None or fut is None or not len(cash) or not len(fut):
+            return None
+        comun = cash.index.intersection(fut.index)
+        if len(comun) < 8:
+            return None
+        dif = (cash.loc[comun, "close"] - fut.loc[comun, "close"]).iloc[-26:]
+        off = float(dif.median())
+        _AJ[mercado] = (off, time.time())
+        return off
+    except Exception as ex:  # noqa: BLE001
+        print(f"  ! 💱 ajuste {mercado}: {str(ex)[:120]}", flush=True)
+        return None
+
+
+def correr(df, off):
+    """Las mismas velas, corridas `off` puntos (open/high/low/close)."""
+    if df is None:
+        return None
+    d = df.copy()
+    for c in ("open", "high", "low", "close"):
+        if c in d.columns:
+            d[c] = d[c] + off
+    return d

@@ -71,3 +71,22 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def probar_ajuste():
+    import fuente_spot as fs
+    print("\n━━━ 📈 AJUSTE FUTUROS → CONTADO ━━━", flush=True)
+    for m, (cash, fut) in fs.CONTADO.items():
+        off = fs.ajuste(m)
+        c, f = ult_15m_yf(cash), ult_15m_yf(fut)
+        comun = c.index.intersection(f.index)
+        if off is None or not len(comun):
+            print(f"  {m}: sin ajuste", flush=True)
+            continue
+        t = comun[-1]
+        print(f"  {m}: ajuste {off:+.2f} · vela {t:%H:%M} UTC: contado {c.close[t]:.2f} · futuros {f.close[t]:.2f} → "
+              f"corregido {f.close[t] + off:.2f} (error {f.close[t] + off - c.close[t]:+.2f})", flush=True)
+
+
+if __name__ == "__main__":
+    probar_ajuste()
