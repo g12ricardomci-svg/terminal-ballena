@@ -14,11 +14,15 @@ from revisar_avisos_velas import seguir
 from revisar_patrones_hoy import bajar, tend_1h, TODOS
 
 DIAS = int(os.environ.get("DIAS", "20"))
+HOY = os.environ.get("HOY", "")              # "1" → solo hoy (desde las 00:00 hora Colombia), con la lista de cada aviso
+FIRME = os.environ.get("FIRME", "1") == "1"
 
 
 def main():
     ahora = pd.Timestamp.now(tz="UTC")
     desde = ahora - pd.Timedelta(days=DIAS)
+    if HOY:
+        desde = ahora.tz_convert("America/Bogota").normalize().tz_convert("UTC")
     filas = []
     for nombre in ba.ESCANER_MERCADOS:
         spec = TODOS.get(nombre)
@@ -33,16 +37,16 @@ def main():
             if dv is None or dm is None or len(dv) < 320:
                 continue
             paso = pd.Timedelta(tf)
-            ini = max(desde, dm.index[0])
+            ini = max(desde - paso, dm.index[0])         # el aviso sale al CIERRE de la vela
             n0 = len(filas)
-            for t in dv.index[(dv.index >= ini) & (dv.index + paso <= ahora)]:
+            for t in dv.index[(dv.index >= ini) & (dv.index + paso >= desde) & (dv.index + paso <= ahora)]:
                 hist = dv[dv.index <= t]
                 if len(hist) < 300:
                     continue
                 tend = tend_1h(hist) if tf == "1h" else bt.tend_triple(hist, h1[h1.index <= t])
                 pl = []
                 m = vj.aviso(hist.iloc[-300:], nombre, tf.upper(), tend=tend, solo_tend=True, vela_t=t, tf_delta=paso,
-                             plan=pl, firme_tol=bt.VELAS_FIRME_TOL if bt.VELAS_FIRME else None)
+                             plan=pl, firme_tol=bt.VELAS_FIRME_TOL if FIRME else None)
                 if not m or not pl:
                     continue
                 p = pl[0]
@@ -51,7 +55,14 @@ def main():
                 filas.append(dict(m=nombre, tf=tf, t=t, est=p["ctx"], de=p["ctx_de"], res=res, nom=p["nom"]))
             print(f"  {nombre} {tf}: {len(filas) - n0} avisos", flush=True)
     df = pd.DataFrame(filas)
-    print(f"\n━━━━━━━━ ⭐ ACIERTOS POR ESTRELLAS · últimos {DIAS} días · {len(df)} avisos ━━━━━━━━", flush=True)
+    if HOY and len(df):
+        ic = {"tp2": "✅✅ TP2", "tp1": "✅ TP1", "sl": "❌ stop", "abierto": "⏳ abierto"}
+        print(f"\n━━━━ 📋 AVISOS DE HOY ({'con' if FIRME else 'sin'} filtro de patrón firme) ━━━━", flush=True)
+        for f in sorted(filas, key=lambda f: f["t"]):
+            hora = (f["t"] + pd.Timedelta(f["tf"])).tz_convert("America/Bogota")
+            print(f"  {hora:%H:%M} · {f['m']} · {f['tf'].upper()} · {f['nom']} · {'⭐' * f['est']} ({f['est']}/{f['de']}) → {ic[f['res']]}",
+                  flush=True)
+    print(f"\n━━━━━━━━ ⭐ ACIERTOS POR ESTRELLAS · {'HOY' if HOY else f'últimos {DIAS} días'} · {len(df)} avisos ━━━━━━━━", flush=True)
     if df.empty:
         return
     df["gana"] = df.res.isin(["tp1", "tp2"])

@@ -20,4 +20,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
-      - run: PYTHONPATH=. python reporte_estrellas.py
+      - run: PYTHONPATH=. HOY=1 FIRME=0 python reporte_estrellas.py | grep -v "🛡️"
+      - run: PYTHONPATH=. HOY=1 FIRME=1 python reporte_estrellas.py | grep -v "🛡️"
