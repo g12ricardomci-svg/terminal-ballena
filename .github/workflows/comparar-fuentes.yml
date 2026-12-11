@@ -5,7 +5,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [claude/great-hypatia-6e7y8a]
-    paths: [comparar_fuentes.py, fuente_spot.py, .github/workflows/comparar-fuentes.yml]
+    paths: [comparar_fuentes.py, auditar_precios.py, fuente_spot.py, .github/workflows/comparar-fuentes.yml]
 
 permissions:
   contents: read
@@ -20,4 +20,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
-      - run: PYTHONPATH=. python comparar_fuentes.py
+      - run: PYTHONPATH=. python auditar_precios.py
