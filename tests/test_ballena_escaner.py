@@ -512,3 +512,26 @@ def test_velas_aviso_15m_vela_completa():
         if viejo[0] is not None:
             sys.modules["ballena_dorada"] = viejo[0]
         bt.h1_largo, vj.aviso, bt.VELAS_AVISOS_TFS = viejo[1], viejo[2], viejo[3]
+
+
+def test_velas_seguir_y_resumen_noche():
+    """🌙 Seguir un aviso ya enviado (TP1/TP2/stop, lo que pase primero) y el resumen de la noche."""
+    import pandas as pd
+
+    import velas_japonesas as vj
+    t0 = pd.Timestamp("2026-12-11 15:00", tz="UTC")
+    i5 = pd.date_range(t0, periods=12, freq="5min")
+    av = dict(d=-1, e=100.0, sl=101.0, z1=99.0, z2=98.0, nom="Elefante rojo", mercado="AUD/USD", tf="15m", t=str(t0))
+    baja = pd.DataFrame({"open": 100.0, "high": 100.2, "low": [99.5, 98.9, 97.9] + [98.0] * 9, "close": 99.0}, index=i5)
+    d15 = baja.resample("15min").agg({"open": "first", "high": "max", "low": "min", "close": "last"})
+    assert vj.seguir_plan(av, d15, baja)[0] == "TP2"
+    sube = pd.DataFrame({"open": 100.0, "high": 101.5, "low": 99.8, "close": [100.5, 100.8, 101.3] + [101.2] * 9}, index=i5)
+    d15 = sube.resample("15min").agg({"open": "first", "high": "max", "low": "min", "close": "last"})
+    assert vj.seguir_plan(av, d15, sube)[0] == "SL"                 # la vela de 15m cerró sobre el stop
+    plano = pd.DataFrame({"open": 100.0, "high": 100.3, "low": 99.6, "close": 99.8}, index=i5)
+    d15 = plano.resample("15min").agg({"open": "first", "high": "max", "low": "min", "close": "last"})
+    assert vj.seguir_plan(av, d15, plano)[0] == "abierto"
+    avs = [dict(av, estado="TP2"), dict(av, estado="SL", mercado="NZD/USD"), dict(av, estado="abierto", ult=99.5)]
+    m = vj.resumen_noche(avs, "11-12-2026")
+    assert "TP2: 1" in m and "Stop: 1" in m and "Abiertos: 1" in m and "acierto 50%" in m and "10:00 AUD/USD 15M" in m
+    assert "va a favor" in m

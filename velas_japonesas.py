@@ -179,7 +179,7 @@ def _px(x):
     return f"{x:,.2f}" if a >= 1000 else f"{x:,.3f}" if a >= 20 else f"{x:.5f}"
 
 
-def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None):
+def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None, plan=None):
     """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""
     try:
         P = analizar(df)
@@ -207,6 +207,8 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
         t1 = t0 + (tf_delta if tf_delta is not None else pd.Timedelta(hours=1))
         ny = lambda t: t.tz_convert("America/Bogota").strftime("%H:%M")
         hora = f"🕐 Vela de {ny(t0)} a {ny(t1)} (hora Colombia) · el aviso sale al cerrar\n"
+    if plan is not None:                                        # para seguir el aviso y el resumen de la noche
+        plan.append(dict(d=int(d), e=e, sl=float(anula), z1=float(z1), z2=float(z2), nom=P["nom"]))
     lado = "COMPRA ▲" if d > 0 else "VENTA ▼"
     rr = abs(z1 - e) / abs(e - anula) if e != anula else 0
     return (f"🕯️ PATRÓN: {P['nom'].upper()}\n"
@@ -220,3 +222,47 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
             f"🎯 TP2: {_px(z2)}  ({pct(z2)})\n"
             f"━━━━━━━━━━━━"
             f"{fav}")
+
+
+def seguir_plan(av, dv, dm):
+    """Cómo va un aviso ya enviado: 'TP2', 'TP1', 'SL' o 'abierto', y el último precio. Solo velas posteriores al
+    aviso: objetivos con máximos/mínimos de las velas menores (dm), stop con el CIERRE de una vela de su temporalidad
+    (dv), lo que pase primero. Igual que revisar_avisos_velas.py."""
+    t0 = pd.Timestamp(av["t"])
+    d, sl, z1, z2 = av["d"], av["sl"], av["z1"], av["z2"]
+    paso = pd.Timedelta(av["tf"])
+    m = dm[dm.index >= t0] if dm is not None else None
+    if m is None or not len(m):
+        return "abierto", None
+    paso_m = m.index[1] - m.index[0] if len(m) > 1 else pd.Timedelta("5min")
+    h = dv[dv.index >= t0] if dv is not None else dv
+    cierres = [] if h is None else [(t + paso, float(c)) for t, c in zip(h.index, h.close)]
+    tp1 = False
+    for t, r in m.iterrows():
+        fin = t + paso_m
+        if not tp1 and any(tc <= fin and ((c < sl) if d > 0 else (c > sl)) for tc, c in cierres):
+            return "SL", float(r.close)
+        if not tp1 and ((r.high >= z1) if d > 0 else (r.low <= z1)):
+            tp1 = True
+        if tp1 and ((r.high >= z2) if d > 0 else (r.low <= z2)):
+            return "TP2", float(r.close)
+    return ("TP1" if tp1 else "abierto"), float(m.close.iloc[-1])
+
+
+def resumen_noche(avisos, dia):
+    """Mensaje de la noche con los avisos de patrones del día (hora Colombia)."""
+    ico = {"TP2": "✅✅", "TP1": "✅", "SL": "❌", "abierto": "⏳"}
+    n = {k: sum(1 for a in avisos if a.get("estado") == k) for k in ico}
+    lin = []
+    for a in sorted(avisos, key=lambda a: a["t"]):
+        hora = pd.Timestamp(a["t"]).tz_convert("America/Bogota").strftime("%H:%M")
+        extra = ""
+        if a.get("estado") == "abierto" and a.get("ult") is not None:
+            extra = " · va a favor" if (a["ult"] - a["e"]) * a["d"] > 0 else " · va en contra"
+        lin.append(f"{ico.get(a.get('estado'), '⏳')} {hora} {a['mercado']} {a['tf'].upper()} · "
+                   f"{'▲' if a['d'] > 0 else '▼'} {a['nom']}{extra}")
+    cerr = n["TP2"] + n["TP1"] + n["SL"]
+    pct = f" · acierto {100 * (n['TP2'] + n['TP1']) / cerr:.0f}% de los cerrados" if cerr else ""
+    return (f"🌙 RESUMEN DE PATRONES · {dia}\n"
+            f"✅✅ TP2: {n['TP2']} · ✅ TP1: {n['TP1']} · ❌ Stop: {n['SL']} · ⏳ Abiertos: {n['abierto']}{pct}\n"
+            f"━━━━━━━━━━━━\n" + "\n".join(lin))
