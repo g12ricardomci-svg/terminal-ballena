@@ -152,6 +152,31 @@ def _pausa_tg():
 ENCABEZADO = "🐋🟡 BALLENA DORADA"
 
 
+def _post_tg(url, intentos=4, **kw):
+    """POST a Telegram que REINTENTA si se corta la conexión, si Telegram pide esperar (429) o si falla su servidor (5xx).
+    (11-dic-2026: 2 avisos se perdieron por 'Connection reset by peer'.)"""
+    ultimo = None
+    for k in range(intentos):
+        try:
+            r = requests.post(url, **kw)
+            if r.status_code == 429 or r.status_code >= 500:
+                espera = 3 * (k + 1)
+                try:
+                    espera = max(espera, int(r.json().get("parameters", {}).get("retry_after", 0)) + 1)
+                except Exception:  # noqa: BLE001
+                    pass
+                ultimo = r
+                time.sleep(min(espera, 30))
+                continue
+            return r
+        except (requests.ConnectionError, requests.Timeout) as e:
+            ultimo = e
+            time.sleep(2 * (k + 1))
+    if isinstance(ultimo, Exception):
+        raise ultimo
+    return ultimo
+
+
 def enviar_telegram(texto, png=None, chats=None):
     """Texto (o foto con el texto como pie si cabe en 1024) a todos los chats, con el nombre del bot arriba.
     `chats` cambia los destinos solo para este mensaje (la jefa manda a sus dos chats)."""
@@ -166,7 +191,7 @@ def enviar_telegram(texto, png=None, chats=None):
         try:
             if png:
                 _pausa_tg()
-                r = requests.post(f"https://api.telegram.org/bot{token}/sendPhoto",
+                r = _post_tg(f"https://api.telegram.org/bot{token}/sendPhoto",
                                   data={"chat_id": chat, "caption": texto[:1024] if len(texto) <= 1024 else
                                         texto.split("\n")[0]},
                                   files={"photo": ("ballena.png", png, "image/png")}, timeout=30)
@@ -178,7 +203,7 @@ def enviar_telegram(texto, png=None, chats=None):
                     continue
             for i in range(0, len(texto), 3900):
                 _pausa_tg()
-                r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                r = _post_tg(f"https://api.telegram.org/bot{token}/sendMessage",
                                   json={"chat_id": chat, "text": texto[i:i + 3900]}, timeout=15)
                 TG["ultimo"] = time.time()
                 if not r.ok:
