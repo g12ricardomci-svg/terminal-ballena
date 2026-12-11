@@ -1,0 +1,23 @@
+name: "Estudio: Buscar fuente del oro"
+
+# No envía nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [buscar_fuente_oro.py, .github/workflows/buscar-fuente-oro.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  laboratorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
+      - run: PYTHONPATH=. python buscar_fuente_oro.py
