@@ -359,7 +359,7 @@ def test_velas_japonesas_en_avisos():
 
 
 def test_velas_aviso_propio():
-    """🔔 Aviso de cada patrón: naturaleza, dirección, hasta dónde (2 zonas) y dónde se anula."""
+    """🔔 Aviso de cada patrón: compra o venta, ENTRADA, STOP y 2 objetivos en el orden correcto."""
     import pandas as pd
 
     import velas_japonesas as vj
@@ -371,10 +371,13 @@ def test_velas_aviso_propio():
     msgs = [m for m in (vj.aviso(df.iloc[:j], "Oro (XAU)", "1H", tend=1) for j in range(1200, 1500)) if m]
     assert msgs
     for m in msgs:
-        assert "PATRÓN DE VELAS" in m and "zona" in m and "Se anula" in m and ("▲" in m or "▼" in m)
-        e = float(m.split("Cierre de la vela ")[1].split("\n")[0].replace(",", ""))
-        z1 = float(m.split("1ª zona ")[1].split(" ")[0].replace(",", ""))
-        assert (z1 > e) == ("▲" in m.split("\n")[1])          # sube si es alcista, baja si es bajista
+        assert "ENTRADA:" in m and "STOP:" in m and "TP1:" in m and "TP2:" in m and ("COMPRA" in m or "VENTA" in m)
+        num = lambda k: float(m.split(k)[1].split()[0].replace(",", ""))
+        e, sl, z1, z2 = num("ENTRADA: "), num("STOP: "), num("TP1: "), num("TP2: ")
+        if "COMPRA" in m:
+            assert sl < e < z1 < z2                               # compra: stop abajo, objetivos arriba
+        else:
+            assert z2 < z1 < e < sl                               # venta: stop arriba, objetivos abajo          # sube si es alcista, baja si es bajista
 
 
 def test_delorrio_tercer_toque():
@@ -413,3 +416,99 @@ def test_velas_aviso_con_hora():
             break
     else:
         raise AssertionError("sin avisos")
+
+
+def test_velas_aviso_espera_vela_completa():
+    """🕯️ Si Yahoo aún no trae el último cuarto de hora de la vela de 1H, no se avisa (se espera); y cuando llega,
+    la vela se arma con sus 4 velas de 15m cerradas."""
+    import pandas as pd
+
+    import ballena_torneo as bt
+    idx = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+    g = np.random.default_rng(3)
+    c = 100 + np.cumsum(g.normal(0, 0.3, 400))
+    h1 = pd.DataFrame({"open": c, "high": c + 0.5, "low": c - 0.5, "close": c}, index=idx)
+    i15 = pd.date_range(idx[0], idx[-1] + pd.Timedelta("45min"), freq="15min")
+    c15 = 100 + np.cumsum(g.normal(0, 0.1, len(i15)))
+    m15 = pd.DataFrame({"open": c15, "high": c15 + 0.2, "low": c15 - 0.2, "close": c15}, index=i15)
+    vistos = []
+
+    class FakeBD:
+        MERCADOS = {"X": {"ccxt": False}}
+        def mercado_abierto(self, *a): return True
+        def solo_cerradas(self, df, tf, ahora=None): return df
+        def historial(self, clave, tf): return {"15m": m15_actual[0], "5m": m15_actual[0]}[tf]
+
+    import sys
+    m15_actual = [m15.iloc[:-1]]                                  # falta el cuarto de hora de las xx:45
+    fake = FakeBD()
+    viejo_bd = sys.modules.get("ballena_dorada")
+    viejo_h1, viejo_aviso = bt.h1_largo, None
+    import velas_japonesas as vj
+    viejo_aviso = vj.aviso
+    try:
+        sys.modules["ballena_dorada"] = fake
+        bt.h1_largo = lambda clave, bd: h1
+        vj.aviso = lambda dv, *a, **k: vistos.append(dv.iloc[-1].copy()) or ""
+        mem = type("M", (), {"d": {}, "guardar": lambda self: None})()
+        ahora = idx[-1] + pd.Timedelta("1h") + pd.Timedelta("2min")
+        bt.ronda(mem, lambda *a: None, False, ahora, registrar=lambda n: "X", nombres=("X",),
+                 mercados={"X": (None, None, None, "cripto")})
+        assert vistos == []                                       # vela a medias: no se avisa
+        m15_actual[0] = m15
+        bt.ronda(mem, lambda *a: None, False, ahora, registrar=lambda n: "X", nombres=("X",),
+                 mercados={"X": (None, None, None, "cripto")})
+        assert len(vistos) == 1
+        q = m15[m15.index >= idx[-1]]
+        v = vistos[0]
+        assert abs(v.open - q.open.iloc[0]) < 1e-9 and abs(v.close - q.close.iloc[-1]) < 1e-9
+        assert abs(v.high - q.high.max()) < 1e-9 and abs(v.low - q.low.min()) < 1e-9
+    finally:
+        if viejo_bd is not None:
+            sys.modules["ballena_dorada"] = viejo_bd
+        bt.h1_largo, vj.aviso = viejo_h1, viejo_aviso
+
+
+def test_velas_aviso_15m_vela_completa():
+    """🕯️ 15m: el aviso sale con la vela de 15m armada con sus 3 velas de 5m cerradas, y espera si falta la última."""
+    import sys
+
+    import pandas as pd
+
+    import ballena_torneo as bt
+    import velas_japonesas as vj
+    g = np.random.default_rng(5)
+    i5 = pd.date_range("2026-01-01", periods=12 * 200, freq="5min", tz="UTC")
+    c5 = 100 + np.cumsum(g.normal(0, 0.05, len(i5)))
+    m5 = pd.DataFrame({"open": c5, "high": c5 + 0.1, "low": c5 - 0.1, "close": c5}, index=i5)
+    m15 = m5.resample("15min").agg({"open": "first", "high": "max", "low": "min", "close": "last"})
+    h1 = m5.resample("1h").agg({"open": "first", "high": "max", "low": "min", "close": "last"})
+    actual, vistos = [m5.iloc[:-1]], []
+
+    class FakeBD:
+        MERCADOS = {"X": {"ccxt": False}}
+        def mercado_abierto(self, *a): return True
+        def solo_cerradas(self, df, tf, ahora=None): return df
+        def historial(self, clave, tf): return {"15m": m15, "5m": actual[0]}[tf]
+
+    viejo = (sys.modules.get("ballena_dorada"), bt.h1_largo, vj.aviso, bt.VELAS_AVISOS_TFS)
+    try:
+        sys.modules["ballena_dorada"] = FakeBD()
+        bt.h1_largo = lambda clave, bd: h1
+        bt.VELAS_AVISOS_TFS = ("15m",)
+        vj.aviso = lambda dv, *a, **k: vistos.append((dv.iloc[-1].copy(), a[1])) or ""
+        mem = type("M", (), {"d": {}, "guardar": lambda self: None})()
+        ahora = m15.index[-1] + pd.Timedelta("16min")
+        ronda = lambda: bt.ronda(mem, lambda *a: None, False, ahora, registrar=lambda n: "X", nombres=("X",),
+                                 mercados={"X": (None, None, None, "cripto")})
+        ronda()
+        assert vistos == []                                       # falta la última de 5m: espera
+        actual[0] = m5
+        ronda()
+        assert len(vistos) == 1 and vistos[0][1] == "15M"
+        q = m5[m5.index >= m15.index[-1]]
+        assert len(q) == 3 and abs(vistos[0][0].close - q.close.iloc[-1]) < 1e-9 and abs(vistos[0][0].high - q.high.max()) < 1e-9
+    finally:
+        if viejo[0] is not None:
+            sys.modules["ballena_dorada"] = viejo[0]
+        bt.h1_largo, vj.aviso, bt.VELAS_AVISOS_TFS = viejo[1], viejo[2], viejo[3]

@@ -207,13 +207,16 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
         t1 = t0 + (tf_delta if tf_delta is not None else pd.Timedelta(hours=1))
         ny = lambda t: t.tz_convert("America/Bogota").strftime("%H:%M")
         hora = f"🕐 Vela de {ny(t0)} a {ny(t1)} (hora Colombia) · el aviso sale al cerrar\n"
-    return (f"🕯️ PATRÓN DE VELAS · {mercado} · {tf}\n"
-            f"{P['nom']} {'▲' if d > 0 else '▼'}\n"
+    lado = "COMPRA ▲" if d > 0 else "VENTA ▼"
+    rr = abs(z1 - e) / abs(e - anula) if e != anula else 0
+    return (f"🕯️ {lado} · {mercado} · {tf}\n"
+            f"Patrón: {P['nom']}\n"
             f"{hora}"
             f"📖 {nat}\n"
-            f"📍 Cierre de la vela {_px(e)}\n"
-            f"🎯 {'Hasta dónde sube' if d > 0 else 'Hasta dónde baja'} (medida del patrón): 1ª zona {_px(z1)} ({pct(z1)}) · "
-            f"2ª zona {_px(z2)} ({pct(z2)})\n"
-            f"🛑 Se anula si cierra {'bajo' if d > 0 else 'sobre'} {_px(anula)} ({pct(anula)})"
-            f"{fav}\n"
-            f"⚠️ Patrón solo: referencia, no pasó el examen. Mejor si coincide con una regla validada.")
+            f"━━━━━━━━━━━━\n"
+            f"👉 ENTRADA: {_px(e)}  (cierre de la vela)\n"
+            f"🛑 STOP: {_px(anula)}  ({pct(anula)}) · se anula si una vela cierra {'bajo' if d > 0 else 'sobre'} este precio\n"
+            f"🎯 TP1: {_px(z1)}  ({pct(z1)}) · beneficio/riesgo {rr:.1f}\n"
+            f"🎯 TP2: {_px(z2)}  ({pct(z2)})\n"
+            f"━━━━━━━━━━━━"
+            f"{fav}")

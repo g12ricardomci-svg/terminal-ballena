@@ -101,12 +101,15 @@ VELAS_EN_AVISOS = True
 # solo "como dice el libro" (giro tras un movimiento en contra / continuidad dentro del movimiento). Objetivos = la
 # medida del patrón (su altura proyectada ×1 y ×2). Se apaga con False.
 VELAS_AVISOS = True
-VELAS_AVISOS_TF = "1h"
+VELAS_AVISOS_TF = "1h"            # (antes: una sola temporalidad; ahora manda VELAS_AVISOS_TFS)
+VELAS_AVISOS_TFS = ("1h", "15m")  # temporalidades con aviso de patrón de velas (para quitar una, se saca de aquí)
+VELAS_VELA_COMPLETA = True        # el aviso sale solo con la vela completa (armada con sus velas menores cerradas)
+_VELA_MENOR = {"1h": "15m", "15m": "5m"}
 # Pedido del usuario (11-dic-2026): "que me muestre y me envíe mensaje cuando vaya acorde a la tendencia" → los avisos
 # de patrones y de Delorrio solo salen A FAVOR de la tendencia.
 VELAS_SOLO_A_FAVOR = True
 # Si los datos llegan tarde (la vela cerró hace más de esto), el aviso del patrón NO se manda: llegaría viejo.
-VELAS_MAX_ATRASO_MIN = 20
+VELAS_MAX_ATRASO_MIN = {"1h": 20, "15m": 7}   # minutos máx. de atraso: más tarde ya no sirve y no se manda
 DELORRIO_SOLO_A_FAVOR = True
 FX_PARES = {"EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "AUD/USD": "AUDUSD=X", "USD/JPY": "JPY=X",
             "USD/CAD": "CAD=X", "USD/CHF": "CHF=X", "NZD/USD": "NZDUSD=X", "EUR/JPY": "EURJPY=X", "GBP/JPY": "GBPJPY=X",
@@ -717,7 +720,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             dfs = {"1h": h1}
             if bd.MERCADOS[clave].get("ccxt") or any(R.get("tf") == "15m" for R in REGLAS.values()):
                 dfs["15m"] = bd.solo_cerradas(bd.historial(clave, "15m"), "15m", ahora)
-            if any(R.get("tf") == "5m" for R in REGLAS.values()):
+            if any(R.get("tf") == "5m" for R in REGLAS.values()) or (VELAS_AVISOS and "15m" in VELAS_AVISOS_TFS):
                 try:
                     dfs["5m"] = bd.solo_cerradas(bd.historial(clave, "5m"), "5m", ahora)
                 except Exception as ex5:  # noqa: BLE001
@@ -748,32 +751,52 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     else:
                         marc = [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]
                     enviar(mensaje_cierre(op, r, marc), mandar)
-        # 1b) 🕯️ aviso de cada patrón de velas (vela de 1H nueva)
-        if VELAS_AVISOS and dfs.get(VELAS_AVISOS_TF) is not None and len(dfs[VELAS_AVISOS_TF]) > 300:
-            dv = dfs[VELAS_AVISOS_TF]
-            kv, tv = f"VELA|{nombre}", str(dv.index[-1])
-            if est["visto"].get(kv) != tv:
-                est["visto"][kv] = tv
-                try:
-                    import velas_japonesas as vj
+        # 1b) 🕯️ aviso de cada patrón de velas, en cada temporalidad de VELAS_AVISOS_TFS, al cerrar la vela
+        for tfv in (VELAS_AVISOS_TFS if VELAS_AVISOS else ()):
+            dv = dfs.get(tfv)
+            if dv is None or len(dv) <= 300:
+                continue
+            kv, tv = ("VELA|" if tfv == "1h" else f"VELA{tfv}|") + nombre, str(dv.index[-1])
+            if est["visto"].get(kv) == tv:
+                continue
+            # la vela se arma con sus velas menores YA CERRADAS (1H = 4 de 15m · 15m = 3 de 5m): si Yahoo todavía no
+            # trae la última, no se avisa nada y se vuelve a mirar en la próxima ronda, nunca con la vela a medias
+            sub = _VELA_MENOR.get(tfv)
+            mn = dfs.get(sub) if sub else None
+            if VELAS_VELA_COMPLETA and mn is not None and len(mn):
+                ini, fin = dv.index[-1], dv.index[-1] + pd.Timedelta(tfv)
+                if mn.index[-1] < fin - pd.Timedelta(sub):
+                    print(f"  🕯️ {nombre} {tfv}: la vela de {ini} aún no está completa: espero", flush=True)
+                    continue
+                q = mn[(mn.index >= ini) & (mn.index < fin)]
+                if len(q):
+                    dv = dv.copy()
+                    dv.loc[ini, ["open", "high", "low", "close"]] = [float(q.open.iloc[0]), float(q.high.max()),
+                                                                     float(q.low.min()), float(q.close.iloc[-1])]
+            est["visto"][kv] = tv
+            try:
+                import velas_japonesas as vj
+                if tfv == "1h":
                     cv = dv.close.astype(float)
                     e2 = cv.ewm(span=200, adjust=False).mean()
                     t2 = 1 if (cv.iloc[-1] > e2.iloc[-1] and e2.iloc[-1] > e2.iloc[-49]) else (
                         -1 if (cv.iloc[-1] < e2.iloc[-1] and e2.iloc[-1] < e2.iloc[-49]) else 0)
                     tend = t2 if t2 and _tend_htf(cv, "1D", 50, 5, dv.index[-1]) == t2 else 0
-                    ahora_ = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
-                    ahora_ = ahora_.tz_localize("UTC") if ahora_.tzinfo is None else ahora_
-                    cierre = dv.index[-1] + pd.Timedelta(VELAS_AVISOS_TF)
-                    tarde = (ahora_ - cierre) > pd.Timedelta(minutes=VELAS_MAX_ATRASO_MIN)
-                    mv_ = "" if tarde else vj.aviso(dv.iloc[-300:], nombre, VELAS_AVISOS_TF.upper(), tend=tend,
-                                                    solo_tend=VELAS_SOLO_A_FAVOR, vela_t=dv.index[-1],
-                                                    tf_delta=pd.Timedelta(VELAS_AVISOS_TF))
-                    if tarde:
-                        print(f"  🕯️ {nombre}: vela de {dv.index[-1]} llegó tarde ({ahora_ - cierre}): no se avisa", flush=True)
-                    if mv_:
-                        enviar(mv_, mandar)
-                except Exception as ex:  # noqa: BLE001
-                    print(f"  ! 🕯️ Velas {nombre}: {ex}", flush=True)
+                else:
+                    tend = tend_triple(dv, h1)                    # 15m: tendencia triple (15m + 4H + diario)
+                ahora_ = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
+                ahora_ = ahora_.tz_localize("UTC") if ahora_.tzinfo is None else ahora_
+                cierre = dv.index[-1] + pd.Timedelta(tfv)
+                tarde = (ahora_ - cierre) > pd.Timedelta(minutes=VELAS_MAX_ATRASO_MIN.get(tfv, 20))
+                mv_ = "" if tarde else vj.aviso(dv.iloc[-300:], nombre, tfv.upper(), tend=tend,
+                                                solo_tend=VELAS_SOLO_A_FAVOR, vela_t=dv.index[-1],
+                                                tf_delta=pd.Timedelta(tfv))
+                if tarde:
+                    print(f"  🕯️ {nombre} {tfv}: vela de {dv.index[-1]} llegó tarde ({ahora_ - cierre}): no se avisa", flush=True)
+                if mv_:
+                    enviar(mv_, mandar)
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! 🕯️ Velas {nombre} {tfv}: {ex}", flush=True)
         # 2) nuevas señales (solo con una vela nueva)
         for k, R in REGLAS.items():
             tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
