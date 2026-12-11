@@ -36,7 +36,9 @@ REGLAS = {
     "F2": dict(nom="🧭 Fractal ×4: la mejor del laboratorio", tipo="fractal", esc="B",
                v=("a favor", "obligatoria", "fuerte o envolvente", "tendencia", 20, "plan", "pine")),
     "F3": dict(nom="🧭 Fractal ×4: regla del panel (Pine)", tipo="fractal", esc="B", v=PINE),
-    "F4": dict(nom="🧭 Fractal exacto 15m: la mejor del laboratorio", tipo="fractal", esc="A",
+    # 🧭 F4 AVISA (pedido del usuario, 11-dic-2026: "deja solo las reglas validadas y el F4"): en 2026 +54,4R (n=111,
+    # +0,49R por operación, p=0,01 vs gemela), sobre todo Ethereum y Oro. Elegida mirando el laboratorio: lote mínimo.
+    "F4": dict(nom="🧭 Fractal exacto 15m: la mejor del laboratorio", tipo="fractal", esc="A", avisar=True,
                v=("pine", "pine", "cualquier giro", "tendencia", 40, "plan", "1ATR")),
     "F5": dict(nom="🧭 Fractal exacto 15m: regla del panel (Pine)", tipo="fractal", esc="A", v=PINE),
     "E1": dict(nom="🐋 Escáner 1H: regla actual del bot", tipo="escaner", tf="1h", v=BOT),
@@ -387,6 +389,14 @@ def mensaje_entrada(R, op):
                 f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
                 f"📊 Gana ~1 de cada 3, pero cada acierto paga 3 veces el riesgo (+0,1 a +0,3R por operación en 4 años).\n"
                 f"⚠️ Arriesga poco por operación (1% o menos): habrá rachas de pérdidas.")
+    if op.get("regla") == "F4":
+        return (f"🧭 F4 · {op['m']} · 15m · FRACTAL (2026: +0,49R por operación)\n"
+                f"📈 Tendencia fuerte del 1H (índice ≥ 40) · clima D/2D no en contra · vela de giro a favor en 15m\n"
+                f"📍 {lado} ahora {_px(op['e'])}\n"
+                f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])})\n"
+                f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
+                f"📊 Ganó en 2026 (+54R en 111 operaciones, sobre todo Ethereum y Oro), pero aún sin examen ciego completo.\n"
+                f"⚠️ Lote mínimo (1% o menos).")
     return (f"✅ F6 · {op['m']} · 15m · REGLA VALIDADA\n"
             f"📈 Tendencia del 1H a favor · clima D/2D a favor · vela fuerte de 15m\n"
             f"📍 {lado} ahora {_px(op['e'])}\n"
@@ -409,10 +419,11 @@ def mensaje_cierre(op, r, marcador_f6):
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
                 f"{r:+.2f}R\n"
                 f"📊 Marcador ORO en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
-    return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · F6 · {op['m']} · 15m\n"
+    k = op.get("regla", "F6") if op.get("regla") in ("F4", "F6") else "F6"
+    return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · {k} · {op['m']} · 15m\n"
             f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
             f"{r:+.2f}R\n"
-            f"📊 Marcador F6 en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
+            f"📊 Marcador {k} en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
 
 
 # ─────────── 📒 operaciones de papel
