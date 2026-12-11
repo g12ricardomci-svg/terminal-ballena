@@ -51,6 +51,12 @@ REGLAS = {
     # es que podamos operar") esta SÍ manda avisos de entrada y de resultado por Telegram (avisar=True).
     "F6": dict(nom="✅ F6 Fractal 15m tendencia (VALIDADA en examen ciego)", tipo="fractal", esc="A", avisar=True,
                v=F6),
+    # 🥇 O1: la mejor pista nueva (estudio_tendencia2, 11-dic-2026). RSI2 en 15m SOLO a favor de la tendencia (EMA200 de
+    # 15m + diaria EMA50 + 4H EMA50), SL 2 ATR · TP 3R. Elegida con el bloque viejo del Oro (+0,31R, n=399) y examinada
+    # UNA vez en lo nuevo: +0,16R por operación, n=173, PF 1,22 (p=0,12: prometedora, aún no validada). Por eso va
+    # SIN avisos: el torneo en vivo dirá si confirma. Solo en el Oro (donde se midió).
+    "O1": dict(nom="🥇 Oro RSI2 15m a favor de la tendencia (pista, sin avisos)", tipo="rsi2", tf="15m",
+               mercados=("Oro (XAU)",), v=(5, 2.0, 3.0)),
 }
 
 
@@ -252,6 +258,43 @@ def senal_escaner(df, v, est):
     return dd, float(sl[0]), float(tp[0])
 
 
+# ─────────── 🥇 RSI2 a favor de la tendencia (las mismas reglas que estudio_15m.f_rsi2 + estudio_todo_tendencia)
+def _tend_htf(cierres, regla, span, atras, t):
+    """+1/−1/0: la vela ANTERIOR (ya cerrada) de la temporalidad 'regla' sobre/bajo su EMA y la EMA a favor."""
+    X = cierres.resample(regla).last().dropna()
+    e = X.ewm(span=span, adjust=False).mean()
+    v = pd.Series(np.where((X > e) & (e > e.shift(atras)), 1, np.where((X < e) & (e < e.shift(atras)), -1, 0)),
+                  index=X.index)
+    v = v[v.index < pd.Timestamp(t).floor(regla)]          # la última vela de esa temporalidad YA cerrada
+    return int(v.iloc[-1]) if len(v) else 0
+
+
+def senal_rsi2(df, h1, v):
+    """(dir, sl, tp) en la última vela cerrada de 15m, o None."""
+    umbral, slm, tpr = v
+    if len(df) < 260:
+        return None
+    c = df.close.astype(float)
+    e200 = c.ewm(span=200, adjust=False).mean()
+    pend = e200 - e200.shift(48)
+    t15 = 1 if (c.iloc[-1] > e200.iloc[-1] and pend.iloc[-1] > 0) else (-1 if (c.iloc[-1] < e200.iloc[-1] and pend.iloc[-1] < 0) else 0)
+    if t15 == 0:
+        return None
+    delta = np.diff(c.to_numpy(), prepend=c.iloc[0])
+    up = pd.Series(np.maximum(delta, 0)).ewm(alpha=1 / 2, adjust=False).mean()
+    dn = pd.Series(np.maximum(-delta, 0)).ewm(alpha=1 / 2, adjust=False).mean()
+    rsi2 = float((100 - 100 / (1 + up / dn.replace(0, np.nan))).fillna(50).iloc[-1])
+    if not ((t15 == 1 and rsi2 < umbral) or (t15 == -1 and rsi2 > 100 - umbral)):
+        return None
+    t = df.index[-1]
+    ch = h1.close.astype(float)
+    if _tend_htf(ch, "1D", 50, 5, t) != t15 or _tend_htf(ch, "4h", 50, 6, t) != t15:
+        return None
+    a = float(atr_w(df)[-1])
+    e = float(c.iloc[-1])
+    return t15, e - t15 * slm * a, e + t15 * slm * tpr * a
+
+
 # ─────────── 📲 avisos reales (solo reglas con avisar=True: hoy F6)
 def _px(x):
     return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
@@ -392,7 +435,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
         for k, R in REGLAS.items():
             tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
             if R["tipo"] == "fractal" and R["esc"] == "A" and not bd.MERCADOS[clave].get("ccxt"):
-                continue                                   # el exacto de 15m solo donde el laboratorio lo midió
+                continue
+            if R.get("mercados") and nombre not in R["mercados"]:
+                continue                                   # reglas medidas en un solo mercado                                   # el exacto de 15m solo donde el laboratorio lo midió
             df = dfs.get(tf)
             if df is None or len(df) < be.N_ESC + be.N_BASE + 45:
                 continue
@@ -408,6 +453,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             try:
                 if R["tipo"] == "fractal":
                     s = senal_fractal(tabla(df.iloc[-3000:], h1, R["esc"]), R["v"])
+                elif R["tipo"] == "rsi2":
+                    s = senal_rsi2(df.iloc[-3000:], h1, R["v"])
                 else:
                     s = senal_escaner(df.iloc[-1100:], R["v"], est["epi"].setdefault(kk, {}))
             except Exception as ex:  # noqa: BLE001
