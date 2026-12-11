@@ -3282,7 +3282,10 @@ ORO_RUPTURA_ACTIVA = True           # examen del codigo instalado: +0,22R · +0,
 BRUJULA_AVISOS = False
 # 📐 MENSAJE CRT por Telegram (pedido del usuario, 9-dic-2026): rango H12 -> Diario -> 2 Dias, activacion en 1H, SL y TP.
 # Es CONTEXTO (no paso el examen con precios reales): el mensaje lo dice y sugiere lote minimo. Apagar: CRT_AVISOS = False.
-CRT_AVISOS = True
+# 🔕 Pedido del usuario (11-dic-2026): "deja solo las reglas validadas y el F4". estudio_2026 midió todo 2026 con las
+# mismas reglas del bot: las lecturas del escáner PERDIERON (1H −77,8R · 15m −125,8R) y el CRT es solo contexto.
+# Se apagan (no se borra nada: siguen calculando). Llegan solo: 🥇 Oro cansancio, ✅ F6, 💱 Forex IBS, 🧭 F4 y ⭐ COMBO.
+CRT_AVISOS = False
 # 🟦 INSIDE BAR diario (pedido del usuario, 9-dic-2026): paso estudio_mundo + estudio_insidebar SOLO en Oro, BTC, ETH y
 # USD/JPY. Ordenes pendientes OCO al cierre de la vela diaria (17:00 NY). Apagar: IB_AVISOS = False.
 IB_AVISOS = False          # apagado a pedido del usuario (9-dic-2026): solo CRT y COMBO
@@ -3294,11 +3297,11 @@ NOTICIAS_AVISOS = False    # 📰 noticias importantes
 PANEL_AVISOS = False       # panel periódico, lecturas y resumen de algoritmos
 # 🐋🔬 BALLENA ESCÁNER (10-dic-2026): el 📐 CRT llega con la naturaleza del mercado, y un aviso cuando un mercado
 # entra en 😰 PÁNICO o vuelve a la calma (1H). Apagar: ESCANER_PANICO = False (y crt_senal.ESCANER = False).
-ESCANER_PANICO = True
+ESCANER_PANICO = False       # apagado 11-dic-2026 (solo reglas validadas)
 # 🟢 BALLENA ESCÁNER · CONFIANZA ALTA (pedido del usuario, 10-dic-2026): en TODOS los mercados y en 5m, 15m y 1H,
 # avisa solo cuando la confianza es ALTA y los votos son claros (3/4-4/4 rebote o 1/4-0/4 tendencia).
 # Un aviso por episodio y mínimo 24 velas entre avisos del mismo mercado y temporalidad. Apagar: ESCANER_LECTURAS = False.
-ESCANER_LECTURAS = True
+ESCANER_LECTURAS = False     # apagado 11-dic-2026: en 2026 perdieron (−77,8R 1H · −125,8R 15m)
 # 🏆 Pedido del usuario (10-dic-2026): torneo EN PAPEL con todas las técnicas probadas (sin dinero, en silencio) y un
 # marcador al día por Telegram. Para apagarlo: TORNEO_ACTIVO = False (o solo el marcador: TORNEO_AVISOS = False)
 TORNEO_ACTIVO = True

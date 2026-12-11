@@ -42,6 +42,10 @@
 //     fuerte o envolvente a favor. SL 2 ATR · TP 3R. La primera que pasó el examen ciego: elegida con 2024 → abr-2026 y
 //     examinada UNA vez en lo nuevo: 155 operaciones, +0,15R por operación, PF 1,21, le gana al azar (p = 0,01) con
 //     costes al doble. Gana ~1 de cada 3, pero cada acierto paga 3. Triángulo ✅ + aviso de entrada y de resultado.
+//  🧭 F4 · FRACTAL EXACTO 15m: tendencia fuerte del 1H (índice ≥ 40) + clima no en contra + vela de giro a favor.
+//     SL 1 ATR · TP 2 ATR del 1H. En 2026: +54R en 111 operaciones (+0,49R por operación), sobre todo ETH y Oro. Lote mínimo.
+//  🔕 Por pedido (11-dic-2026) SOLO avisan las reglas validadas + F4. CRT, pánico, lecturas y diamante fractal quedan
+//     APAGADOS por defecto (en 2026 las lecturas perdieron): se pueden volver a encender en la configuración.
 //  🥇 CANSANCIO EN TENDENCIA (gráfico de 15m, VALIDADA en el ORO): tendencia a favor en 15m (EMA200), 4H y diario (EMA50)
 //     + cansancio en contra (RSI(2) < 5 · Williams %R(10) < −90 · cierre fuera de la Bollinger(20,2)). SL 2 ATR · TP 3R.
 //     Aprobó los 3 exámenes en el Oro: bloque viejo 2024-26, examen ciego abr→dic-2026 y el pasado lejano 2021-24.
@@ -87,24 +91,27 @@ marcas   = input.bool(true, "Marcar las velas ↩ (barren y cierran de vuelta)",
 filtro   = input.string("No (solo informar)", "Filtrar señales CRT por la naturaleza", group = G2,
      options = ["No (solo informar)", "Solo en modo REBOTE", "Ocultar en modo TENDENCIA"],
      tooltip = "En el examen real ningún filtro del escáner mejoró al CRT. Por eso viene apagado.")
-alertas  = input.bool(true, "Alerta en cada señal CRT (una por rango)", group = G2)
+alertas  = input.bool(false, "Alerta en cada señal CRT (una por rango)", group = G2)
 
 G4 = "📲 Telegram"
 alBot    = input.bool(true, "Mensaje listo para Telegram (alerta con webhook)", group = G4,
      tooltip = "Encendido: la alerta sale en formato JSON para la URL del webhook https://api.telegram.org/bot<TU_TOKEN>/sendMessage. El token lo pones tú en TradingView, NUNCA en este código. Apagado: texto normal (app, correo, notificación).")
 chatId   = input.string("1496321437", "Chat de Telegram", group = G4)
-alPanico = input.bool(true, "Avisar cuando entra o sale el PÁNICO", group = G4)
+alPanico = input.bool(false, "Avisar cuando entra o sale el PÁNICO", group = G4)
 alModo   = input.bool(false, "Avisar cuando cambia la naturaleza (rebote / mixto / tendencia)", group = G4)
-alLect   = input.bool(true, "Avisar lecturas claras (las MISMAS reglas del bot)", group = G4,
+alLect   = input.bool(false, "Avisar lecturas claras (las MISMAS reglas del bot)", group = G4,
      tooltip = "SOLO confianza ALTA + votos claros (3/4-4/4 rebote o 1/4-0/4 tendencia) + riesgo verde + VELA DE GIRO a favor. Mensaje corto con entrada, SL y TP. Un aviso por episodio, mínimo 24 velas entre avisos.")
 
 G5 = "🧭 Fractal (6 pantallas a la vez)"
 verFrac  = input.bool(true, "Mostrar el panel FRACTAL (5m · 15m · 1H · 12H · D · 2D)", group = G5,
      tooltip = "Cada temporalidad tiene UN trabajo: 2D y D = el clima (hacia dónde va todo) · 12H = la zona (piso o techo) · 1H = el plan (rebote o tendencia y hasta dónde) · 15m = la puerta (vela de giro fuerte, sin vela de rechazo en contra) · 5m = la mira (que no haya un empujón en contra). Úsalo en un gráfico de 5m o 15m.")
 posFrTxt = input.string("Arriba derecha", "Posición del panel fractal", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G5)
-alFrac   = input.bool(true, "Avisar cuando las pantallas se alinean (al cierre de vela)", group = G5)
+alFrac   = input.bool(false, "Avisar cuando las pantallas se alinean (al cierre de vela)", group = G5)
 alF6     = input.bool(true, "✅ F6: avisar entrada y resultado (regla VALIDADA, gráfico de 15m)", group = G5,
      tooltip = "Tendencia del 1H (índice ≥ 30) + clima D/2D a favor + vela de 15m fuerte o envolvente a favor. SL 2 ATR, TP 3R. Una operación a la vez, mínimo 24 velas entre entradas, máximo 96 velas abierta. Las mismas reglas que el bot.")
+alF4     = input.bool(true, "🧭 F4: avisar entrada y resultado (fractal 15m, ganó en 2026: +0,49R por operación)", group = G5,
+     tooltip = "Tendencia fuerte del 1H (índice ≥ 40) + clima D/2D no en contra + zona de 12H o clima a favor + vela de giro a favor en 15m. SL 1 ATR de 15m, TP 2 ATR del 1H. En 2026: +54R en 111 operaciones (Ethereum y Oro). Aún sin examen ciego completo: lote mínimo.")
+soloF4   = input.bool(true, "🧭 F4: avisar solo en Oro, Bitcoin y Ethereum (donde se midió)", group = G5)
 alOro    = input.bool(true, "🥇 Cansancio en tendencia: avisar entrada y resultado (VALIDADA en Oro, gráfico de 15m)", group = G5,
      tooltip = "Tendencia a favor en 15m (EMA200 + pendiente), 4H y diario (EMA50) + cansancio en contra: RSI(2) bajo 5, Williams %R(10) bajo −90 o cierre fuera de la Bollinger(20,2). SL 2 ATR, TP 3R. Aprobó 3 exámenes en el Oro (2021-2026). En otros mercados NO pasó: ahí solo informa.")
 soloOro  = input.bool(true, "🥇 Avisar solo en Oro (donde está validada)", group = G5)
@@ -784,6 +791,59 @@ plotshape(xNueva and xDir > 0, "💱 IBS compra", shape.triangleup, location.bel
 plotshape(xNueva and xDir < 0, "💱 IBS venta", shape.triangledown, location.abovebar, color.new(color.aqua, 0), size = size.small, text = "💱")
 plot(xDir != 0 ? xSL : na, "💱 SL", color.new(color.red, 40), 1, plot.style_linebr)
 plot(xDir != 0 ? xTP : na, "💱 TP", color.new(color.aqua, 0), 1, plot.style_linebr)
+
+// 🧭 F4 · FRACTAL EXACTO 15m (las mismas reglas que el bot: ballena_torneo.py, regla F4). Solo en gráfico de 15m.
+// Plan = tendencia del 1H con índice ≥ 40 · clima D/2D no en contra · zona de 12H/D/2D a favor o clima a favor ·
+// puerta = vela de giro a favor en 15m (fuerte o débil) · SL 1 ATR de 15m · TP 2 ATR del 1H.
+int d4 = not na(iF1) and iF1 >= 40 and nz(dF1) != 0 ? nz(dF1) : 0
+int cok4 = d4 == 0 ? 0 : climaD == d4 ? 1 : climaD == 0 ? 0 : -1
+bool zona4 = d4 != 0 and (velaDir(nz(vFZ)) == d4 or velaDir(nz(vFD)) == d4 or velaDir(nz(vF2)) == d4 or
+     (d4 > 0 ? nz(aFZ) > 0 and close - lFZ <= aFZ : nz(aFZ) > 0 and hFZ - close <= aFZ))
+float tp4 = close + d4 * 2 * nz(aF1)
+bool ok4 = es15 and d4 != 0 and (t6 == d4 or t6 == 4 * d4) and cok4 != -1 and (zona4 or cok4 == 1) and a6 > 0 and nz(aF1) > 0
+bool esF4 = esOro or str.contains(syminfo.ticker, "BTC") or str.contains(syminfo.ticker, "ETH")
+var bool ok4Ant = false
+var int f4Dir = 0
+var float f4E = na
+var float f4SL = na
+var float f4TP = na
+var int f4Bar = -100000
+var int f4G = 0
+var int f4P = 0
+var float f4R = 0.0
+bool f4Nueva = false
+bool f4Avisa = alF4 and (esF4 or not soloF4)
+if barstate.isconfirmed and es15
+    if f4Dir != 0 and bar_index > f4Bar
+        bool tocaSL = f4Dir > 0 ? low <= f4SL : high >= f4SL
+        bool tocaTP = f4Dir > 0 ? high >= f4TP : low <= f4TP
+        if tocaSL or tocaTP or bar_index - f4Bar >= 96
+            float r4 = tocaSL ? -1.0 : tocaTP ? math.abs(f4TP - f4E) / math.abs(f4E - f4SL) : f4Dir * (close - f4E) / math.abs(f4E - f4SL)
+            f4G += r4 > 0 ? 1 : 0
+            f4P += r4 > 0 ? 0 : 1
+            f4R += r4
+            if f4Avisa
+                enviar((r4 > 0 ? "✅ SE CUMPLIÓ" : "❌ FALLÓ") + " · F4 · " + syminfo.ticker + " · 15m\\n📍 " + (f4Dir > 0 ? "COMPRA" : "VENTA") +
+                     " de " + fp(f4E) + " · " + (tocaSL ? "tocó el SL" : tocaTP ? "tocó el TP" : "cerrada a las 96 velas") + " · " +
+                     str.tostring(r4, "+0.00;-0.00") + "R\\n📊 Marcador F4 en este gráfico: " + str.tostring(f4G) + " ✅ · " + str.tostring(f4P) + " ❌ · total " + str.tostring(f4R, "+0.0;-0.0") + "R")
+            f4Dir := 0
+    if ok4 and not ok4Ant and f4Dir == 0 and bar_index - f4Bar >= 24 and (tp4 - close) * d4 > 0
+        f4Dir := d4
+        f4E := close
+        f4SL := close - d4 * a6
+        f4TP := tp4
+        f4Bar := bar_index
+        f4Nueva := true
+        if f4Avisa
+            enviar("🧭 F4 · " + syminfo.ticker + " · 15m · FRACTAL (2026: +0,49R por operación)\\n📈 Tendencia fuerte del 1H a favor · clima D/2D no en contra · vela " + velaNom(t6) +
+                 "\\n📍 " + (d4 > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " ahora " + fp(close) +
+                 "\\n🛑 SL " + fp(f4SL) + " (" + pctTxt(f4SL, close) + ")\\n✅ TP " + fp(f4TP) + " (" + pctTxt(f4TP, close) + ") · R:R 1:" + str.tostring(math.abs(f4TP - close) / math.abs(close - f4SL), "0.0") +
+                 "\\n⚠️ Aún sin examen ciego completo: lote mínimo.")
+    ok4Ant := ok4
+plotshape(f4Nueva and f4Dir > 0, "🧭 F4 compra", shape.triangleup, location.belowbar, color.new(color.teal, 0), size = size.small, text = "F4")
+plotshape(f4Nueva and f4Dir < 0, "🧭 F4 venta", shape.triangledown, location.abovebar, color.new(color.maroon, 0), size = size.small, text = "F4")
+plot(f4Dir != 0 ? f4SL : na, "🧭 F4 SL", color.new(color.red, 30), 1, plot.style_linebr)
+plot(f4Dir != 0 ? f4TP : na, "🧭 F4 TP", color.new(color.teal, 0), 1, plot.style_linebr)
 posFr = posFrTxt == "Arriba derecha" ? position.top_right : posFrTxt == "Abajo derecha" ? position.bottom_right :
      posFrTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
 var table tbF = table.new(posFr, 3, 11,bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
@@ -811,6 +871,10 @@ if barstate.islast and verFrac
          "👀 " + (oTri == 0 ? "tendencia 15m/4H/D no alineada" : "tendencia " + (oTri > 0 ? "▲" : "▼") + " · esperar cansancio en contra") +
          (esOro ? "" : " · (validada solo en Oro)") + " · " + str.tostring(oG) + "✅ " + str.tostring(oP) + "❌ " + str.tostring(oR, "+0.0;-0.0") + "R",
          oDir != 0 ? "🔔" : "⏳", oDir > 0 ? color.lime : oDir < 0 ? color.red : color.silver)
+    celdaF(11, "🧭 F4", not es15 ? "usa un gráfico de 15m" : f4Dir != 0 ? (f4Dir > 0 ? "🟢 COMPRA " : "🔴 VENTA ") + fp(f4E) + " · SL " + fp(f4SL) + " · TP " + fp(f4TP) :
+         "👀 esperar: " + (d4 == 0 ? "1H sin tendencia fuerte (≥ 40)" : cok4 == -1 ? "clima D/2D en contra" : not (zona4 or cok4 == 1) ? "zona 12H o clima a favor" : "vela de giro a favor en 15m") +
+         " · " + str.tostring(f4G) + "✅ " + str.tostring(f4P) + "❌ " + str.tostring(f4R, "+0.0;-0.0") + "R",
+         f4Dir != 0 ? "🔔" : "⏳", f4Dir > 0 ? color.lime : f4Dir < 0 ? color.red : color.silver)
     celdaF(10, "💱 IBS diario", xDir != 0 ? (xDir > 0 ? "🟢 COMPRA " : "🔴 VENTA ") + fp(xE) + " · SL " + fp(xSL) + " · TP " + fp(xTP) :
          "👀 " + (nz(xTri) == 0 ? "diario sin tendencia" : "tendencia " + (xTri > 0 ? "▲" : "▼") + " · esperar un día que cierre en su " + (xTri > 0 ? "mínimo" : "máximo")) +
          (xEvitar ? " · ⚠️ par a evitar" : esFx ? "" : " · (validada en Forex)") + " · " + str.tostring(xG) + "✅ " + str.tostring(xP) + "❌ " + str.tostring(xR, "+0.0;-0.0") + "R",
