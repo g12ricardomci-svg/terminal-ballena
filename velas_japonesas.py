@@ -180,6 +180,12 @@ def analizar(df):
     return dict(nom=nom, d=d, n=n, tipo=tipo, hi=float(h[-n:].max()), lo=float(l[-n:].min()), atr=a, ok_libro=bool(ok))
 
 
+# mercados cuyos datos NO son el precio que ve el usuario en su bróker (CFD al contado): ahí mandan las distancias
+FUENTE_DISTINTA = {"Oro (XAU)": "PAXG (oro tokenizado)", "Plata (XAG)": "futuros de plata", "Petróleo WTI": "futuros del WTI",
+                   "NASDAQ 100": "futuros del NASDAQ", "S&P 500": "futuros del S&P 500", "Dow Jones (US30)": "futuros del Dow",
+                   "Russell 2000": "futuros del Russell"}
+
+
 def _px(x):
     """Precio con los decimales que hacen falta: Forex 1,08453 → 5 · USD/JPY 161,234 → 3 · índices y oro → 2."""
     a = abs(x)
@@ -272,6 +278,13 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
         plan.append(dict(d=int(d), e=e, sl=float(anula), z1=float(z1), z2=float(z2), nom=P["nom"], ctx=si,
                          ctx_de=medibles))
     lado = "COMPRA ▲" if d > 0 else "VENTA ▼"
+    dec = 2 if abs(e) >= 1000 else 3 if abs(e) >= 20 else 5          # mismos decimales que el precio
+    dist = lambda x: ("+" if x >= e else "−") + f"{abs(x - e):,.{dec}f}"
+    fuente = FUENTE_DISTINTA.get(mercado)
+    nota = (f"⚠️ Precios de {fuente}: tu bróker puede marcar otro precio. Usa las DISTANCIAS desde TU precio de entrada "
+            f"(stop {dist(anula)} · TP1 {dist(z1)} · TP2 {dist(z2)}). Se anula si una vela cierra "
+            f"{'bajo' if d > 0 else 'sobre'} el stop.\n" if fuente else
+            f"Se anula si una vela cierra {'bajo' if d > 0 else 'sobre'} el stop.\n")
     rr = abs(z1 - e) / abs(e - anula) if e != anula else 0
     return (f"🕯️ PATRÓN: {P['nom'].upper()}\n"
             f"{lado} · {mercado} · {tf}\n"
@@ -279,9 +292,10 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
             f"📖 {nat}\n"
             f"━━━━━━━━━━━━\n"
             f"👉 ENTRADA: {_px(e)}  (cierre de la vela)\n"
-            f"🛑 STOP: {_px(anula)}  ({pct(anula)}) · se anula si una vela cierra {'bajo' if d > 0 else 'sobre'} este precio\n"
-            f"🎯 TP1: {_px(z1)}  ({pct(z1)}) · beneficio/riesgo {rr:.1f}\n"
-            f"🎯 TP2: {_px(z2)}  ({pct(z2)})\n"
+            f"🛑 STOP: {_px(anula)} = entrada {dist(anula)} ({pct(anula)})\n"
+            f"🎯 TP1: {_px(z1)} = entrada {dist(z1)} ({pct(z1)}) · beneficio/riesgo {rr:.1f}\n"
+            f"🎯 TP2: {_px(z2)} = entrada {dist(z2)} ({pct(z2)})\n"
+            f"{nota}"
             f"━━━━━━━━━━━━"
             + (f"\n📋 CONTEXTO {si}/{medibles} {'⭐' * min(si, 7)}\n"
                + "\n".join(f"{'✅' if ok else '❌' if ok is False else '➖'} {t}" for ok, t in ctx) if ctx else fav))
