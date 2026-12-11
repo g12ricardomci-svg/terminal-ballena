@@ -1,0 +1,24 @@
+name: "Estudio: Oro 2: examen en el pasado lejano + romper niveles a favor de la tendencia"
+
+# Las ganadoras del Oro en 2021-2024 (nunca usado) y rupturas de niveles, con el protocolo de meseta. No envía nada.
+# No envía nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_oro2.py, datos_fx.py, .github/workflows/estudio-oro2.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  laboratorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
+      - run: PYTHONPATH=. python estudio_oro2.py
