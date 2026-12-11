@@ -27,17 +27,17 @@ def ops(M, sen, tp, f):
             continue
         r = abs(M["c"][i] - sl)
         ent.append((i, d, sl, M["c"][i] + d * tp * r, 96, None, None))
-    return e15.correr(M, ent)
+    return [("m",) + tuple(x) for x in e15.correr(M, ent)]      # (mercado, t, R, R_gemela)
 
 
 def media(o):
-    return np.mean([x[1] for x in o]) if o else np.nan
+    return np.mean([x[2] for x in o]) if o else np.nan
 
 
 def examinar(etq, df, sp, finalistas):
     M = er.preparar(df, sp)
     sen = dl.senales(df.open, df.high, df.low, df.close, 1.0)
-    viejo = lambda o: [x for x in o if INICIO_VIEJO <= x[0] < CORTE]
+    viejo = lambda o: [x for x in o if INICIO_VIEJO <= x[1] < CORTE]
     res = {k: ops(M, sen, *k) for k in HERMANAS}
     tab = [(media(viejo(o)) if len(viejo(o)) >= 30 else np.nan, len(viejo(o)), k) for k, o in res.items()]
     e_ = np.array([t[0] for t in tab])
@@ -53,7 +53,7 @@ def examinar(etq, df, sp, finalistas):
         linea += f"\n        TP {k[0]}R · {k[1]:<32} {e15.linea(viejo(res[k]))}"
     if gana >= 60:
         fr = pd.date_range(INICIO_VIEJO, CORTE, periods=5)
-        tr = [media([x for x in res[k0] if a <= x[0] < b]) for a, b in zip(fr[:-1], fr[1:])]
+        tr = [media([x for x in res[k0] if a <= x[1] < b]) for a, b in zip(fr[:-1], fr[1:])]
         buenos = sum(1 for r in tr if r == r and r > 0)
         linea += f"\n        trozos {buenos}/4"
         if buenos >= 3:
@@ -88,8 +88,8 @@ def main():
         examinar("Oro 15m", df, 0.3, fin)
     print(f"\n━━━━━━━━ 📝 EXAMEN (una vez) · {len(fin)} finalistas ━━━━━━━━", flush=True)
     for etq, k, o in fin:
-        a = [x for x in o if x[0] >= CORTE]
-        b = [x for x in o if LEJOS <= x[0] < INICIO_VIEJO]
+        a = [x for x in o if x[1] >= CORTE]
+        b = [x for x in o if LEJOS <= x[1] < INICIO_VIEJO]
         ok = media(a) > 0 and media(b) > 0 and len(a) >= 20 and len(b) >= 30
         print(f"   {'🏆' if ok else '❌'} {etq} · TP {k[0]}R · {k[1]}\n      EXAMEN ciego  {e15.linea(a)}\n"
               f"      PASADO lejano {e15.linea(b)}", flush=True)
