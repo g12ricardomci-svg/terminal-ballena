@@ -83,6 +83,10 @@ REGLAS = {
     "A1": dict(nom="📈 Oro 1H · ADX a favor de la tendencia (aprobada, pasado lejano plano)", tipo="adx", tf="1h",
                avisar=True, grupo="adx", mercados=("Oro (XAU)",), v=(20.0, 2.0, 3.0)),
 }
+# 🕯️ Pedido del usuario (11-dic-2026, "Integra todos los patrones de velas en escáner"): cada aviso de entrada lleva
+# una línea con el patrón de velas japonesas de esa vela (los 15 del libro + 27 del Manual + DB Investing + indecisión),
+# a favor o en contra. Solo información: NINGÚN patrón pasó el examen solo, así que no generan avisos propios.
+VELAS_EN_AVISOS = True
 FX_PARES = {"EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "AUD/USD": "AUDUSD=X", "USD/JPY": "JPY=X",
             "USD/CAD": "CAD=X", "USD/CHF": "CHF=X", "NZD/USD": "NZDUSD=X", "EUR/JPY": "EURJPY=X", "GBP/JPY": "GBPJPY=X",
             "EUR/CHF": "EURCHF=X", "EUR/AUD": "EURAUD=X", "GBP/CHF": "GBPCHF=X", "CAD/JPY": "CADJPY=X",
@@ -409,7 +413,23 @@ def _px(x):
     return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
 
 
+def _vela(df, d):
+    """🕯️ Patrón de velas japonesas de la vela de entrada (todos los de los PDF), como información. '' si no hay."""
+    if not VELAS_EN_AVISOS:
+        return ""
+    try:
+        import velas_japonesas as vj
+        return vj.linea(df, d)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def mensaje_entrada(R, op):
+    txt = _mensaje_entrada(R, op)
+    return txt + (f"\n{op['vela']}" if op.get("vela") else "")
+
+
+def _mensaje_entrada(R, op):
     lado = "🟢 COMPRA" if op["d"] > 0 else "🔴 VENTA"
     pct = lambda x: f"{(x / op['e'] - 1) * 100:+.2f}%"
     rr = abs(op["tp"] - op["e"]) / abs(op["e"] - op["sl"]) if op["e"] != op["sl"] else 0
@@ -614,7 +634,8 @@ def ronda_forex(est, enviar, mandar=True, ahora=None, descargar=None, rng=None):
                 continue
             d, sl, tp = s
             op_n = dict(regla=k, m=par, tf="1d", t=t, d=d, e=float(D.close.iloc[-1]), sl=sl, tp=tp,
-                        atr=float(atr_w(D)[-1]), vol=1.0, da=int(rng.choice([-1, 1])), r_azar=None, avisado=True)
+                        atr=float(atr_w(D)[-1]), vol=1.0, da=int(rng.choice([-1, 1])), r_azar=None, avisado=True,
+                        vela=_vela(D, d))
             est["abiertas"].append(op_n)
             est["ult"][kk] = t
             nuevas += 1
@@ -710,7 +731,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             except Exception:  # noqa: BLE001
                 pass
             est["abiertas"].append(dict(regla=k, m=nombre, tf=tf, t=t, d=d, e=float(df.close.iloc[-1]), sl=sl, tp=tp,
-                                        atr=a, vol=x_vol, da=int(rng.choice([-1, 1])), r_azar=None))
+                                        atr=a, vol=x_vol, da=int(rng.choice([-1, 1])), r_azar=None,
+                                        vela=_vela(df, d)))
             est["ult"][kk] = t
             nuevas += 1
             if R.get("avisar"):
