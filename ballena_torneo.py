@@ -766,6 +766,12 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                         dfv, nota_v = alt, ""
                     else:
                         print(f"  ! 💱 {nombre}: sin precio del bróker, uso los datos de siempre", flush=True)
+                elif nombre in fs.CONTADO:                        # índices: futuros corridos al contado
+                    off = fs.ajuste(nombre, ahora)
+                    if off is not None:
+                        dfv, nota_v = {tf: fs.correr(v, off) for tf, v in dfs.items()}, ""
+                    else:
+                        print(f"  ! 💱 {nombre}: sin ajuste al contado, uso los futuros", flush=True)
             except Exception as exs:  # noqa: BLE001
                 print(f"  ! 💱 {nombre}: {exs}", flush=True)
         for tfv in (VELAS_AVISOS_TFS if VELAS_AVISOS else ()):

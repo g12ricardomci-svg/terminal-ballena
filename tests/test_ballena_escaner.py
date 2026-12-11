@@ -582,3 +582,19 @@ def test_fuente_spot_oro():
     assert fs.velas("EUR/USD", "15m", ahora=ahora) is None
     fs._EX.clear()
     fs._CACHE.clear()
+
+
+def test_fuente_spot_indices_contado(monkeypatch):
+    import fuente_spot as fs
+    import ballena_dorada as bd
+    idx = pd.date_range("2026-12-10 14:30", periods=40, freq="15min", tz="UTC")
+    fut = pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0 + np.arange(40) * 0.1}, index=idx)
+    cash = fut.copy(); cash["close"] = cash["close"] - 25
+    monkeypatch.setattr(bd, "velas_yf", lambda tk, tf, desde=None: cash if tk.startswith("^") else fut)
+    fs._AJ.clear()
+    off = fs.ajuste("NASDAQ 100")
+    assert abs(off + 25) < 1e-9
+    assert fs.ajuste("Oro (XAU)") is None
+    c = fs.correr(fut, off)
+    assert (c["high"] == 76.0).all() and (c["close"] == cash["close"]).all()
+    assert fs.correr(None, off) is None
