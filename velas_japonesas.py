@@ -240,7 +240,8 @@ def contexto(df, P, d, tend, e, z1, anula):
     return out
 
 
-def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None, plan=None):
+def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None, plan=None,
+          nota_fuente=None):
     """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""
     try:
         P = analizar(df)
@@ -280,7 +281,7 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
     lado = "COMPRA ▲" if d > 0 else "VENTA ▼"
     dec = 2 if abs(e) >= 1000 else 3 if abs(e) >= 20 else 5          # mismos decimales que el precio
     dist = lambda x: ("+" if x >= e else "−") + f"{abs(x - e):,.{dec}f}"
-    fuente = FUENTE_DISTINTA.get(mercado)
+    fuente = FUENTE_DISTINTA.get(mercado) if nota_fuente is None else nota_fuente   # "" = precio como el bróker
     nota = (f"⚠️ Precios de {fuente}: tu bróker puede marcar otro precio. Usa las DISTANCIAS desde TU precio de entrada "
             f"(stop {dist(anula)} · TP1 {dist(z1)} · TP2 {dist(z2)}). Se anula si una vela cierra "
             f"{'bajo' if d > 0 else 'sobre'} el stop.\n" if fuente else

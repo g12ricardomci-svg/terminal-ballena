@@ -64,3 +64,39 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def probar_bot():
+    import ballena_torneo as bt
+    import fuente_spot as fs
+    import velas_japonesas as vj
+    print("━━━ 💱 LA FUENTE NUEVA EN EL BOT ━━━", flush=True)
+    d = {tf: fs.velas("Oro (XAU)", tf) for tf in ("1h", "15m", "5m")}
+    for tf, v in d.items():
+        print(f"  {tf}: {None if v is None else len(v)} velas · {None if v is None else v.index[0]} → "
+              f"{None if v is None else v.index[-1]}", flush=True)
+    if any(v is None for v in d.values()):
+        return
+    v18 = d["15m"][d["15m"].index == REF_T]
+    if len(v18):
+        print(f"  vela 18:00 UTC: apertura {v18.open.iloc[0]:.2f} máx {v18.high.iloc[0]:.2f} mín {v18.low.iloc[0]:.2f} "
+              f"cierre {v18.close.iloc[0]:.2f} (Vantage máx 3726.99)", flush=True)
+    for tf in ("1h", "15m"):
+        dv = d[tf]
+        for t in dv.index[dv.index >= pd.Timestamp("2026-12-11 12:00", tz="UTC")]:
+            x = dv[dv.index <= t]
+            tend = bt.tend_triple(x, d["1h"][d["1h"].index <= t]) if tf == "15m" else 0
+            if tf == "1h":
+                cv = x.close
+                e2 = cv.ewm(span=200, adjust=False).mean()
+                t2 = 1 if (cv.iloc[-1] > e2.iloc[-1] and e2.iloc[-1] > e2.iloc[-49]) else (
+                    -1 if (cv.iloc[-1] < e2.iloc[-1] and e2.iloc[-1] < e2.iloc[-49]) else 0)
+                tend = t2 if t2 and bt._tend_htf(cv, "1D", 50, 5, t) == t2 else 0
+            m = vj.aviso(x.iloc[-300:], "Oro (XAU)", tf.upper(), tend=tend, solo_tend=True, vela_t=t,
+                         tf_delta=pd.Timedelta(tf), nota_fuente="")
+            if m:
+                print("\n" + m.split("━━━━━━━━━━━━\n📋")[0], flush=True)
+
+
+if __name__ == "__main__":
+    probar_bot()

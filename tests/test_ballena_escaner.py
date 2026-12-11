@@ -561,3 +561,24 @@ def test_velas_mundo_hikkake_y_contexto():
     msgs = [m for m in (vj.aviso(df.iloc[:j], "Oro (XAU)", "1H", tend=1) for j in range(1200, 1400)) if m]
     assert msgs and all("📋 CONTEXTO" in m and "Tendencia mayor" in m and "Camino" in m or "Techo" in m or "Piso" in m
                         for m in msgs)
+
+
+def test_fuente_spot_oro():
+    """💱 Oro con el precio del bróker: solo velas cerradas, y sin fuente → None (el bot usa los datos de siempre)."""
+    import pandas as pd
+
+    import fuente_spot as fs
+    ahora = pd.Timestamp("2026-12-11 18:37", tz="UTC")
+    idx = pd.date_range(end=pd.Timestamp("2026-12-11 18:30", tz="UTC"), periods=500, freq="15min")
+    raw = [[int(t.timestamp() * 1000), 3700.0, 3701.0, 3699.0, 3700.5, 1.0] for t in idx]
+
+    class Ex:
+        def fetch_ohlcv(self, *a, **k):
+            return raw
+    fs._EX["hyperliquid"] = Ex()
+    fs._CACHE.clear()
+    d = fs.velas("Oro (XAU)", "15m", ahora=ahora)
+    assert d is not None and d.index[-1] == pd.Timestamp("2026-12-11 18:15", tz="UTC")   # la de 18:30 aún no cerró
+    assert fs.velas("EUR/USD", "15m", ahora=ahora) is None
+    fs._EX.clear()
+    fs._CACHE.clear()

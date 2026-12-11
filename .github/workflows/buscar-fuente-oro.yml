@@ -5,7 +5,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [claude/great-hypatia-6e7y8a]
-    paths: [buscar_fuente_oro.py, .github/workflows/buscar-fuente-oro.yml]
+    paths: [buscar_fuente_oro.py, fuente_spot.py, .github/workflows/buscar-fuente-oro.yml]
 
 permissions:
   contents: read
