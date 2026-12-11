@@ -41,6 +41,11 @@ _NOMBRES = {
 }
 
 
+import velas_mundo as vm  # noqa: E402  (🌍 los que faltaban: TA-Lib + Bulkowski)
+
+_NOMBRES.update(vm.NOMBRES)
+
+
 def nombre(clave, d):
     if clave in _NOMBRES:
         return _NOMBRES[clave][0 if d > 0 else 1]
@@ -84,6 +89,8 @@ def indecision(o, h, l, c):
     out[peon & (sup >= 2 * cu) & (inf >= 2 * cu) & (rg >= 1.3 * mr)] = "High Wave"
     out[doji & (sup > 0.1 * rg) & (inf > 0.1 * rg)] = "Doji"
     out[doji & (sup >= 0.3 * rg) & (inf >= 0.3 * rg) & (rg >= 1.3 * mr)] = "Doji de patas largas"
+    mitad = np.abs((o + c) / 2 - (h + l) / 2) <= 0.1 * rg
+    out[doji & (sup >= 0.3 * rg) & (inf >= 0.3 * rg) & (rg >= 1.3 * mr) & mitad] = "Rickshaw man (indecisión total)"
     return out
 
 
@@ -96,7 +103,7 @@ def detectar(df, k=-1):
     o, h, l, c = (x[n].to_numpy(float) for n in ("open", "high", "low", "close"))
     if len(c) < 30:
         return None
-    for fn in (lv.patrones_alcistas, mv.patrones_manual):
+    for fn in (lv.patrones_alcistas, mv.patrones_manual, vm.patrones_mundo):
         A, B = fn(o, h, l, c), fn(-o, -l, -h, -c)
         for clave in A:
             if A[clave][0][-1]:
@@ -145,7 +152,7 @@ def analizar(df):
     tr = np.maximum(h - l, np.maximum(np.abs(h - np.r_[np.nan, c[:-1]]), np.abs(l - np.r_[np.nan, c[:-1]])))
     a = float(pd.Series(tr).ewm(alpha=1 / 14, adjust=False).mean().iloc[-1])
     hallado = None
-    for fn in (lv.patrones_alcistas, mv.patrones_manual):
+    for fn in (lv.patrones_alcistas, mv.patrones_manual, vm.patrones_mundo):
         A, B = fn(o, h, l, c), fn(-o, -l, -h, -c)
         for clave in A:
             for d, P in ((1, A), (-1, B)):
@@ -179,6 +186,54 @@ def _px(x):
     return f"{x:,.2f}" if a >= 1000 else f"{x:,.3f}" if a >= 20 else f"{x:.5f}"
 
 
+def contexto(df, P, d, tend, e, z1, anula):
+    """📋 Todo el contexto del patrón, como lo leen los libros: [(True/False/None, texto)]. None = sin dato."""
+    x = df.iloc[-260:]
+    o, h, l, c = (x[n].to_numpy(float) for n in ("open", "high", "low", "close"))
+    n, a = int(P["n"]), float(P["atr"])
+    cs = pd.Series(c)
+    e50 = float(cs.ewm(span=50, adjust=False).mean().iloc[-n - 1])
+    e200 = float(cs.ewm(span=200, adjust=False).mean().iloc[-n - 1])
+    antes_h, antes_l = h[-n - 50:-n], l[-n - 50:-n]
+    out = []
+    out.append((tend == d if tend else None, "Tendencia mayor a favor" if tend == d else
+                ("Tendencia mayor en contra" if tend else "Tendencia mayor sin dirección")))
+    out.append((bool(P["ok_libro"]), ("Venía de una bajada (giro en su sitio)" if d > 0 else "Venía de una subida (giro en su sitio)")
+                if P["tipo"] == "giro" else "Dentro del movimiento (continuidad)"))
+    # ubicación: en soporte / resistencia (extremo de 50 velas) o tocando la media 50 / 200
+    if d > 0:
+        niveles = {"soporte (mínimo de 50 velas)": float(antes_l.min()) if len(antes_l) else np.nan, "la media 50": e50,
+                   "la media 200": e200}
+        cerca = [k for k, v in niveles.items() if np.isfinite(v) and abs(P["lo"] - v) <= 0.5 * a]
+    else:
+        niveles = {"resistencia (máximo de 50 velas)": float(antes_h.max()) if len(antes_h) else np.nan, "la media 50": e50,
+                   "la media 200": e200}
+        cerca = [k for k, v in niveles.items() if np.isfinite(v) and abs(P["hi"] - v) <= 0.5 * a]
+    out.append((bool(cerca), f"En {' y '.join(cerca)}" if cerca else
+                f"Lejos de {'soporte' if d > 0 else 'resistencia'} y de las medias 50/200"))
+    pos = (c[-1] - l[-1]) / max(h[-1] - l[-1], 1e-12)
+    fuerte = pos >= 0.6 if d > 0 else pos <= 0.4
+    out.append((bool(fuerte), "Cierre fuerte de la vela" if fuerte else "Cierre débil de la vela"))
+    # camino libre: ningún techo (o piso) de 50 velas entre la entrada y el TP1
+    if d > 0:
+        tope = float(antes_h.max()) if len(antes_h) else e
+        libre = tope <= e or tope >= z1
+    else:
+        tope = float(antes_l.min()) if len(antes_l) else e
+        libre = tope >= e or tope <= z1
+    out.append((bool(libre), "Camino libre hasta el TP1" if libre else
+                f"{'Techo' if d > 0 else 'Piso'} en {_px(tope)} antes del TP1"))
+    if "volume" in x.columns and float(x["volume"].iloc[-21:].sum()) > 0:
+        v = x["volume"].to_numpy(float)
+        alto_v = v[-1] > np.nanmean(v[-21:-1])
+        out.append((bool(alto_v), "Volumen por encima de lo normal" if alto_v else "Volumen bajo"))
+    else:
+        out.append((None, "Volumen: sin dato en este mercado"))
+    rr = abs(z1 - e) / abs(e - anula) if e != anula else 0
+    out.append((rr >= 1, f"Beneficio/riesgo {rr:.1f} {'(bueno)' if rr >= 1 else '(menos de 1)'}"))
+    return out
+
+
 def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None, plan=None):
     """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""
     try:
@@ -207,8 +262,15 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
         t1 = t0 + (tf_delta if tf_delta is not None else pd.Timedelta(hours=1))
         ny = lambda t: t.tz_convert("America/Bogota").strftime("%H:%M")
         hora = f"🕐 Vela de {ny(t0)} a {ny(t1)} (hora Colombia) · el aviso sale al cerrar\n"
+    try:
+        ctx = contexto(df, P, d, tend, e, z1, anula)
+    except Exception:  # noqa: BLE001
+        ctx = []
+    si = sum(1 for ok, _ in ctx if ok)
+    medibles = sum(1 for ok, _ in ctx if ok is not None)
     if plan is not None:                                        # para seguir el aviso y el resumen de la noche
-        plan.append(dict(d=int(d), e=e, sl=float(anula), z1=float(z1), z2=float(z2), nom=P["nom"]))
+        plan.append(dict(d=int(d), e=e, sl=float(anula), z1=float(z1), z2=float(z2), nom=P["nom"], ctx=si,
+                         ctx_de=medibles))
     lado = "COMPRA ▲" if d > 0 else "VENTA ▼"
     rr = abs(z1 - e) / abs(e - anula) if e != anula else 0
     return (f"🕯️ PATRÓN: {P['nom'].upper()}\n"
@@ -221,7 +283,8 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
             f"🎯 TP1: {_px(z1)}  ({pct(z1)}) · beneficio/riesgo {rr:.1f}\n"
             f"🎯 TP2: {_px(z2)}  ({pct(z2)})\n"
             f"━━━━━━━━━━━━"
-            f"{fav}")
+            + (f"\n📋 CONTEXTO {si}/{medibles} {'⭐' * min(si, 7)}\n"
+               + "\n".join(f"{'✅' if ok else '❌' if ok is False else '➖'} {t}" for ok, t in ctx) if ctx else fav))
 
 
 def seguir_plan(av, dv, dm):
