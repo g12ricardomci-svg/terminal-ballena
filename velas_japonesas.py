@@ -177,13 +177,13 @@ def _px(x):
     return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
 
 
-def aviso(df, mercado, tf, tend=0, solo_libro=True):
+def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False):
     """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""
     try:
         P = analizar(df)
     except Exception:  # noqa: BLE001
         return ""
-    if not P or P["d"] == 0 or (solo_libro and not P["ok_libro"]):
+    if not P or P["d"] == 0 or (solo_libro and not P["ok_libro"]) or (solo_tend and tend != P["d"]):
         return ""
     d, e = P["d"], float(df.close.iloc[-1])
     alto = max(P["hi"] - P["lo"], P["atr"])

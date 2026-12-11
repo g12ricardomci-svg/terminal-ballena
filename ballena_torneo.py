@@ -80,6 +80,15 @@ REGLAS = {
     # subiendo, a favor de la tendencia triple (1H EMA200 + 4H + diario) → espera la vela de CONFIRMACIÓN a favor y entra
     # a su cierre. SL 2 ATR · TP 3R. Examen: viejo +0,53R (n=116) · ciego 2026 +0,62R (n=40, p=0,03) · pasado lejano
     # +0,00R (n=131, plano). Pedido del usuario ("Integra el adx", 11-dic-2026): avisa por Telegram, lote mínimo.
+    # ⚡ SCALPING DEL TERCER TOQUE (clase de Delorrio Capital, pedido del usuario 11-dic-2026: "que me avise cuando se
+    # cumpla, en temporalidad de 5"). EMAs 30/50/100 en armonía · toques 1 y 2 válidos a la EMA30 (sin cuerpo bajo la
+    # 50 ni mecha en la 100) con impulsos que rompen con cuerpo · entrada en el toque 3 al romper con cuerpo la vela
+    # anterior. SL tras el toque 3 · TP 2R. Reglas en delorrio.py (las mismas que el Pine). SIN EXAMEN todavía:
+    # avisa por pedido del usuario y se mide en vivo (marcador propio).
+    "D5": dict(nom="⚡ Delorrio 3er toque EMA 30/50/100 · 5m (sin examen aún)", tipo="delorrio", tf="5m", avisar=True,
+               grupo="delorrio", v=(2.0,)),
+    "D15": dict(nom="⚡ Delorrio 3er toque EMA 30/50/100 · 15m (sin examen aún)", tipo="delorrio", tf="15m", avisar=True,
+                grupo="delorrio", v=(2.0,)),
     "A1": dict(nom="📈 Oro 1H · ADX a favor de la tendencia (aprobada, pasado lejano plano)", tipo="adx", tf="1h",
                avisar=True, grupo="adx", mercados=("Oro (XAU)",), v=(20.0, 2.0, 3.0)),
 }
@@ -93,6 +102,10 @@ VELAS_EN_AVISOS = True
 # medida del patrón (su altura proyectada ×1 y ×2). Se apaga con False.
 VELAS_AVISOS = True
 VELAS_AVISOS_TF = "1h"
+# Pedido del usuario (11-dic-2026): "que me muestre y me envíe mensaje cuando vaya acorde a la tendencia" → los avisos
+# de patrones y de Delorrio solo salen A FAVOR de la tendencia.
+VELAS_SOLO_A_FAVOR = True
+DELORRIO_SOLO_A_FAVOR = True
 FX_PARES = {"EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "AUD/USD": "AUDUSD=X", "USD/JPY": "JPY=X",
             "USD/CAD": "CAD=X", "USD/CHF": "CHF=X", "NZD/USD": "NZDUSD=X", "EUR/JPY": "EURJPY=X", "GBP/JPY": "GBPJPY=X",
             "EUR/CHF": "EURCHF=X", "EUR/AUD": "EURAUD=X", "GBP/CHF": "GBPCHF=X", "CAD/JPY": "CADJPY=X",
@@ -383,6 +396,18 @@ def senal_adx(df, h1, v):
     return d, e - d * slm * a, e + d * slm * tpr * a
 
 
+def tend_triple(df, h1):
+    """+1/−1/0: tendencia "triple" en la última vela de df (precio vs EMA200 y su pendiente de 48 velas) + la vela
+    ANTERIOR del 4H y del diario vs su EMA50. La misma que el Ballena Escáner (oTri)."""
+    c = df.close.astype(float)
+    e = c.ewm(span=200, adjust=False).mean()
+    t = 1 if (c.iloc[-1] > e.iloc[-1] and e.iloc[-1] > e.iloc[-49]) else (-1 if (c.iloc[-1] < e.iloc[-1] and e.iloc[-1] < e.iloc[-49]) else 0)
+    if t == 0:
+        return 0
+    ch, ti = h1.close.astype(float), df.index[-1]
+    return t if _tend_htf(ch, "1D", 50, 5, ti) == t and _tend_htf(ch, "4h", 50, 6, ti) == t else 0
+
+
 def senal_rsi2(df, h1, v):
     """Compatibilidad: O1 original (umbral, slm, tpr)."""
     return senal_cansancio(df, h1, ("rsi2",) + tuple(v))
@@ -457,6 +482,15 @@ def _mensaje_entrada(R, op):
                 f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
                 f"📊 Gana ~1 de cada 3, pero cada acierto paga 3 veces el riesgo (+0,1 a +0,3R por operación en 4 años).\n"
                 f"⚠️ Arriesga poco por operación (1% o menos): habrá rachas de pérdidas.")
+    if R.get("grupo") == "delorrio":
+        return (f"⚡ DELORRIO · {op['m']} · {op['tf']} · 3er TOQUE EMA 30/50/100\n"
+                f"📈 EMAs en armonía {'▲' if op['d'] > 0 else '▼'} · toques 1 y 2 válidos con impulsos que rompieron con cuerpo · "
+                f"en el toque 3 rompió con cuerpo la vela anterior\n"
+                f"📍 {lado} ahora {_px(op['e'])}\n"
+                f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])}) · detrás del toque 3\n"
+                f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
+                f"✅ A favor de la tendencia (15m/5m + 4H + diario)\n"
+                f"⚠️ Estrategia de la clase, AÚN SIN EXAMEN: se mide en vivo. Lote mínimo.")
     if R.get("grupo") == "adx":
         return (f"📈 ORO · 1H · ADX · REGLA APROBADA (examen ciego 2026: +0,62R por operación)\n"
                 f"📈 +DI {'sobre' if op['d'] > 0 else 'bajo'} −DI con ADX > 20 y subiendo · tendencia a favor en 1H, 4H y "
@@ -497,6 +531,11 @@ def mensaje_cierre(op, r, marcador_f6):
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
                 f"{r:+.2f}R\n"
                 f"📊 Marcador ORO en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
+    if REGLAS.get(op.get("regla"), {}).get("grupo") == "delorrio":
+        return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · ⚡ DELORRIO · {op['m']} · {op.get('tf', '')}\n"
+                f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
+                f"{r:+.2f}R\n"
+                f"📊 Marcador DELORRIO en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
     if REGLAS.get(op.get("regla"), {}).get("grupo") == "adx":
         return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 📈 ORO ADX · 1H\n"
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
@@ -666,6 +705,11 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             dfs = {"1h": h1}
             if bd.MERCADOS[clave].get("ccxt") or any(R.get("tf") == "15m" for R in REGLAS.values()):
                 dfs["15m"] = bd.solo_cerradas(bd.historial(clave, "15m"), "15m", ahora)
+            if any(R.get("tf") == "5m" for R in REGLAS.values()):
+                try:
+                    dfs["5m"] = bd.solo_cerradas(bd.historial(clave, "5m"), "5m", ahora)
+                except Exception as ex5:  # noqa: BLE001
+                    print(f"  ! 🏆 Torneo {nombre} 5m: {ex5}", flush=True)
         except Exception as ex:  # noqa: BLE001
             print(f"  ! 🏆 Torneo {nombre}: {ex}", flush=True)
             continue
@@ -705,7 +749,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     t2 = 1 if (cv.iloc[-1] > e2.iloc[-1] and e2.iloc[-1] > e2.iloc[-49]) else (
                         -1 if (cv.iloc[-1] < e2.iloc[-1] and e2.iloc[-1] < e2.iloc[-49]) else 0)
                     tend = t2 if t2 and _tend_htf(cv, "1D", 50, 5, dv.index[-1]) == t2 else 0
-                    mv_ = vj.aviso(dv.iloc[-300:], nombre, VELAS_AVISOS_TF.upper(), tend=tend)
+                    mv_ = vj.aviso(dv.iloc[-300:], nombre, VELAS_AVISOS_TF.upper(), tend=tend,
+                                   solo_tend=VELAS_SOLO_A_FAVOR)
                     if mv_:
                         enviar(mv_, mandar)
                 except Exception as ex:  # noqa: BLE001
@@ -738,6 +783,11 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     s = senal_rsi2(df.iloc[-3000:], h1, R["v"])
                 elif R["tipo"] == "cansancio":
                     s = senal_cansancio(df.iloc[-3000:], h1, R["v"])
+                elif R["tipo"] == "delorrio":
+                    import delorrio as dl
+                    s = dl.senal_ultima(df, R["v"][0])
+                    if s and DELORRIO_SOLO_A_FAVOR and tend_triple(df, h1) != s[0]:
+                        s = None                           # pedido: solo cuando va acorde a la tendencia
                 elif R["tipo"] == "adx":
                     s = senal_adx(df.iloc[-3000:], h1, R["v"])
                 else:
