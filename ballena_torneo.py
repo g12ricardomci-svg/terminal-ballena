@@ -51,12 +51,21 @@ REGLAS = {
     # es que podamos operar") esta SÍ manda avisos de entrada y de resultado por Telegram (avisar=True).
     "F6": dict(nom="✅ F6 Fractal 15m tendencia (VALIDADA en examen ciego)", tipo="fractal", esc="A", avisar=True,
                v=F6),
-    # 🥇 O1: la mejor pista nueva (estudio_tendencia2, 11-dic-2026). RSI2 en 15m SOLO a favor de la tendencia (EMA200 de
-    # 15m + diaria EMA50 + 4H EMA50), SL 2 ATR · TP 3R. Elegida con el bloque viejo del Oro (+0,31R, n=399) y examinada
-    # UNA vez en lo nuevo: +0,16R por operación, n=173, PF 1,22 (p=0,12: prometedora, aún no validada). Por eso va
-    # SIN avisos: el torneo en vivo dirá si confirma. Solo en el Oro (donde se midió).
-    "O1": dict(nom="🥇 Oro RSI2 15m a favor de la tendencia (pista, sin avisos)", tipo="rsi2", tf="15m",
-               mercados=("Oro (XAU)",), v=(5, 2.0, 3.0)),
+    # 🥇 ORO · COMPRAR EL CANSANCIO DENTRO DE LA TENDENCIA (estudio_retroceso, 11-dic-2026). Tendencia "triple" a favor
+    # (EMA200 de 15m + EMA50 diaria + EMA50 de 4H) y un medidor de cansancio en contra → entrada al cierre, SL 2 ATR,
+    # TP 3R. Las tres APROBARON los 3 periodos en el Oro (bloque viejo 2024-26, examen ciego abr→dic-2026 y el pasado
+    # lejano 2021-24 que nunca se usó), con costes al doble y ganándole a su gemela al azar:
+    #   O1 RSI2<5 ............ viejo +0,31R (n=402) · ciego +0,16R (n=173) · pasado +0,14R (n=436)
+    #   O2 Williams %R(10)<-90  viejo +0,28R (n=527) · ciego +0,29R (n=226, p=0,002) · pasado +0,11R (n=622)
+    #   O3 cierre fuera de la Bollinger(20,2) viejo +0,25R (n=319) · ciego +0,29R (n=120) · pasado +0,22R (n=313)
+    # Por pedido del usuario ("Sii", 11-dic-2026) AVISAN por Telegram como F6. Son una sola idea con tres gatillos:
+    # grupo="oro" → si ya hay una del grupo abierta en la misma dirección, la nueva NO repite el aviso.
+    "O1": dict(nom="🥇 Oro cansancio · RSI2 (VALIDADA 3 exámenes)", tipo="cansancio", tf="15m", avisar=True, grupo="oro",
+               mercados=("Oro (XAU)",), v=("rsi2", 5, 2.0, 3.0)),
+    "O2": dict(nom="🥇 Oro cansancio · Williams %R (VALIDADA 3 exámenes)", tipo="cansancio", tf="15m", avisar=True,
+               grupo="oro", mercados=("Oro (XAU)",), v=("wr", 10, 2.0, 3.0)),
+    "O3": dict(nom="🥇 Oro cansancio · Bollinger (VALIDADA 3 exámenes)", tipo="cansancio", tf="15m", avisar=True,
+               grupo="oro", mercados=("Oro (XAU)",), v=("bb", None, 2.0, 3.0)),
 }
 
 
@@ -269,9 +278,12 @@ def _tend_htf(cierres, regla, span, atras, t):
     return int(v.iloc[-1]) if len(v) else 0
 
 
-def senal_rsi2(df, h1, v):
-    """(dir, sl, tp) en la última vela cerrada de 15m, o None."""
-    umbral, slm, tpr = v
+GATILLO = {"rsi2": "RSI(2) bajo 5", "wr": "Williams %R(10) bajo −90", "bb": "cierre fuera de la Bollinger(20,2)"}
+
+
+def senal_cansancio(df, h1, v):
+    """(dir, sl, tp) en la última vela cerrada de 15m, o None. Las mismas reglas que estudio_retroceso."""
+    tipo, p, slm, tpr = v
     if len(df) < 260:
         return None
     c = df.close.astype(float)
@@ -280,11 +292,20 @@ def senal_rsi2(df, h1, v):
     t15 = 1 if (c.iloc[-1] > e200.iloc[-1] and pend.iloc[-1] > 0) else (-1 if (c.iloc[-1] < e200.iloc[-1] and pend.iloc[-1] < 0) else 0)
     if t15 == 0:
         return None
-    delta = np.diff(c.to_numpy(), prepend=c.iloc[0])
-    up = pd.Series(np.maximum(delta, 0)).ewm(alpha=1 / 2, adjust=False).mean()
-    dn = pd.Series(np.maximum(-delta, 0)).ewm(alpha=1 / 2, adjust=False).mean()
-    rsi2 = float((100 - 100 / (1 + up / dn.replace(0, np.nan))).fillna(50).iloc[-1])
-    if not ((t15 == 1 and rsi2 < umbral) or (t15 == -1 and rsi2 > 100 - umbral)):
+    if tipo == "rsi2":
+        delta = np.diff(c.to_numpy(), prepend=c.iloc[0])
+        up = pd.Series(np.maximum(delta, 0)).ewm(alpha=1 / 2, adjust=False).mean()
+        dn = pd.Series(np.maximum(-delta, 0)).ewm(alpha=1 / 2, adjust=False).mean()
+        x = float((100 - 100 / (1 + up / dn.replace(0, np.nan))).fillna(50).iloc[-1])
+        cans = 1 if x < p else (-1 if x > 100 - p else 0)
+    elif tipo == "wr":
+        h10, l10 = df.high.astype(float).rolling(10).max().iloc[-1], df.low.astype(float).rolling(10).min().iloc[-1]
+        x = -100 * (h10 - c.iloc[-1]) / (h10 - l10) if h10 > l10 else -50.0
+        cans = 1 if x < -100 + p else (-1 if x > -p else 0)
+    else:
+        m20, s20 = c.rolling(20).mean().iloc[-1], c.rolling(20).std().iloc[-1]
+        cans = 1 if c.iloc[-1] < m20 - 2 * s20 else (-1 if c.iloc[-1] > m20 + 2 * s20 else 0)
+    if cans != t15:
         return None
     t = df.index[-1]
     ch = h1.close.astype(float)
@@ -293,6 +314,11 @@ def senal_rsi2(df, h1, v):
     a = float(atr_w(df)[-1])
     e = float(c.iloc[-1])
     return t15, e - t15 * slm * a, e + t15 * slm * tpr * a
+
+
+def senal_rsi2(df, h1, v):
+    """Compatibilidad: O1 original (umbral, slm, tpr)."""
+    return senal_cansancio(df, h1, ("rsi2",) + tuple(v))
 
 
 # ─────────── 📲 avisos reales (solo reglas con avisar=True: hoy F6)
@@ -304,6 +330,14 @@ def mensaje_entrada(R, op):
     lado = "🟢 COMPRA" if op["d"] > 0 else "🔴 VENTA"
     pct = lambda x: f"{(x / op['e'] - 1) * 100:+.2f}%"
     rr = abs(op["tp"] - op["e"]) / abs(op["e"] - op["sl"]) if op["e"] != op["sl"] else 0
+    if R.get("grupo") == "oro":
+        return (f"🥇 ORO · 15m · REGLA VALIDADA (3 exámenes: 2021-2026)\n"
+                f"📈 Tendencia a favor en 15m, 4H y diario · cansancio en contra: {GATILLO[R['v'][0]]}\n"
+                f"📍 {lado} ahora {_px(op['e'])}\n"
+                f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])})\n"
+                f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
+                f"📊 Gana ~1 de cada 3, pero cada acierto paga 3 veces el riesgo (+0,1 a +0,3R por operación en 4 años).\n"
+                f"⚠️ Arriesga poco por operación (1% o menos): habrá rachas de pérdidas.")
     return (f"✅ F6 · {op['m']} · 15m · REGLA VALIDADA\n"
             f"📈 Tendencia del 1H a favor · clima D/2D a favor · vela fuerte de 15m\n"
             f"📍 {lado} ahora {_px(op['e'])}\n"
@@ -316,6 +350,11 @@ def mensaje_entrada(R, op):
 def mensaje_cierre(op, r, marcador_f6):
     ok = r > 0
     m = metricas(marcador_f6) or dict(n=0, gana=0, total=0)
+    if REGLAS.get(op.get("regla"), {}).get("grupo") == "oro":
+        return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 🥇 ORO cansancio · 15m\n"
+                f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
+                f"{r:+.2f}R\n"
+                f"📊 Marcador ORO en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
     return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · F6 · {op['m']} · 15m\n"
             f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
             f"{r:+.2f}R\n"
@@ -429,8 +468,14 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 op["r"] = r
                 est["abiertas"].remove(op)
                 est["hechas"].append(op)
-                if REGLAS.get(op["regla"], {}).get("avisar"):
-                    enviar(mensaje_cierre(op, r, [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]), mandar)
+                Rr = REGLAS.get(op["regla"], {})
+                if Rr.get("avisar") and op.get("avisado", True):
+                    if Rr.get("grupo"):
+                        marc = [x["r"] for x in est["hechas"] if REGLAS.get(x["regla"], {}).get("grupo") == Rr["grupo"]
+                                and x.get("avisado")]
+                    else:
+                        marc = [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]
+                    enviar(mensaje_cierre(op, r, marc), mandar)
         # 2) nuevas señales (solo con una vela nueva)
         for k, R in REGLAS.items():
             tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
@@ -455,6 +500,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     s = senal_fractal(tabla(df.iloc[-3000:], h1, R["esc"]), R["v"])
                 elif R["tipo"] == "rsi2":
                     s = senal_rsi2(df.iloc[-3000:], h1, R["v"])
+                elif R["tipo"] == "cansancio":
+                    s = senal_cansancio(df.iloc[-3000:], h1, R["v"])
                 else:
                     s = senal_escaner(df.iloc[-1100:], R["v"], est["epi"].setdefault(kk, {}))
             except Exception as ex:  # noqa: BLE001
@@ -474,7 +521,13 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             est["ult"][kk] = t
             nuevas += 1
             if R.get("avisar"):
-                enviar(mensaje_entrada(R, est["abiertas"][-1]), mandar)
+                op_n = est["abiertas"][-1]
+                repetida = R.get("grupo") and any(
+                    o is not op_n and o["m"] == nombre and o["d"] == d and REGLAS.get(o["regla"], {}).get("grupo") == R["grupo"]
+                    for o in est["abiertas"])
+                op_n["avisado"] = not repetida             # un solo aviso por idea: los tres gatillos del Oro no se repiten
+                if not repetida:
+                    enviar(mensaje_entrada(R, op_n), mandar)
     # 3) marcador diario
     hoy = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
     if hoy.hour >= HORA_MARCADOR and est.get("dia") != hoy.strftime("%Y-%m-%d"):
