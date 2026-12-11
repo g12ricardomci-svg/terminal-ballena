@@ -372,7 +372,7 @@ def test_velas_aviso_propio():
     assert msgs
     for m in msgs:
         assert "PATRÓN DE VELAS" in m and "zona" in m and "Se anula" in m and ("▲" in m or "▼" in m)
-        e = float(m.split("Precio ")[1].split("\n")[0].replace(",", ""))
+        e = float(m.split("Cierre de la vela ")[1].split("\n")[0].replace(",", ""))
         z1 = float(m.split("1ª zona ")[1].split(" ")[0].replace(",", ""))
         assert (z1 > e) == ("▲" in m.split("\n")[1])          # sube si es alcista, baja si es bajista
 
@@ -393,3 +393,23 @@ def test_delorrio_tercer_toque():
     toques = [k for k in range(101, i + 1) if l[k] <= pd.Series(c).ewm(span=30, adjust=False).mean()[k]
               and l[k - 1] > pd.Series(c).ewm(span=30, adjust=False).mean()[k - 1]]
     assert len(toques) == 3                                       # entró en el 3er toque, no en el 1º ni el 2º
+
+
+def test_velas_aviso_con_hora():
+    """🕐 El aviso dice de qué vela es (hora Colombia: UTC−5)."""
+    import pandas as pd
+
+    import velas_japonesas as vj
+    g = np.random.default_rng(12)
+    c = 2600 * np.exp(np.cumsum(g.normal(0, 0.004, 1500)))
+    o = np.r_[c[0], c[:-1]] * (1 + g.normal(0, 0.002, 1500))
+    df = pd.DataFrame({"open": o, "high": np.maximum(o, c) * 1.002, "low": np.minimum(o, c) * 0.998, "close": c},
+                      index=pd.date_range("2025-01-01", periods=1500, freq="h", tz="UTC"))
+    for j in range(1200, 1500):
+        m = vj.aviso(df.iloc[:j], "Oro (XAU)", "1H", tend=1, vela_t=df.index[j - 1], tf_delta=pd.Timedelta("1h"))
+        if m:
+            t0 = df.index[j - 1].tz_convert("America/Bogota")
+            assert f"Vela de {t0:%H:%M} a {(t0 + pd.Timedelta(hours=1)):%H:%M} (hora Colombia)" in m
+            break
+    else:
+        raise AssertionError("sin avisos")

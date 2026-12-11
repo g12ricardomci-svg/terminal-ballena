@@ -105,6 +105,8 @@ VELAS_AVISOS_TF = "1h"
 # Pedido del usuario (11-dic-2026): "que me muestre y me envíe mensaje cuando vaya acorde a la tendencia" → los avisos
 # de patrones y de Delorrio solo salen A FAVOR de la tendencia.
 VELAS_SOLO_A_FAVOR = True
+# Si los datos llegan tarde (la vela cerró hace más de esto), el aviso del patrón NO se manda: llegaría viejo.
+VELAS_MAX_ATRASO_MIN = 20
 DELORRIO_SOLO_A_FAVOR = True
 FX_PARES = {"EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "AUD/USD": "AUDUSD=X", "USD/JPY": "JPY=X",
             "USD/CAD": "CAD=X", "USD/CHF": "CHF=X", "NZD/USD": "NZDUSD=X", "EUR/JPY": "EURJPY=X", "GBP/JPY": "GBPJPY=X",
@@ -620,7 +622,17 @@ def h1_largo(clave, bd):
             df = bd.velas_yf(m["yf"], "1h", desde=pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=700))
         v = (time.time(), df)
         _H1[clave] = v
-    return v[1]
+    base = v[1]
+    # 🕐 La historia larga se baja 1 vez por hora; las velas RECIENTES se piden al cerrar cada vela de 1H (caché de
+    # bd.obtener). Sin esto la última vela cerrada podía tener hasta ~1 hora de atraso (avisos de patrones y ADX tarde).
+    try:
+        rec = bd.obtener(clave, "1h")
+    except Exception:  # noqa: BLE001
+        rec = None
+    if base is None or rec is None or rec.empty:
+        return base if base is not None else rec
+    d = pd.concat([base, rec[base.columns.intersection(rec.columns)]])
+    return d[~d.index.duplicated(keep="last")].sort_index()
 
 
 def _diario_yf(ticker):
@@ -749,8 +761,15 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     t2 = 1 if (cv.iloc[-1] > e2.iloc[-1] and e2.iloc[-1] > e2.iloc[-49]) else (
                         -1 if (cv.iloc[-1] < e2.iloc[-1] and e2.iloc[-1] < e2.iloc[-49]) else 0)
                     tend = t2 if t2 and _tend_htf(cv, "1D", 50, 5, dv.index[-1]) == t2 else 0
-                    mv_ = vj.aviso(dv.iloc[-300:], nombre, VELAS_AVISOS_TF.upper(), tend=tend,
-                                   solo_tend=VELAS_SOLO_A_FAVOR)
+                    ahora_ = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
+                    ahora_ = ahora_.tz_localize("UTC") if ahora_.tzinfo is None else ahora_
+                    cierre = dv.index[-1] + pd.Timedelta(VELAS_AVISOS_TF)
+                    tarde = (ahora_ - cierre) > pd.Timedelta(minutes=VELAS_MAX_ATRASO_MIN)
+                    mv_ = "" if tarde else vj.aviso(dv.iloc[-300:], nombre, VELAS_AVISOS_TF.upper(), tend=tend,
+                                                    solo_tend=VELAS_SOLO_A_FAVOR, vela_t=dv.index[-1],
+                                                    tf_delta=pd.Timedelta(VELAS_AVISOS_TF))
+                    if tarde:
+                        print(f"  🕯️ {nombre}: vela de {dv.index[-1]} llegó tarde ({ahora_ - cierre}): no se avisa", flush=True)
                     if mv_:
                         enviar(mv_, mandar)
                 except Exception as ex:  # noqa: BLE001

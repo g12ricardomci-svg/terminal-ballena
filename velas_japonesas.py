@@ -177,7 +177,7 @@ def _px(x):
     return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
 
 
-def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False):
+def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None):
     """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""
     try:
         P = analizar(df)
@@ -198,10 +198,18 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False):
                f"seguir {'subiendo' if d > 0 else 'bajando'}")
     fav = "" if not tend else ("\n✅ A favor de la tendencia (lo que mejor funcionó)" if tend == d
                                else "\n⚠️ En contra de la tendencia: más riesgo")
+    hora = ""
+    if vela_t is not None:
+        t0 = pd.Timestamp(vela_t)
+        t0 = t0.tz_localize("UTC") if t0.tzinfo is None else t0
+        t1 = t0 + (tf_delta if tf_delta is not None else pd.Timedelta(hours=1))
+        ny = lambda t: t.tz_convert("America/Bogota").strftime("%H:%M")
+        hora = f"🕐 Vela de {ny(t0)} a {ny(t1)} (hora Colombia) · el aviso sale al cerrar\n"
     return (f"🕯️ PATRÓN DE VELAS · {mercado} · {tf}\n"
             f"{P['nom']} {'▲' if d > 0 else '▼'}\n"
+            f"{hora}"
             f"📖 {nat}\n"
-            f"📍 Precio {_px(e)}\n"
+            f"📍 Cierre de la vela {_px(e)}\n"
             f"🎯 {'Hasta dónde sube' if d > 0 else 'Hasta dónde baja'} (medida del patrón): 1ª zona {_px(z1)} ({pct(z1)}) · "
             f"2ª zona {_px(z2)} ({pct(z2)})\n"
             f"🛑 Se anula si cierra {'bajo' if d > 0 else 'sobre'} {_px(anula)} ({pct(anula)})"

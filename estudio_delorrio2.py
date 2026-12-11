@@ -70,19 +70,26 @@ def main():
     desde = pd.Timestamp("2020-12-01", tz="UTC")
     fin = []
     print("━━━━━━━━ ⚡ DELORRIO · 3er toque EMA 30/50/100 · 6 hermanas ━━━━━━━━", flush=True)
-    for m, sym in (("Bitcoin", "BTC/USDT"), ("Ethereum", "ETH/USDT"), ("Solana", "SOL/USDT")):
-        for tf in ("5m", "15m"):
-            df = bd.velas_ccxt(sym, tf, desde=desde)
+    solo5 = "--5m" in __import__("sys").argv
+    # 5m: la descarga tiene un tope (~400.000 velas) → se empieza en 2023-06 para cubrir el examen ciego (2026)
+    desde5 = pd.Timestamp("2023-06-01", tz="UTC")
+    for m, sym in (("Bitcoin", "BTC/USDT"), ("Ethereum", "ETH/USDT"), ("Solana", "SOL/USDT"), ("Oro", "PAXG/USDT")):
+        for tf in (("5m",) if solo5 else ("5m", "15m")):
+            if m == "Oro" and tf == "15m":
+                continue
+            df = bd.velas_ccxt(sym, tf, desde=desde5 if tf == "5m" else desde)
+            if df is not None:
+                print(f"   ({m} {tf}: velas de {df.index[0]:%Y-%m-%d} a {df.index[-1]:%Y-%m-%d})", flush=True)
             if df is None or len(df) < 50000:
                 print(f"   {m} {tf}: sin datos", flush=True)
                 continue
-            sp = usu.get(m, (None, None))[1] or 0.0004 * float(df.close.iloc[-1])
+            sp = 0.3 if m == "Oro" else usu.get(m, (None, None))[1] or 0.0004 * float(df.close.iloc[-1])
             print(f"\n━━━━ {m} · {tf} · {len(df)} velas desde {df.index[0]:%Y-%m-%d} ━━━━", flush=True)
             try:
                 examinar(f"{m} {tf}", df, sp, fin)
             except Exception as e:  # noqa: BLE001
                 print(f"   error: {type(e).__name__}: {e}", flush=True)
-    df = o2.oro_largo(desde, log=lambda t: None)
+    df = None if solo5 else o2.oro_largo(desde, log=lambda t: None)
     if df is not None and len(df) > 50000:
         print(f"\n━━━━ Oro · 15m · {len(df)} velas desde {df.index[0]:%Y-%m-%d} ━━━━", flush=True)
         examinar("Oro 15m", df, 0.3, fin)

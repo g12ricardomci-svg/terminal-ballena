@@ -20,4 +20,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
-      - run: PYTHONPATH=. python estudio_delorrio2.py
+      - run: PYTHONPATH=. python estudio_delorrio2.py --5m
