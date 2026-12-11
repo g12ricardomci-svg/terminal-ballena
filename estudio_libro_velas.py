@@ -169,7 +169,7 @@ def examinar(etq, datos, per, finalistas):
         print(linea, flush=True)
 
 
-def main():
+def main(titulo="📕 EL LIBRO DE VELAS JAPONESAS · 15 patrones (con su espejo) · 12 hermanas cada uno"):
     import ballena_dorada as bd
     import estudio_forex2 as f2
     import estudio_oro2 as o2
@@ -178,7 +178,7 @@ def main():
     usu = mercados_usuario()
     desde = pd.Timestamp("2020-10-01", tz="UTC")
     finalistas = []
-    print("━━━━━━━━ 📕 EL LIBRO DE VELAS JAPONESAS · 15 patrones (con su espejo) · 12 hermanas cada uno ━━━━━━━━", flush=True)
+    print(f"━━━━━━━━ {titulo} ━━━━━━━━", flush=True)
     for m, sym in (("Oro (XAU)", None), ("Bitcoin", "BTC/USDT"), ("Ethereum", "ETH/USDT"), ("Solana", "SOL/USDT")):
         df = o2.oro_largo(desde, log=lambda t: None) if sym is None else bd.velas_ccxt(sym, "15m", desde=desde)
         if df is None or len(df) < 50000:
