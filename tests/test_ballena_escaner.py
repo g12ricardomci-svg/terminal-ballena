@@ -621,3 +621,21 @@ def test_velas_medidas_vantage():
     m = vj.medidas(df, 1, atr=6.0)
     assert "13:00 Colombia · 20:00 en Vantage" in m and "🟢 verde" in m
     assert "Máx 3,727.70" in m and "mecha ↑ 4.50 (3.0× el cuerpo)" in m
+
+
+def test_telegram_reintenta(monkeypatch):
+    import requests
+    import ballena_dorada as bd
+    llamadas = []
+
+    class R:
+        status_code, ok = 200, True
+
+    def post(url, **kw):
+        llamadas.append(1)
+        if len(llamadas) < 3:
+            raise requests.ConnectionError("Connection reset by peer")
+        return R()
+    monkeypatch.setattr(bd.requests, "post", post)
+    monkeypatch.setattr(bd.time, "sleep", lambda s: None)
+    assert bd._post_tg("u", json={}).ok and len(llamadas) == 3
