@@ -21,6 +21,10 @@ def velas(instr, intervalo="15MIN", n=200):
     if "(" in t:
         t = t[t.index("(") + 1: t.rindex(")")]
     data = json.loads(t)
+    if not hasattr(velas, "visto"):
+        velas.visto = True
+        print("   (crudo) " + r.text[:400], flush=True)
+    data = [x for x in data if x]
     d = pd.DataFrame(data, columns=["t", "open", "high", "low", "close", "volume"][: len(data[0])])
     d.index = pd.to_datetime(d.t, unit="ms", utc=True)
     return d
