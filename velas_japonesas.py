@@ -243,26 +243,44 @@ def contexto(df, P, d, tend, e, z1, anula):
     return out
 
 
-def firme(df, tol_atr=0.1, n=12, semilla=7):
-    """🛡️ ¿El patrón de la última vela AGUANTA las pequeñas diferencias entre brókers? Mueve al azar open/high/low/close
-    de las últimas 5 velas hasta ±tol_atr·ATR (n veces) y devuelve la fracción de veces que sale el MISMO patrón (0..1)."""
+def firme(df, tol_atr=0.1, n=12, semilla=7, modo="real", detalle=False):
+    """🛡️ ¿El patrón de la última vela AGUANTA las pequeñas diferencias entre brókers? Mueve las últimas 5 velas n veces
+    y devuelve la fracción de veces que sale el MISMO patrón (0..1); con detalle=True, (mismo nombre, misma dirección).
+    modo "real" (desde 11-dic-2026): como difieren de verdad dos brókers → los cierres con poco ruido (±tol/2), la
+    apertura = cierre anterior (continuidad) y las mechas son lo que más cambia (±tol). modo "indep": cada precio por su
+    lado ±tol (el primero; botaba ganadoras: estudio_firme.py)."""
     P = analizar(df)
     if not P:
-        return 0.0
+        return (0.0, 0.0) if detalle else 0.0
     x = df.iloc[-120:].copy()
     rng = np.random.default_rng(semilla)
     tol = tol_atr * P["atr"]
     cols = ["open", "high", "low", "close"]
     base = x[cols].to_numpy(float)
-    igual = 0
+    nom = dire = 0
     for _ in range(n):
         y = base.copy()
-        y[-5:] += rng.uniform(-tol, tol, size=(5, 4))
+        if modo == "indep":
+            y[-5:] += rng.uniform(-tol, tol, size=(5, 4))
+        else:
+            dc = rng.normal(0, tol / 2, size=6)
+            y[-5:, 3] += dc[1:]
+            y[-5:, 0] += dc[:-1]
+            y[-5:, 1] += np.abs(rng.normal(0, tol, 5)) * rng.choice([-1, 1], 5)
+            y[-5:, 2] += np.abs(rng.normal(0, tol, 5)) * rng.choice([-1, 1], 5)
         y[-5:, 1] = np.maximum(y[-5:, 1], y[-5:, [0, 3]].max(axis=1))
         y[-5:, 2] = np.minimum(y[-5:, 2], y[-5:, [0, 3]].min(axis=1))
         q = analizar(pd.DataFrame(y, index=x.index, columns=cols))
-        igual += bool(q and q["nom"] == P["nom"])
-    return igual / n
+        nom += bool(q and q["nom"] == P["nom"])
+        dire += bool(q and q["d"] == P["d"])
+    return (nom / n, dire / n) if detalle else nom / n
+
+
+# 🛡️ regla del patrón firme (estudio_firme.py, 20 días, 722 avisos): mismo nombre en ≥ 9 de 12 y MISMA DIRECCIÓN en 12/12.
+# Pasan 277 (antes 119) con 60,5 % de aciertos (antes 59,5 %); los que bota aciertan 54 %. Otro gráfico real ve la misma
+# dirección el 95 % de las veces.
+FIRME_MIN_NOMBRE = 0.75
+FIRME_MIN_DIR = 1.0
 
 
 def medidas(df, n=1, atr=None, tf_delta=None):
@@ -302,7 +320,8 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
         return ""
     if not P or P["d"] == 0 or (solo_libro and not P["ok_libro"]) or (solo_tend and tend != P["d"]):
         return ""
-    if firme_tol and firme(df, firme_tol) < 1.0:        # 🛡️ patrón frágil: en otro bróker podría no verse → no se avisa
+    fn_, fd_ = firme(df, firme_tol, detalle=True) if firme_tol else (1.0, 1.0)
+    if fn_ < FIRME_MIN_NOMBRE or fd_ < FIRME_MIN_DIR:   # 🛡️ patrón frágil: en otro bróker podría no verse → no se avisa
         print(f"  🛡️ {mercado} {tf}: {P['nom']} es frágil (cambia con diferencias de bróker): no se avisa", flush=True)
         return ""
     d, e = P["d"], float(df.close.iloc[-1])
