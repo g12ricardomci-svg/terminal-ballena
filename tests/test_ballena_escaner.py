@@ -658,3 +658,19 @@ def test_velas_confirmacion_mensaje():
     baja = sube.assign(close=[3701, 3700, 3699.0])
     assert vj.confirmacion(av, None, baja, ahora=t0 + pd.Timedelta(minutes=16)) == ("no", "")
     assert vj.confirmacion(av, None, sube, ahora=t0 + pd.Timedelta(hours=2))[0] == "tarde"
+
+
+def test_f6_confirmacion():
+    """✔️ F6: si la vela siguiente cierra sobre el máximo de la vela de la señal llega el mensaje (mismo SL y TP)."""
+    import pandas as pd
+    import ballena_torneo as bt
+    t0 = pd.Timestamp("2026-12-11 18:00", tz="UTC")
+    op = dict(regla="F6", m="Oro (XAU)", tf="15m", t=str(t0), d=1, e=3700.0, sl=3680.0, tp=3760.0, vh=3702.0, vl=3695.0)
+    idx = pd.date_range(t0, periods=2, freq="15min")
+    df = pd.DataFrame(dict(open=[3698, 3700], high=[3702, 3706], low=[3695, 3699], close=[3700, 3704.0]), index=idx)
+    est, msg = bt.confirmacion_op(op, df, 1, ahora=t0 + pd.Timedelta(minutes=31))
+    assert est == "confirmado" and "F6 CONFIRMADO" in msg and "3,704.00" in msg and "13:15 a 13:30" in msg
+    assert bt.confirmacion_op(op, df.iloc[:1], 1, ahora=t0)[0] == "esperando"
+    assert bt.confirmacion_op(op, df.assign(close=[3700, 3701.0]), 1, ahora=t0 + pd.Timedelta(minutes=31))[0] == "no"
+    assert bt.confirmacion_op(op, df, 1, ahora=t0 + pd.Timedelta(hours=3))[0] == "tarde"
+    assert "CONFIRMADO" in bt.mensaje_entrada(bt.REGLAS["F6"], dict(op, vela=""))

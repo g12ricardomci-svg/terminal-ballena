@@ -104,6 +104,10 @@ VELAS_AVISOS = True
 VELAS_AVISOS_TF = "1h"            # (antes: una sola temporalidad; ahora manda VELAS_AVISOS_TFS)
 VELAS_AVISOS_TFS = ("1h", "15m")  # temporalidades con aviso de patrón de velas (para quitar una, se saca de aquí)
 VELAS_PRECIO_BROKER = True        # 💱 oro: patrones con el precio del bróker (XAUUSD al contado), no PAXG
+CONFIRMA_REGLAS = {"F6": 1}      # ✔️ (11-dic-2026, pedido del usuario "Integra el f6") regla → velas de espera: mensaje
+                                 # aparte si la vela siguiente cierra más allá del extremo de la vela de la señal.
+                                 # Estudio (estudio_confirmaciones): F6 ciego sep-26→hoy +0,27R → +0,44R por operación
+                                 # (n=98 → 54), acierto 39 % → 44 %. Solo información: la operación de papel no cambia.
 VELAS_FIRME = True                # 🛡️ solo se avisa un patrón que AGUANTA las pequeñas diferencias de precio entre brókers
 VELAS_FIRME_TOL = 0.1             # cuánto se mueven las velas en la prueba (fracción del ATR)
 VELAS_RESUMEN = True              # 🌙 resumen de los patrones del día cada noche
@@ -465,6 +469,54 @@ def _vela(df, d):
         return ""
 
 
+def confirmacion_op(op, df, espera=1, ahora=None):
+    """✔️ ¿Alguna de las `espera` velas siguientes a la señal cerró más allá del extremo de la vela de la señal (máximo
+    en compras, mínimo en ventas) sin tocar antes el stop? → ('confirmado', mensaje) · ('no', '') · ('esperando', '')
+    · ('tarde', '') si ya pasó el momento · ('ya llegó', '') si ya tocó el objetivo."""
+    t0 = pd.Timestamp(op["t"])
+    paso = pd.Timedelta(op["tf"])
+    sig = df[df.index > t0].iloc[:espera]
+    d, sl, tp = op["d"], op["sl"], op["tp"]
+    ext = op["vh"] if d > 0 else op["vl"]
+    for t, v in sig.iterrows():
+        if (v.low <= sl) if d > 0 else (v.high >= sl):
+            return "no", ""
+        if (v.high >= tp) if d > 0 else (v.low <= tp):
+            return "ya llegó", ""
+        if (v.close > ext) if d > 0 else (v.close < ext):
+            ahora = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
+            ahora = ahora.tz_localize("UTC") if ahora.tzinfo is None else ahora
+            if ahora - (t + paso) > pd.Timedelta(minutes=20 if op["tf"] == "1h" else 7):
+                return "tarde", ""
+            e = float(v.close)
+            r = abs(e - sl)
+            rr = abs(tp - e) / r if r else 0
+            pct = lambda x: f"{(x / e - 1) * 100:+.2f}%"
+            col = lambda x: x.tz_convert("America/Bogota").strftime("%H:%M")
+            van = lambda x: (x.tz_convert("America/New_York") + pd.Timedelta(hours=7)).strftime("%H:%M")
+            return "confirmado", (
+                f"✔️ {op['regla']} CONFIRMADO · {op['m']} · {op['tf']}\n"
+                f"{'🟢 COMPRA' if d > 0 else '🔴 VENTA'} · la vela de {col(t)} a {col(t + paso)} Colombia ({van(t)} en "
+                f"Vantage) cerró en {_px(e)}, {'por encima del máximo' if d > 0 else 'por debajo del mínimo'} de la vela de "
+                f"la señal ({_px(ext)})\n"
+                f"📍 Entrada con confirmación: {_px(e)}\n"
+                f"🛑 SL {_px(sl)} ({pct(sl)}) · el mismo\n"
+                f"✅ TP {_px(tp)} ({pct(tp)}) · el mismo · R:R 1:{rr:.1f}\n"
+                f"📊 Estudio: con esta confirmación F6 ganó +0,44R por operación en el examen ciego (sin ella +0,27R), "
+                f"acierto 44 % en vez de 39 %.\n"
+                f"⚠️ Lote mínimo (1% o menos).")
+    if len(sig) >= espera:
+        return "no", ""
+    return "esperando", ""
+
+
+def _espera_conf(op):
+    if op.get("regla") not in CONFIRMA_REGLAS:
+        return ""
+    return ("⏳ Si prefieres más seguridad, espera el mensaje ✔️ CONFIRMADO: llega si la próxima vela cierra "
+            f"{'por encima del máximo' if op['d'] > 0 else 'por debajo del mínimo'} de esta vela.\n")
+
+
 def mensaje_entrada(R, op):
     txt = _mensaje_entrada(R, op)
     return txt + (f"\n{op['vela']}" if op.get("vela") else "")
@@ -525,6 +577,7 @@ def _mensaje_entrada(R, op):
             f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])})\n"
             f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
             f"📊 Examen ciego: gana ~1 de cada 3, pero cada acierto paga 3 veces el riesgo (+0,15R por operación).\n"
+            f"{_espera_conf(op)}"
             f"⚠️ Arriesga poco por operación (1% o menos): habrá rachas de pérdidas.")
 
 
@@ -739,6 +792,17 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             df = dfs.get(op["tf"])
             if df is None or df.empty:
                 continue
+            if op["regla"] in CONFIRMA_REGLAS and op.get("avisado") and op.get("conf") is None and "vh" in op:
+                try:
+                    op["conf"], mc_ = confirmacion_op(op, df, CONFIRMA_REGLAS[op["regla"]], ahora)
+                    if mc_:
+                        enviar(mc_, mandar)
+                    if op["conf"] == "esperando":
+                        op["conf"] = None
+                    else:
+                        print(f"  ✔️ {op['regla']} {nombre}: confirmación → {op['conf']}", flush=True)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"  ! ✔️ {op['regla']} {nombre}: {exc}", flush=True)
             coste = sp + SLIP * op["atr"] * (3.0 if op.get("vol", 1.0) > 1.5 else 1.0)
             r = resolver(op, df, coste)
             if op.get("r_azar") is None:
@@ -902,7 +966,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 pass
             est["abiertas"].append(dict(regla=k, m=nombre, tf=tf, t=t, d=d, e=float(df.close.iloc[-1]), sl=sl, tp=tp,
                                         atr=a, vol=x_vol, da=int(rng.choice([-1, 1])), r_azar=None,
-                                        vela=_vela(df, d)))
+                                        vela=_vela(df, d), vh=float(df.high.iloc[-1]), vl=float(df.low.iloc[-1])))
             est["ult"][kk] = t
             nuevas += 1
             if R.get("avisar"):
