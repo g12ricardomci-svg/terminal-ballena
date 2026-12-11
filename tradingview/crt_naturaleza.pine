@@ -44,6 +44,8 @@
 //     costes al doble. Gana ~1 de cada 3, pero cada acierto paga 3. Triángulo ✅ + aviso de entrada y de resultado.
 //  🧭 F4 · FRACTAL EXACTO 15m: tendencia fuerte del 1H (índice ≥ 40) + clima no en contra + vela de giro a favor.
 //     SL 1 ATR · TP 2 ATR del 1H. En 2026: +54R en 111 operaciones (+0,49R por operación), sobre todo ETH y Oro. Lote mínimo.
+//  🕯️ VELAS JAPONESAS DEL LIBRO (D-Trading): marca cada patrón con su nombre y dirección ▲ ▼, y si va ✅ a favor o
+//     ⚠️ contra la tendencia. Probados con datos reales: ninguno pasó el examen solo → referencia visual, sin aviso de fábrica.
 //  🔕 Por pedido (11-dic-2026) SOLO avisan las reglas validadas + F4. CRT, pánico, lecturas y diamante fractal quedan
 //     APAGADOS por defecto (en 2026 las lecturas perdieron): se pueden volver a encender en la configuración.
 //  🥇 CANSANCIO EN TENDENCIA (gráfico de 15m, VALIDADA en el ORO): tendencia a favor en 15m (EMA200), 4H y diario (EMA50)
@@ -118,6 +120,13 @@ soloOro  = input.bool(true, "🥇 Avisar solo en Oro (donde está validada)", gr
 alFx     = input.bool(true, "💱 IBS diario en tendencia: avisar entrada y resultado (VALIDADA en Forex, cualquier gráfico)", group = G5,
      tooltip = "Vela DIARIA cerrada pegada a su mínimo (IBS < 0,1) con tendencia alcista (EMA200 + EMA50 diaria) → compra; pegada a su máximo con tendencia bajista → venta. SL 2 ATR diario, TP 3R. Ganó en 17 pares nuevos nunca mirados (2020-hoy +0,25R por operación). Evita EUR/GBP, AUD/NZD y AUD/JPY.")
 soloFx   = input.bool(true, "💱 Avisar solo en pares de Forex", group = G5)
+
+G6 = "🕯️ Velas japonesas (el libro)"
+verVelas = input.bool(true, "🕯️ Marcar los patrones del libro con su dirección ▲ ▼", group = G6,
+     tooltip = "Los 15 patrones del libro de velas japonesas (D-Trading) con su espejo: Doji libélula/Lápida, Martillo/Estrella fugaz, Martillo invertido/Hombre colgado, Marubozu, Elefante, Penetrante/Nube oscura, Envolvente, 3 soldados/3 cuervos, Harami, Estrella de la mañana/vespertina, 3 estrellas en el sur, Bebé abandonado, Toro/Oso 180 y Triple formación. Probados con datos reales (11-dic-2026): NINGUNO pasó el examen solo. Úsalos como referencia; ✅ = a favor de la tendencia (lo único que ayudó).")
+ctxVelas = input.string("Como dice el libro", "Cuáles marcar", options = ["Como dice el libro", "Solo a favor de la tendencia", "Todos"], group = G6,
+     tooltip = "Como dice el libro: los de giro solo al final de un movimiento en contra (EMA20) y los de continuidad dentro del movimiento. Solo a favor de la tendencia: dirección igual a la tendencia triple (15m/TF + 4H + diario).")
+alVelas  = input.bool(false, "🕯️ Avisar por Telegram cada patrón (NO validado: apagado de fábrica)", group = G6)
 
 G3 = "Cuadro"
 posTxt = input.string("Abajo izquierda", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
@@ -844,9 +853,87 @@ plotshape(f4Nueva and f4Dir > 0, "🧭 F4 compra", shape.triangleup, location.be
 plotshape(f4Nueva and f4Dir < 0, "🧭 F4 venta", shape.triangledown, location.abovebar, color.new(color.maroon, 0), size = size.small, text = "F4")
 plot(f4Dir != 0 ? f4SL : na, "🧭 F4 SL", color.new(color.red, 30), 1, plot.style_linebr)
 plot(f4Dir != 0 ? f4TP : na, "🧭 F4 TP", color.new(color.teal, 0), 1, plot.style_linebr)
+
+// 🕯️ VELAS JAPONESAS DEL LIBRO (las mismas reglas que estudio_libro_velas.py). Se calcula la versión ALCISTA y la bajista
+// es el espejo (precios dados vuelta). Código: 1 doji libélula · 2 martillo · 3 martillo invertido · 4 marubozu ·
+// 5 elefante · 6 penetrante · 7 envolvente · 8 3 soldados · 9 harami · 10 estrella de la mañana · 11 3 estrellas en el sur ·
+// 12 bebé abandonado · 13 toro 180 · 15 triple formación. Probados: ninguno pasó el examen solo → referencia visual.
+velasLibro(float o, float h, float l, float c) =>
+    float cu = math.abs(c - o)
+    float rg = math.max(h - l, 1e-10)
+    float sup = h - math.max(o, c)
+    float inf = math.min(o, c) - l
+    bool verde = c > o
+    bool roja = c < o
+    float med = ta.sma(cu, 20)[1]
+    bool grande = cu >= med
+    bool elef = cu >= 2 * med
+    bool peq1 = roja[1] and cu[1] < 0.5 * cu[4] and l[1] > l[4]
+    bool peq2 = roja[2] and cu[2] < 0.5 * cu[4] and l[2] > l[4]
+    bool peq3 = roja[3] and cu[3] < 0.5 * cu[4] and l[3] > l[4]
+    int p = 0
+    if verde[4] and elef[4] and peq3 and peq2 and peq1 and verde and cu >= 1.5 * med and c > c[4]
+        p := 15
+    else if roja[2] and grande[2] and cu[1] <= 0.1 * rg[1] and h[1] < l[2] and verde and l > h[1]
+        p := 12
+    else if roja[2] and roja[1] and roja and inf[2] >= cu[2] and cu[1] < cu[2] and l[1] > l[2] and cu >= 0.9 * rg and h <= h[1] and l >= l[1]
+        p := 11
+    else if roja[2] and grande[2] and cu[1] <= 0.3 * cu[2] and verde and c > (o[2] + c[2]) / 2
+        p := 10
+    else if verde and verde[1] and verde[2] and c > c[1] and c[1] > c[2] and o > o[1] and o < c[1] and o[1] > o[2] and o[1] < c[2] and sup <= 0.3 * rg and sup[1] <= 0.3 * rg[1]
+        p := 8
+    else if roja[1] and cu[1] >= 1.5 * med[1] and verde and cu >= 1.5 * med and c >= o[1]
+        p := 13
+    else if roja[1] and verde and o <= c[1] and c >= o[1] and cu > cu[1]
+        p := 7
+    else if roja[1] and grande[1] and verde and o <= c[1] and c > (o[1] + c[1]) / 2 and c < o[1]
+        p := 6
+    else if roja[1] and grande[1] and verde and o > c[1] and c < o[1] and cu < 0.6 * cu[1]
+        p := 9
+    else if verde and cu >= 0.95 * rg and grande
+        p := 4
+    else if verde and elef
+        p := 5
+    else if cu <= 0.1 * rg and inf >= 0.6 * rg and sup <= 0.1 * rg
+        p := 1
+    else if cu > 0.1 * rg and inf >= 2 * cu and sup <= 0.3 * cu + 0.05 * rg
+        p := 2
+    else if cu > 0.1 * rg and sup >= 2 * cu and inf <= 0.3 * cu + 0.05 * rg
+        p := 3
+    p
+nomVela(int p, int d) =>
+    d > 0 ? (p == 1 ? "Doji libélula" : p == 2 ? "Martillo" : p == 3 ? "Martillo invertido" : p == 4 ? "Marubozu blanca" : p == 5 ? "Elefante verde" :
+     p == 6 ? "Pauta penetrante" : p == 7 ? "Envolvente alcista" : p == 8 ? "3 soldados blancos" : p == 9 ? "Harami alcista" : p == 10 ? "Estrella de la mañana" :
+     p == 11 ? "3 estrellas en el sur" : p == 12 ? "Bebé abandonado" : p == 13 ? "Toro 180" : "Triple formación alcista") :
+     (p == 1 ? "Lápida doji" : p == 2 ? "Estrella fugaz" : p == 3 ? "Hombre colgado" : p == 4 ? "Marubozu negra" : p == 5 ? "Elefante rojo" :
+     p == 6 ? "Nube oscura" : p == 7 ? "Envolvente bajista" : p == 8 ? "3 cuervos negros" : p == 9 ? "Harami bajista" : p == 10 ? "Estrella vespertina" :
+     p == 11 ? "3 estrellas (bajista)" : p == 12 ? "Bebé abandonado bajista" : p == 13 ? "Oso 180" : "Triple formación bajista")
+int vAl = velasLibro(open, high, low, close)
+int vBa = velasLibro(-open, -low, -high, -close)
+float vE20 = ta.ema(close, 20)
+int vMov = close < vE20 and vE20 < vE20[5] ? -1 : close > vE20 and vE20 > vE20[5] ? 1 : 0
+largoVela(int p) => p <= 5 ? 1 : (p == 6 or p == 7 or p == 9 or p == 13) ? 2 : p == 15 ? 5 : 3
+okCtx(int p, int d) =>
+    int n = largoVela(p)
+    bool cont = p == 4 or p == 5 or p == 15
+    int antes = nz(vMov[n])
+    ctxVelas == "Todos" ? true : ctxVelas == "Solo a favor de la tendencia" ? oTri == d : cont ? antes == d : antes == -d
+int vDir = vAl > 0 and okCtx(vAl, 1) ? 1 : vBa > 0 and okCtx(vBa, -1) ? -1 : 0
+int vCod = vDir > 0 ? vAl : vDir < 0 ? vBa : 0
+var string vUlt = "—"
+if barstate.isconfirmed and verVelas and vDir != 0
+    string nv = nomVela(vCod, vDir)
+    string tend = oTri == vDir ? " ✅ a favor" : oTri == -vDir ? " ⚠️ contra" : ""
+    label.new(bar_index, vDir > 0 ? low : high, "🕯️ " + nv + (vDir > 0 ? " ▲" : " ▼") + tend,
+         style = vDir > 0 ? label.style_label_up : label.style_label_down, color = color.new(vDir > 0 ? color.green : color.red, 25),
+         textcolor = color.white, size = size.tiny)
+    vUlt := nv + (vDir > 0 ? " ▲" : " ▼") + tend
+    if alVelas
+        enviar("🕯️ " + syminfo.ticker + " (" + timeframe.period + ") · " + nv + " · dirección " + (vDir > 0 ? "▲ ALCISTA" : "▼ BAJISTA") + tend +
+             "\\n⚠️ Patrón del libro: NO pasó el examen solo. Úsalo como referencia, no como entrada.")
 posFr = posFrTxt == "Arriba derecha" ? position.top_right : posFrTxt == "Abajo derecha" ? position.bottom_right :
      posFrTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
-var table tbF = table.new(posFr, 3, 11,bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tbF = table.new(posFr, 3, 13, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celdaF(int f, string a, string b, string c, color cb) =>
     table.cell(tbF, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tbF, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -871,6 +958,7 @@ if barstate.islast and verFrac
          "👀 " + (oTri == 0 ? "tendencia 15m/4H/D no alineada" : "tendencia " + (oTri > 0 ? "▲" : "▼") + " · esperar cansancio en contra") +
          (esOro ? "" : " · (validada solo en Oro)") + " · " + str.tostring(oG) + "✅ " + str.tostring(oP) + "❌ " + str.tostring(oR, "+0.0;-0.0") + "R",
          oDir != 0 ? "🔔" : "⏳", oDir > 0 ? color.lime : oDir < 0 ? color.red : color.silver)
+    celdaF(12, "🕯️ Última vela", verVelas ? vUlt : "apagado", "", color.silver)
     celdaF(11, "🧭 F4", not es15 ? "usa un gráfico de 15m" : f4Dir != 0 ? (f4Dir > 0 ? "🟢 COMPRA " : "🔴 VENTA ") + fp(f4E) + " · SL " + fp(f4SL) + " · TP " + fp(f4TP) :
          "👀 esperar: " + (d4 == 0 ? "1H sin tendencia fuerte (≥ 40)" : cok4 == -1 ? "clima D/2D en contra" : not (zona4 or cok4 == 1) ? "zona 12H o clima a favor" : "vela de giro a favor en 15m") +
          " · " + str.tostring(f4G) + "✅ " + str.tostring(f4P) + "❌ " + str.tostring(f4R, "+0.0;-0.0") + "R",
