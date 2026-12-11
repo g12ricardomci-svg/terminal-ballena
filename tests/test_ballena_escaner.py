@@ -231,6 +231,7 @@ def test_torneo_en_papel(monkeypatch):
     monkeypatch.setattr(bt, "senal_escaner", lambda df, v, est: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_rsi2", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_cansancio", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
+    monkeypatch.setattr(bt, "senal_adx", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "_diario_yf", lambda t: None)       # 💱 Forex diario: sin red en el test
     msgs, mem = [], Mem()
     kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", "PAXG/USDT", "oro")},
@@ -240,6 +241,9 @@ def test_torneo_en_papel(monkeypatch):
     assert n == len(bt.REGLAS) - 1                              # una operación de papel por regla (X1 va aparte)
     assert sum("REGLA VALIDADA" in m and "F6" in m and "SL" in m and "TP" in m for m in msgs) == 1   # ✅ F6 avisa de verdad
     assert sum("ORO" in m and "REGLA VALIDADA" in m for m in msgs) == 1    # 🥇 tres gatillos a la vez → UN solo aviso
+    assert sum("ORO · 1H · ADX" in m and "SL" in m and "TP" in m for m in msgs) == 1   # 📈 A1 avisa aparte
+    opa = next(o for o in mem.d["torneo"]["abiertas"] if o["regla"] == "A1")
+    assert "ORO ADX" in bt.mensaje_cierre(opa, 3.0, [3.0]) and opa["tf"] == "1h"
     oro = [o for o in mem.d["torneo"]["abiertas"] if bt.REGLAS[o["regla"]].get("grupo") == "oro"]
     assert len(oro) == 3 and sum(o["avisado"] for o in oro) == 1
     assert "SE CUMPLIÓ" in bt.mensaje_cierre(oro[0], 3.0, [3.0]) and "ORO" in bt.mensaje_cierre(oro[0], 3.0, [3.0])
@@ -275,6 +279,8 @@ def test_torneo_senales_reales_sin_error():
             s = bt.senal_rsi2(velas(g.normal(0, 0.001, 3000)), h1, R["v"])
         elif R["tipo"] == "cansancio":
             s = bt.senal_cansancio(velas(g.normal(0, 0.001, 3000)), h1, R["v"])
+        elif R["tipo"] == "adx":
+            s = bt.senal_adx(h1, h1, R["v"])
         elif R["tipo"] == "ibs_diario":
             s = bt.senal_ibs_diario(h1.resample("1D").agg({"open": "first", "high": "max", "low": "min",
                                                           "close": "last"}).dropna(), R["v"])

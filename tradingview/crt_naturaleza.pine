@@ -46,6 +46,8 @@
 //     SL 1 ATR · TP 2 ATR del 1H. En 2026: +54R en 111 operaciones (+0,49R por operación), sobre todo ETH y Oro. Lote mínimo.
 //  🕯️ VELAS JAPONESAS DEL LIBRO (D-Trading): marca cada patrón con su nombre y dirección ▲ ▼, y si va ✅ a favor o
 //     ⚠️ contra la tendencia. Probados con datos reales: ninguno pasó el examen solo → referencia visual, sin aviso de fábrica.
+//  📈 ADX DEL 1H (Oro, aprobada 11-dic-2026): empieza +DI/−DI con ADX > 20 subiendo a favor de la tendencia triple +
+//     vela de confirmación → aviso con SL 2 ATR y TP 3R. Lote mínimo (2021-2024 plana).
 //  📗 + los 27 patrones del MANUAL DE CANDLESTICK (Cinturón, Patada, Pinzas, Tasuki, Escalera, Golpe de 3 líneas…), con 📗
 //     delante del nombre. Mismas reglas que estudio_manual_velas.py (examen corriendo con datos reales).
 //  🔕 Por pedido (11-dic-2026) SOLO avisan las reglas validadas + F4. CRT, pánico, lecturas y diamante fractal quedan
@@ -122,6 +124,9 @@ soloOro  = input.bool(true, "🥇 Avisar solo en Oro (donde está validada)", gr
 alFx     = input.bool(true, "💱 IBS diario en tendencia: avisar entrada y resultado (VALIDADA en Forex, cualquier gráfico)", group = G5,
      tooltip = "Vela DIARIA cerrada pegada a su mínimo (IBS < 0,1) con tendencia alcista (EMA200 + EMA50 diaria) → compra; pegada a su máximo con tendencia bajista → venta. SL 2 ATR diario, TP 3R. Ganó en 17 pares nuevos nunca mirados (2020-hoy +0,25R por operación). Evita EUR/GBP, AUD/NZD y AUD/JPY.")
 soloFx   = input.bool(true, "💱 Avisar solo en pares de Forex", group = G5)
+alAdx    = input.bool(true, "📈 ADX del 1H en tendencia: avisar entrada y resultado (APROBADA en Oro)", group = G5,
+     tooltip = "Vela de 1H donde empieza +DI > −DI con ADX > 20 y subiendo (al revés para vender), a favor de la tendencia triple (1H EMA200 + 4H + diario), y la vela de 1H siguiente cierra a favor → entrada a su cierre. SL 2 ATR del 1H, TP 3R. Examen en Oro: 2026 +0,62R por operación; 2021-2024 plana. Lote mínimo. Funciona en gráficos de 1H o menos.")
+soloAdx  = input.bool(true, "📈 Avisar solo en Oro (donde está aprobada)", group = G5)
 
 G6 = "🕯️ Velas japonesas (el libro)"
 verVelas = input.bool(true, "🕯️ Marcar los patrones del libro con su dirección ▲ ▼", group = G6,
@@ -805,6 +810,68 @@ plotshape(xNueva and xDir < 0, "💱 IBS venta", shape.triangledown, location.ab
 plot(xDir != 0 ? xSL : na, "💱 SL", color.new(color.red, 40), 1, plot.style_linebr)
 plot(xDir != 0 ? xTP : na, "💱 TP", color.new(color.aqua, 0), 1, plot.style_linebr)
 
+// 📈 ADX DEL 1H EN TENDENCIA (las mismas reglas que el bot: ballena_torneo.py, regla A1). Lee el 1H ya cerrado.
+// Vela i: empieza +DI > −DI con ADX > 20 y subiendo, y la 1H va a favor (precio vs EMA200 y su pendiente de 48 velas).
+// Vela i+1 (confirmación) cierra a favor → entrada a su cierre. 4H y diario se miran en la vela i. SL 2 ATR · TP 3R ·
+// máximo 96 horas.
+fADX() =>
+    [pdi, ndi, adxV] = ta.dmi(14, 14)
+    bool fuerte = adxV > 20 and adxV > adxV[1]
+    bool cu = pdi > ndi and fuerte
+    bool cd = ndi > pdi and fuerte
+    int ev = cu[1] and not cu[2] ? 1 : cd[1] and not cd[2] ? -1 : 0
+    float e200 = ta.ema(close, 200)
+    int t200 = close[1] > e200[1] and e200[1] - e200[49] > 0 ? 1 : close[1] < e200[1] and e200[1] - e200[49] < 0 ? -1 : 0
+    int sg = ev != 0 and t200 == ev and (close - open) * ev > 0 ? ev : 0
+    [sg[1], close[1], ta.rma(ta.tr(true), 14)[1], time[1]]
+[aS, aC, aA, aT] = request.security(syminfo.tickerid, "60", fADX(), lookahead = barmerge.lookahead_on)
+bool aOkTf = timeframe.in_seconds() <= 3600
+int aK = math.max(1, math.round(7200 / timeframe.in_seconds()))   // la vela i del 1H, en velas de este gráfico
+bool aHoraNueva = ta.change(aT) != 0
+int aSen = aOkTf and nz(aS) != 0 and nz(oTD[aK]) == aS and nz(oT4[aK]) == aS ? aS : 0
+var int aDir = 0
+var float aE = na
+var float aSL = na
+var float aTP = na
+var int aHoras = 0
+var int aG = 0
+var int aP = 0
+var float aR = 0.0
+bool aNueva = false
+bool aAvisa = alAdx and (esOro or not soloAdx)
+if barstate.isconfirmed
+    if aDir != 0
+        bool tocaSL = aDir > 0 ? low <= aSL : high >= aSL
+        bool tocaTP = aDir > 0 ? high >= aTP : low <= aTP
+        aHoras += aHoraNueva ? 1 : 0
+        if tocaSL or tocaTP or aHoras >= 96
+            float rA = tocaSL ? -1.0 : tocaTP ? 3.0 : aDir * (close - aE) / math.abs(aE - aSL)
+            aG += rA > 0 ? 1 : 0
+            aP += rA > 0 ? 0 : 1
+            aR += rA
+            if aAvisa
+                enviar((rA > 0 ? "✅ SE CUMPLIÓ" : "❌ FALLÓ") + " · 📈 ADX 1H · " + syminfo.ticker + "\\n📍 " + (aDir > 0 ? "COMPRA" : "VENTA") +
+                     " de " + fp(aE) + " · " + (tocaSL ? "tocó el SL" : tocaTP ? "tocó el TP" : "cerrada a las 96 horas") + " · " +
+                     str.tostring(rA, "+0.00;-0.00") + "R\\n📊 Marcador en este gráfico: " + str.tostring(aG) + " ✅ · " + str.tostring(aP) + " ❌ · total " + str.tostring(aR, "+0.0;-0.0") + "R")
+            aDir := 0
+    if aHoraNueva and aSen != 0 and aDir == 0 and aA > 0
+        aDir := aSen
+        aE := aC
+        aSL := aC - aSen * 2 * aA
+        aTP := aC + aSen * 6 * aA
+        aHoras := 0
+        aNueva := true
+        if aAvisa
+            enviar("📈 " + (esOro ? "ORO" : syminfo.ticker) + " · 1H · ADX · " + (esOro ? "REGLA APROBADA (examen ciego 2026: +0,62R por operación)" : "⚠️ aprobada SOLO en Oro: aquí es prueba") +
+                 "\\n📈 +DI " + (aSen > 0 ? "sobre" : "bajo") + " −DI con ADX > 20 y subiendo · tendencia a favor en 1H, 4H y diario · vela de confirmación a favor" +
+                 "\\n📍 " + (aSen > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " al cierre del 1H " + fp(aC) + " (ahora " + fp(close) + ")" +
+                 "\\n🛑 SL " + fp(aSL) + " (" + pctTxt(aSL, aC) + ")\\n✅ TP " + fp(aTP) + " (" + pctTxt(aTP, aC) + ") · R:R 1:3" +
+                 "\\n🎯 Puedes afinar la entrada en 15m a favor.\\n⚠️ En 2021-2024 salió plana: lote mínimo (1% o menos).")
+plotshape(aNueva and aDir > 0, "📈 ADX compra", shape.triangleup, location.belowbar, color.new(color.orange, 0), size = size.small, text = "📈")
+plotshape(aNueva and aDir < 0, "📈 ADX venta", shape.triangledown, location.abovebar, color.new(color.orange, 0), size = size.small, text = "📈")
+plot(aDir != 0 ? aSL : na, "📈 SL", color.new(color.red, 40), 1, plot.style_linebr)
+plot(aDir != 0 ? aTP : na, "📈 TP", color.new(color.orange, 0), 1, plot.style_linebr)
+
 // 🧭 F4 · FRACTAL EXACTO 15m (las mismas reglas que el bot: ballena_torneo.py, regla F4). Solo en gráfico de 15m.
 // Plan = tendencia del 1H con índice ≥ 40 · clima D/2D no en contra · zona de 12H/D/2D a favor o clima a favor ·
 // puerta = vela de giro a favor en 15m (fuerte o débil) · SL 1 ATR de 15m · TP 2 ATR del 1H.
@@ -1030,7 +1097,7 @@ if barstate.isconfirmed and verVelas and vDir != 0
              "\\n⚠️ Patrón de velas: NO pasó el examen solo. Úsalo como referencia, no como entrada.")
 posFr = posFrTxt == "Arriba derecha" ? position.top_right : posFrTxt == "Abajo derecha" ? position.bottom_right :
      posFrTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
-var table tbF = table.new(posFr, 3, 13, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tbF = table.new(posFr, 3, 14, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celdaF(int f, string a, string b, string c, color cb) =>
     table.cell(tbF, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tbF, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -1064,6 +1131,9 @@ if barstate.islast and verFrac
          "👀 " + (nz(xTri) == 0 ? "diario sin tendencia" : "tendencia " + (xTri > 0 ? "▲" : "▼") + " · esperar un día que cierre en su " + (xTri > 0 ? "mínimo" : "máximo")) +
          (xEvitar ? " · ⚠️ par a evitar" : esFx ? "" : " · (validada en Forex)") + " · " + str.tostring(xG) + "✅ " + str.tostring(xP) + "❌ " + str.tostring(xR, "+0.0;-0.0") + "R",
          xDir != 0 ? "🔔" : "⏳", xDir > 0 ? color.lime : xDir < 0 ? color.red : color.silver)
+    celdaF(13, "📈 ADX 1H", not aOkTf ? "usa un gráfico de 1H o menos" : aDir != 0 ? (aDir > 0 ? "🟢 COMPRA " : "🔴 VENTA ") + fp(aE) + " · SL " + fp(aSL) + " · TP " + fp(aTP) :
+         "👀 esperar que empiece el ADX a favor de la tendencia" + (esOro ? "" : " · (aprobada solo en Oro)") + " · " + str.tostring(aG) + "✅ " + str.tostring(aP) + "❌ " + str.tostring(aR, "+0.0;-0.0") + "R",
+         aDir != 0 ? "🔔" : "⏳", aDir > 0 ? color.lime : aDir < 0 ? color.red : color.silver)
 
 // Rango y objetivo
 plot(verCRT and crtDir != 0 ? crtMH : na, "Madre: máximo", color.new(color.purple, 30), 1, plot.style_linebr)
