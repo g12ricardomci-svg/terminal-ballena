@@ -104,6 +104,8 @@ VELAS_AVISOS = True
 VELAS_AVISOS_TF = "1h"            # (antes: una sola temporalidad; ahora manda VELAS_AVISOS_TFS)
 VELAS_AVISOS_TFS = ("1h", "15m")  # temporalidades con aviso de patrón de velas (para quitar una, se saca de aquí)
 VELAS_PRECIO_BROKER = True        # 💱 oro: patrones con el precio del bróker (XAUUSD al contado), no PAXG
+VELAS_FIRME = True                # 🛡️ solo se avisa un patrón que AGUANTA las pequeñas diferencias de precio entre brókers
+VELAS_FIRME_TOL = 0.1             # cuánto se mueven las velas en la prueba (fracción del ATR)
 VELAS_RESUMEN = True              # 🌙 resumen de los patrones del día cada noche
 VELAS_RESUMEN_HORA = 21          # hora Colombia del resumen
 VELAS_VELA_COMPLETA = True        # el aviso sale solo con la vela completa (armada con sus velas menores cerradas)
@@ -813,7 +815,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 pl = []
                 mv_ = "" if tarde else vj.aviso(dv.iloc[-300:], nombre, tfv.upper(), tend=tend,
                                                 solo_tend=VELAS_SOLO_A_FAVOR, vela_t=dv.index[-1],
-                                                tf_delta=pd.Timedelta(tfv), plan=pl, nota_fuente=nota_v)
+                                                tf_delta=pd.Timedelta(tfv), plan=pl, nota_fuente=nota_v,
+                                                firme_tol=VELAS_FIRME_TOL if VELAS_FIRME else None)
                 if tarde:
                     print(f"  🕯️ {nombre} {tfv}: vela de {dv.index[-1]} llegó tarde ({ahora_ - cierre}): no se avisa", flush=True)
                 if mv_:

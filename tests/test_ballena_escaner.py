@@ -598,3 +598,14 @@ def test_fuente_spot_indices_contado(monkeypatch):
     c = fs.correr(fut, off)
     assert (c["high"] == 76.0).all() and (c["close"] == cash["close"]).all()
     assert fs.correr(None, off) is None
+
+
+def test_velas_firme_rango():
+    import velas_japonesas as vj
+    idx = pd.date_range("2026-12-01", periods=200, freq="15min", tz="UTC")
+    rng = np.random.default_rng(3); c = 100 + rng.normal(0, .3, 200).cumsum()
+    o = np.r_[c[0], c[:-1]]
+    df = pd.DataFrame(dict(open=o, high=np.maximum(o, c) + .1, low=np.minimum(o, c) - .1, close=c), index=idx)
+    f = vj.firme(df, 0.1)
+    assert 0.0 <= f <= 1.0
+    assert vj.firme(df, 0.0) in (0.0, 1.0)

@@ -263,13 +263,16 @@ def firme(df, tol_atr=0.1, n=12, semilla=7):
 
 
 def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None, plan=None,
-          nota_fuente=None):
+          nota_fuente=None, firme_tol=None):
     """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""
     try:
         P = analizar(df)
     except Exception:  # noqa: BLE001
         return ""
     if not P or P["d"] == 0 or (solo_libro and not P["ok_libro"]) or (solo_tend and tend != P["d"]):
+        return ""
+    if firme_tol and firme(df, firme_tol) < 1.0:        # 🛡️ patrón frágil: en otro bróker podría no verse → no se avisa
+        print(f"  🛡️ {mercado} {tf}: {P['nom']} es frágil (cambia con diferencias de bróker): no se avisa", flush=True)
         return ""
     d, e = P["d"], float(df.close.iloc[-1])
     alto = max(P["hi"] - P["lo"], P["atr"])
