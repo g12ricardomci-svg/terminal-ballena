@@ -186,6 +186,9 @@ FUENTE_DISTINTA = {"Oro (XAU)": "PAXG (oro tokenizado)", "Plata (XAG)": "futuros
                    "Russell 2000": "futuros del Russell"}
 
 
+VELAS_MEDIDAS = True      # 📏 el aviso trae las medidas exactas de las velas del patrón (para comparar con el bróker)
+
+
 def _px(x):
     """Precio con los decimales que hacen falta: Forex 1,08453 → 5 · USD/JPY 161,234 → 3 · índices y oro → 2."""
     a = abs(x)
@@ -262,6 +265,34 @@ def firme(df, tol_atr=0.1, n=12, semilla=7):
     return igual / n
 
 
+def medidas(df, n=1, atr=None, tf_delta=None):
+    """📏 Las medidas exactas de las velas del patrón (las últimas n, máximo 3), para compararlas con el gráfico del bróker:
+    apertura, máximo, mínimo, cierre, color, cuerpo y mechas (y cuántas veces el cuerpo mide cada mecha)."""
+    x = df.iloc[-min(max(int(n), 1), 3):]
+    dec = lambda v: 2 if abs(v) >= 1000 else 3 if abs(v) >= 20 else 5
+    out = []
+    for t, r in x.iterrows():
+        o, h, l, c = (float(r[k]) for k in ("open", "high", "low", "close"))
+        k = dec(c)
+        rg = max(h - l, 1e-12)
+        cu, ms, mi = abs(c - o), h - max(o, c), min(o, c) - l
+        veces = lambda m: f"{m / cu:.1f}× el cuerpo" if cu > rg * 0.02 else "cuerpo casi nulo"
+        try:
+            tt = pd.Timestamp(t)
+            # hora del gráfico de Vantage (MetaTrader): Nueva York + 7 h (GMT+2 en invierno, GMT+3 en verano)
+            hh = (f"{tt.tz_convert('America/Bogota'):%H:%M} Colombia · "
+                  f"{(tt.tz_convert('America/New_York') + pd.Timedelta(hours=7)):%H:%M} en Vantage")
+        except Exception:  # noqa: BLE001
+            hh = str(t)[11:16]
+        color = "🟢 verde" if c > o else "🔴 roja" if c < o else "⚪ sin cuerpo"
+        out.append(f"📏 Vela de las {hh} ({color})\n"
+                   f"   Apertura {o:,.{k}f} · Máx {h:,.{k}f} · Mín {l:,.{k}f} · Cierre {c:,.{k}f}\n"
+                   f"   Tamaño total {rg:,.{k}f}" + (f" ({rg / atr:.1f}× lo normal)" if atr else "") + "\n"
+                   f"   Cuerpo {cu:,.{k}f} ({cu / rg * 100:.0f}% de la vela) · mecha ↑ {ms:,.{k}f} ({veces(ms)}) · "
+                   f"mecha ↓ {mi:,.{k}f} ({veces(mi)})")
+    return "\n".join(out) + "\n"
+
+
 def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None, plan=None,
           nota_fuente=None, firme_tol=None):
     """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""
@@ -303,6 +334,10 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
     if plan is not None:                                        # para seguir el aviso y el resumen de la noche
         plan.append(dict(d=int(d), e=e, sl=float(anula), z1=float(z1), z2=float(z2), nom=P["nom"], ctx=si,
                          ctx_de=medibles))
+    try:
+        med = medidas(df, P["n"], P["atr"]) if VELAS_MEDIDAS else ""
+    except Exception:  # noqa: BLE001
+        med = ""
     lado = "COMPRA ▲" if d > 0 else "VENTA ▼"
     dec = 2 if abs(e) >= 1000 else 3 if abs(e) >= 20 else 5          # mismos decimales que el precio
     dist = lambda x: ("+" if x >= e else "−") + f"{abs(x - e):,.{dec}f}"
@@ -317,6 +352,7 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
             f"{lado} · {mercado} · {tf}\n"
             f"{hora}"
             f"📖 {nat}\n"
+            f"{med}"
             f"━━━━━━━━━━━━\n"
             f"👉 ENTRADA: {_px(e)}  (cierre de la vela)\n"
             f"🛑 STOP: {_px(anula)} = entrada {dist(anula)} ({pct(anula)})\n"

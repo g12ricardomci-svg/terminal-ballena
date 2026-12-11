@@ -612,3 +612,12 @@ def test_velas_firme_rango():
     f = vj.firme(df, 0.1)
     assert 0.0 <= f <= 1.0
     assert vj.firme(df, 0.0) in (0.0, 1.0)
+
+
+def test_velas_medidas_vantage():
+    import velas_japonesas as vj
+    idx = pd.date_range("2026-12-11 18:00", periods=1, freq="15min", tz="UTC")
+    df = pd.DataFrame(dict(open=[3721.7], high=[3727.7], low=[3721.7], close=[3723.2]), index=idx)
+    m = vj.medidas(df, 1, atr=6.0)
+    assert "13:00 Colombia · 20:00 en Vantage" in m and "🟢 verde" in m
+    assert "Máx 3,727.70" in m and "mecha ↑ 4.50 (3.0× el cuerpo)" in m
