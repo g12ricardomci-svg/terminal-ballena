@@ -111,6 +111,43 @@ def preparar_todo(df, sp):
     return M
 
 
+def oro_largo(desde, log=print):
+    """Oro tokenizado (PAXG / XAUT) con la historia MÁS larga de varios exchanges: si el exchange aún no lo listaba,
+    avanza hasta encontrar la primera vela."""
+    import ccxt
+    from datos_fx import _bajar
+    mejor = None
+    for exn in ("binance", "kraken", "bitfinex", "okx", "kucoin", "gateio", "bybit", "htx"):
+        try:
+            ex = getattr(ccxt, exn)({"enableRateLimit": True, "timeout": 20000})
+            ex.load_markets()
+        except Exception as e:  # noqa: BLE001
+            log(f"    {exn}: {type(e).__name__}")
+            continue
+        for sym in ("PAXG/USDT", "PAXG/USD", "XAUT/USDT", "XAUT/USD"):
+            if sym not in ex.markets:
+                continue
+            t = desde
+            try:
+                while t < pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=400):
+                    raw = ex.fetch_ohlcv(sym, "15m", since=int(t.timestamp() * 1000), limit=5)
+                    if raw:
+                        t = pd.Timestamp(raw[0][0], unit="ms", tz="UTC")
+                        break
+                    t += pd.Timedelta(days=60)
+                d = _bajar(exn, sym, "15m", t)
+            except Exception as e:  # noqa: BLE001
+                log(f"    {exn} {sym}: {type(e).__name__}")
+                continue
+            if d is None or d.empty:
+                continue
+            log(f"    {exn} {sym}: {len(d)} velas desde {d.index[0]:%Y-%m-%d}")
+            if mejor is None or d.index[0] < mejor.index[0] - pd.Timedelta(days=30) or \
+                    (abs((d.index[0] - mejor.index[0]).days) <= 30 and len(d) > len(mejor)):
+                mejor = d
+    return mejor
+
+
 def lin(o):
     return e15.linea([("x",) + tuple(x) for x in o])
 
@@ -124,6 +161,9 @@ def main():
     datos = {}
     for m in ("Oro (XAU)", "Bitcoin", "Ethereum"):
         df = bd.velas_ccxt(merc[m][2], "15m", desde=pd.Timestamp("2020-10-01", tz="UTC"))
+        if m.startswith("Oro") and (df is None or df.index[0] > pd.Timestamp("2022-01-01", tz="UTC")):
+            print("  🥇 buscando la historia más larga del Oro tokenizado...", flush=True)
+            df = oro_largo(pd.Timestamp("2020-10-01", tz="UTC"), log=lambda t: print(t, flush=True))
         if df is None or len(df) < 50000:
             print(f"  {m}: sin historia larga", flush=True)
             continue
