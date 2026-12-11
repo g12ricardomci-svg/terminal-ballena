@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        estudio: [crt_amd, velez, dennis, tortugas]
+        estudio: [profe, zonas, familias15]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -6,7 +6,7 @@ a que la vela siguiente confirme y se entra a su cierre (stop el mismo; objetivo
 nivel en el CRT). Dos confirmaciones:
   · SUAVE  : la vela siguiente cierra a favor, más allá del cierre de la vela de la señal
   · FUERTE : la vela siguiente cierra más allá del EXTREMO de la vela de la señal (su máximo en compras, su mínimo en ventas)
-Si la vela siguiente toca el stop, no hay operación. Estudios (variable ESTUDIO): crt_amd · velez · dennis · tortugas.
+Si la vela siguiente toca el stop, no hay operación. Estudios (variable ESTUDIO): crt_amd · velez · dennis · tortugas · profe · zonas · familias15\n(las tres últimas: pedido 'las otras también').
 PROTOCOLO (el de siempre): costes al doble · gemela al azar · BLOQUE VIEJO con todas las hermanas (≥ 60 % deben ganar)
 · si pasa: regla tal cual y mejor hermana UNA vez en lo nuevo. No envía nada.
 """
@@ -62,7 +62,8 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
     exps = np.array([x[0] for x in tabla])
     gana = np.nanmean(exps > 0) * 100 if np.isfinite(exps).any() else 0.0
     print(f"\n▶ {nombre} · {modo.upper()}")
-    print(f"   📘 viejo · regla tal cual: {e15.linea(viejo(res[base]))}")
+    if base is not None:
+        print(f"   📘 viejo · regla tal cual: {e15.linea(viejo(res[base]))}")
     print(f"   🏔️ {len(grid)} hermanas: {np.isfinite(exps).sum()} con ≥{minimo} operaciones · ganan {gana:.0f}% · "
           f"mediana {np.nanmedian(exps):+.3f}R")
     tabla.sort(key=lambda x: -np.nan_to_num(x[0], nan=-9))
@@ -70,10 +71,10 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
         print(f"      {str(v):<90} n={nn:<5} {e:+.3f}R")
     if gana < 60:
         print(f"   ❌ DESCARTADA (menos del 60 % de hermanas gana) · sin valor de examen, tal cual en lo nuevo → "
-              f"{e15.linea(nuevo(res[base]))}")
+              f"{e15.linea(nuevo(res[base if base is not None else tabla[0][2]]))}")
         return gana
     mejor = tabla[0][2]
-    for et, v in (("regla TAL CUAL", base), (f"mejor hermana {mejor}", mejor)):
+    for et, v in ((("regla TAL CUAL", base),) if base is not None else ()) + ((f"mejor hermana {mejor}", mejor),):
         print(f"   📝 EXAMEN CIEGO · {et}: {e15.linea(nuevo(res[v]))}")
         if len(datos) > 1:
             for m in datos:
@@ -124,6 +125,32 @@ def main():
                                                    else confirmar(M, mod.senales(M, *bases_extra[0]), modo))]
                     vv = [("x",) + x for x in viejo]
                     print(f"   (opción B · trampa tal cual, todo el periodo: {e15.linea(vv)})")
+    elif ESTUDIO == "profe":
+        import estudio_crt_profe as cp
+        datos = datos_15m(cp.preparar)
+        for modo in modos:
+            examen("CRT DEL PROFESOR (todos los mercados juntos)", datos, cp.GRID, cp.BASE, cp.senales, e15.correr,
+                   cp.CORTE, [], modo)
+    elif ESTUDIO == "zonas":
+        import estudio_zonas as ez
+        datos = datos_15m(ez.preparar)
+        zz = {}
+
+        def fsen(M, *v):
+            k = (id(M), v[2])
+            if k not in zz:
+                zz[k] = ez.zonas(M, v[2])
+            return ez.senales(M, zz[k], *v[:2], *v[3:])
+        for modo in modos:
+            examen("ZONAS 4H + LIQUIDEZ (todos los mercados juntos)", datos, ez.GRID, ez.BASE, fsen, e15.correr,
+                   ez.CORTE, [], modo)
+    elif ESTUDIO == "familias15":                          # las 8 familias clásicas de 15m (ORB, Asia, PDH/PDL, VWAP...)
+        datos = datos_15m(e15.preparar)
+        ses = {id(M): e15.sesgo_horas(M) for M in datos.values()}
+        for fam, (fn, grid) in e15.FAMILIAS.items():
+            fsen = (lambda M, *v, fn=fn: fn(M, *v, ses[id(M)])) if fam.startswith("8") else fn
+            for modo in modos:
+                examen(f"{fam} (todos los mercados juntos)", datos, grid, None, fsen, e15.correr, e15.CORTE, [], modo)
     elif ESTUDIO == "tortugas":
         import ballena_dorada as bd
         import estudio_dennis as ed
