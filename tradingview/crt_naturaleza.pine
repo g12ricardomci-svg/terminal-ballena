@@ -138,7 +138,8 @@ verManual = input.bool(true, "📗 Sumar los 27 patrones del Manual de Candlesti
      tooltip = "Cinturón, Líneas de encuentro, 3 por fuera, 3 por dentro, Harami cruz, Patada, Paloma mensajera, Mínimo/Máximo igual, Pinzas, Estrella doji, Tri estrella, Sándwich, Bloque de avance/descenso, Deliberación, Río único/Tres montañas, Escalera, Ruptura, Dos conejos/cuervos, Golondrina escondida, Líneas separadas, Ventana, Tasuki, Cuello, Líneas lado a lado, Gap con 3 métodos, Golpe de 3 líneas y Sombras largas. Mismas reglas que estudio_manual_velas.py. Si en la misma vela hay uno del primer libro, se muestra ese.")
 verExtra = input.bool(true, "📘 Sumar los de DB Investing (pin bar en soporte/resistencia, vela gigante, vela grande)", group = G6)
 verIndec = input.bool(true, "◆ Marcar las velas de indecisión (Doji, Doji patas largas, Peonza, High Wave, Contracción NR7)", group = G6)
-alVelas  = input.bool(false, "🕯️ Avisar por Telegram cada patrón (NO validado: apagado de fábrica)", group = G6)
+alVelas  = input.bool(true, "🔔 Avisar por Telegram cada patrón: naturaleza, hasta dónde sube/baja y dónde se anula", group = G6,
+     tooltip = "Medida del patrón: su altura (máximo − mínimo de sus velas, mínimo 1 ATR) proyectada desde el cierre = 1ª zona; el doble = 2ª zona. Se anula si cierra más allá del extremo del patrón. Ningún patrón pasó el examen solo: úsalo como referencia, mejor si coincide con una regla validada.")
 
 G3 = "Cuadro"
 posTxt = input.string("Abajo izquierda", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
@@ -1134,16 +1135,34 @@ okCtx(int p, int d) =>
 int vDir = vAl > 0 and okCtx(vAl, 1) ? 1 : vBa > 0 and okCtx(vBa, -1) ? -1 : 0
 int vCod = vDir > 0 ? vAl : vDir < 0 ? vBa : 0
 var string vUlt = "—"
+float vAtr = ta.atr(14)
 if barstate.isconfirmed and verVelas and vDir != 0
     string nv = vCod >= 51 ? "📘 " + nomExtra(vCod, vDir) : vCod >= 21 ? "📗 " + nomManual(vCod, vDir) : nomVela(vCod, vDir)
     string tend = oTri == vDir ? " ✅ a favor" : oTri == -vDir ? " ⚠️ contra" : ""
-    label.new(bar_index, vDir > 0 ? low : high, "🕯️ " + nv + (vDir > 0 ? " ▲" : " ▼") + tend,
+    int nV = largoVela(vCod)
+    float pHi = high
+    float pLo = low
+    for k = 0 to nV - 1
+        pHi := math.max(pHi, high[k])
+        pLo := math.min(pLo, low[k])
+    float alto = math.max(pHi - pLo, nz(vAtr))
+    float z1 = close + vDir * alto
+    float z2 = close + vDir * 2 * alto
+    float anula = vDir > 0 ? pLo : pHi
+    bool contV = vCod == 4 or vCod == 5 or vCod == 15 or vCod == 24 or vCod == 33 or vCod == 34 or vCod == 35 or vCod == 43 or vCod == 44 or vCod == 45 or vCod == 53
+    string nat = contV ? "CONTINUIDAD " + (vDir > 0 ? "ALCISTA ▲: el movimiento sigue → el precio suele seguir subiendo" : "BAJISTA ▼: el movimiento sigue → el precio suele seguir bajando") :
+         "GIRO " + (vDir > 0 ? "ALCISTA ▲: tras una caída, los compradores toman el control → el precio suele subir" : "BAJISTA ▼: tras una subida, los vendedores toman el control → el precio suele bajar")
+    label.new(bar_index, vDir > 0 ? low : high, "🕯️ " + nv + (vDir > 0 ? " ▲" : " ▼") + tend + "\n🎯 " + fp(z1) + " · " + fp(z2) + " · 🛑 " + fp(anula),
          style = vDir > 0 ? label.style_label_up : label.style_label_down, color = color.new(vDir > 0 ? color.green : color.red, 25),
          textcolor = color.white, size = size.tiny)
-    vUlt := nv + (vDir > 0 ? " ▲" : " ▼") + tend
+    vUlt := nv + (vDir > 0 ? " ▲" : " ▼") + tend + " · 🎯 " + fp(z1)
     if alVelas
-        enviar("🕯️ " + syminfo.ticker + " (" + timeframe.period + ") · " + nv + " · dirección " + (vDir > 0 ? "▲ ALCISTA" : "▼ BAJISTA") + tend +
-             "\\n⚠️ Patrón de velas: NO pasó el examen solo. Úsalo como referencia, no como entrada.")
+        enviar("🕯️ PATRÓN DE VELAS · " + syminfo.ticker + " · " + timeframe.period + "\\n" + nv + (vDir > 0 ? " ▲" : " ▼") +
+             "\\n📖 " + nat + "\\n📍 Precio " + fp(close) +
+             "\\n🎯 " + (vDir > 0 ? "Hasta dónde sube" : "Hasta dónde baja") + " (medida del patrón): 1ª zona " + fp(z1) + " (" + pctTxt(z1, close) + ") · 2ª zona " + fp(z2) + " (" + pctTxt(z2, close) + ")" +
+             "\\n🛑 Se anula si cierra " + (vDir > 0 ? "bajo " : "sobre ") + fp(anula) + " (" + pctTxt(anula, close) + ")" +
+             (oTri == vDir ? "\\n✅ A favor de la tendencia (lo que mejor funcionó)" : oTri == -vDir ? "\\n⚠️ En contra de la tendencia: más riesgo" : "") +
+             "\\n⚠️ Patrón solo: referencia, no pasó el examen. Mejor si coincide con una regla validada.")
 if barstate.isconfirmed and verVelas and verIndec and vDir == 0 and vInd != ""
     label.new(bar_index, high, "◆ " + vInd, style = label.style_label_down, color = color.new(color.gray, 35),
          textcolor = color.white, size = size.tiny)
