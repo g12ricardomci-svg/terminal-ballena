@@ -48,6 +48,7 @@
 //     ⚠️ contra la tendencia. Probados con datos reales: ninguno pasó el examen solo → referencia visual, sin aviso de fábrica.
 //  📈 ADX DEL 1H (Oro, aprobada 11-dic-2026): empieza +DI/−DI con ADX > 20 subiendo a favor de la tendencia triple +
 //     vela de confirmación → aviso con SL 2 ATR y TP 3R. Lote mínimo (2021-2024 plana).
+//  📘 + DB Investing (pin bar en S/R, vela gigante, vela grande) y ◆ velas de indecisión (Doji, Peonza, High Wave, NR7).
 //  📗 + los 27 patrones del MANUAL DE CANDLESTICK (Cinturón, Patada, Pinzas, Tasuki, Escalera, Golpe de 3 líneas…), con 📗
 //     delante del nombre. Mismas reglas que estudio_manual_velas.py (examen corriendo con datos reales).
 //  🔕 Por pedido (11-dic-2026) SOLO avisan las reglas validadas + F4. CRT, pánico, lecturas y diamante fractal quedan
@@ -135,6 +136,8 @@ ctxVelas = input.string("Como dice el libro", "Cuáles marcar", options = ["Como
      tooltip = "Como dice el libro: los de giro solo al final de un movimiento en contra (EMA20) y los de continuidad dentro del movimiento. Solo a favor de la tendencia: dirección igual a la tendencia triple (15m/TF + 4H + diario).")
 verManual = input.bool(true, "📗 Sumar los 27 patrones del Manual de Candlestick", group = G6,
      tooltip = "Cinturón, Líneas de encuentro, 3 por fuera, 3 por dentro, Harami cruz, Patada, Paloma mensajera, Mínimo/Máximo igual, Pinzas, Estrella doji, Tri estrella, Sándwich, Bloque de avance/descenso, Deliberación, Río único/Tres montañas, Escalera, Ruptura, Dos conejos/cuervos, Golondrina escondida, Líneas separadas, Ventana, Tasuki, Cuello, Líneas lado a lado, Gap con 3 métodos, Golpe de 3 líneas y Sombras largas. Mismas reglas que estudio_manual_velas.py. Si en la misma vela hay uno del primer libro, se muestra ese.")
+verExtra = input.bool(true, "📘 Sumar los de DB Investing (pin bar en soporte/resistencia, vela gigante, vela grande)", group = G6)
+verIndec = input.bool(true, "◆ Marcar las velas de indecisión (Doji, Doji patas largas, Peonza, High Wave, Contracción NR7)", group = G6)
 alVelas  = input.bool(false, "🕯️ Avisar por Telegram cada patrón (NO validado: apagado de fábrica)", group = G6)
 
 G3 = "Cuadro"
@@ -1067,26 +1070,72 @@ nomManual(int p, int d) =>
      p == 37 ? "Líneas de encuentro bajistas" : p == 38 ? "Harami cruz bajista" : p == 39 ? "Halcón descendente" : p == 40 ? "Máximo igual" :
      p == 41 ? "Pinzas de techo" : p == 42 ? "Estrella doji bajista" : p == 43 ? "Líneas separadas bajistas" : p == 44 ? "Ventana bajista" :
      p == 45 ? "Cuello bajista (On/In neck)" : p == 46 ? "Cinturón bajista" : "Sombra superior larga")
+// 📘 DB INVESTING (las mismas reglas que velas_japonesas.py): 51 pin bar en soporte/resistencia · 52 vela gigante
+// (extenuación: va EN CONTRA de su color) · 53 vela grande que sale de la consolidación (a favor).
+velasExtra(float o, float h, float l, float c) =>
+    float rg = math.max(h - l, 1e-10)
+    float sup = h - math.max(o, c)
+    float inf = math.min(o, c) - l
+    float max50 = ta.highest(rg, 50)[1]
+    float max20 = ta.highest(rg, 20)[1]
+    float min20 = ta.lowest(l, 20)[1]
+    bool g50 = rg > max50
+    bool g20 = rg > max20 and not g50
+    int p = 0
+    if inf >= 2.0 / 3.0 * rg and l < min20
+        p := 51
+    else if g50 and c < o
+        p := 52
+    else if g20 and (c - l) / rg >= 0.75
+        p := 53
+    p
+nomExtra(int p, int d) =>
+    p == 51 ? (d > 0 ? "Pin bar en soporte" : "Pin bar en resistencia") : p == 52 ? "Vela gigante (extenuación)" : "Vela grande sale de la consolidación"
+// ◆ INDECISIÓN (sin dirección): Contracción NR7 · Peonza · High Wave · Doji · Doji de patas largas (gana el último)
+velaIndec() =>
+    float cu = math.abs(close - open)
+    float rg = math.max(high - low, 1e-10)
+    float sup = high - math.max(open, close)
+    float inf = math.min(open, close) - low
+    float mr = ta.sma(rg, 20)[1]
+    float min7 = ta.lowest(rg, 7)
+    bool doji = cu <= 0.1 * rg
+    bool peon = cu > 0.1 * rg and cu <= 0.3 * rg and sup >= cu and inf >= cu
+    string n = ""
+    if rg == min7 and rg < rg[1]
+        n := "Contracción (NR7): se prepara una ruptura"
+    if peon
+        n := "Peonza"
+    if peon and sup >= 2 * cu and inf >= 2 * cu and rg >= 1.3 * mr
+        n := "High Wave"
+    if doji and sup > 0.1 * rg and inf > 0.1 * rg
+        n := "Doji"
+    if doji and sup >= 0.3 * rg and inf >= 0.3 * rg and rg >= 1.3 * mr
+        n := "Doji de patas largas"
+    n
 int vAl1 = velasLibro(open, high, low, close)
 int vBa1 = velasLibro(-open, -low, -high, -close)
 int vAl2 = velasManual(open, high, low, close)
 int vBa2 = velasManual(-open, -low, -high, -close)
-int vAl = vAl1 > 0 ? vAl1 : verManual ? vAl2 : 0
-int vBa = vBa1 > 0 ? vBa1 : verManual ? vBa2 : 0
+int vAl3 = velasExtra(open, high, low, close)
+int vBa3 = velasExtra(-open, -low, -high, -close)
+int vAl = vAl1 > 0 ? vAl1 : verManual and vAl2 > 0 ? vAl2 : verExtra ? vAl3 : 0
+int vBa = vBa1 > 0 ? vBa1 : verManual and vBa2 > 0 ? vBa2 : verExtra ? vBa3 : 0
+string vInd = velaIndec()
 float vE20 = ta.ema(close, 20)
 int vMov = close < vE20 and vE20 < vE20[5] ? -1 : close > vE20 and vE20 > vE20[5] ? 1 : 0
-largoVela(int p) => p >= 21 ? (p <= 22 ? 5 : p <= 24 ? 4 : p <= 35 ? 3 : p <= 45 ? 2 : 1) :
+largoVela(int p) => p >= 51 ? 1 : p >= 21 ? (p <= 22 ? 5 : p <= 24 ? 4 : p <= 35 ? 3 : p <= 45 ? 2 : 1) :
      p <= 5 ? 1 : (p == 6 or p == 7 or p == 9 or p == 13) ? 2 : p == 15 ? 5 : 3
 okCtx(int p, int d) =>
     int n = largoVela(p)
-    bool cont = p == 4 or p == 5 or p == 15 or p == 24 or p == 33 or p == 34 or p == 35 or p == 43 or p == 44 or p == 45
+    bool cont = p == 4 or p == 5 or p == 15 or p == 24 or p == 33 or p == 34 or p == 35 or p == 43 or p == 44 or p == 45 or p == 53
     int antes = nz(vMov[n])
     ctxVelas == "Todos" ? true : ctxVelas == "Solo a favor de la tendencia" ? oTri == d : cont ? antes == d : antes == -d
 int vDir = vAl > 0 and okCtx(vAl, 1) ? 1 : vBa > 0 and okCtx(vBa, -1) ? -1 : 0
 int vCod = vDir > 0 ? vAl : vDir < 0 ? vBa : 0
 var string vUlt = "—"
 if barstate.isconfirmed and verVelas and vDir != 0
-    string nv = vCod >= 21 ? "📗 " + nomManual(vCod, vDir) : nomVela(vCod, vDir)
+    string nv = vCod >= 51 ? "📘 " + nomExtra(vCod, vDir) : vCod >= 21 ? "📗 " + nomManual(vCod, vDir) : nomVela(vCod, vDir)
     string tend = oTri == vDir ? " ✅ a favor" : oTri == -vDir ? " ⚠️ contra" : ""
     label.new(bar_index, vDir > 0 ? low : high, "🕯️ " + nv + (vDir > 0 ? " ▲" : " ▼") + tend,
          style = vDir > 0 ? label.style_label_up : label.style_label_down, color = color.new(vDir > 0 ? color.green : color.red, 25),
@@ -1095,6 +1144,10 @@ if barstate.isconfirmed and verVelas and vDir != 0
     if alVelas
         enviar("🕯️ " + syminfo.ticker + " (" + timeframe.period + ") · " + nv + " · dirección " + (vDir > 0 ? "▲ ALCISTA" : "▼ BAJISTA") + tend +
              "\\n⚠️ Patrón de velas: NO pasó el examen solo. Úsalo como referencia, no como entrada.")
+if barstate.isconfirmed and verVelas and verIndec and vDir == 0 and vInd != ""
+    label.new(bar_index, high, "◆ " + vInd, style = label.style_label_down, color = color.new(color.gray, 35),
+         textcolor = color.white, size = size.tiny)
+    vUlt := "◆ " + vInd + " (indecisión)"
 posFr = posFrTxt == "Arriba derecha" ? position.top_right : posFrTxt == "Abajo derecha" ? position.bottom_right :
      posFrTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
 var table tbF = table.new(posFr, 3, 14, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)

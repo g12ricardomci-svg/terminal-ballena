@@ -324,3 +324,27 @@ def test_torneo_forex_diario():
         assert sum("SE CUMPLIÓ" in m and "FOREX" in m for m in msgs) == 2
     finally:
         bt.FX_PARES = viejo
+
+
+def test_velas_japonesas_en_avisos():
+    """🕯️ Todos los patrones de los PDF: nombre + dirección; la línea va en el aviso de entrada."""
+    import pandas as pd
+
+    import ballena_torneo as bt
+    import velas_japonesas as vj
+    g = np.random.default_rng(11)
+    df = velas(g.normal(0, 0.003, 600))
+    df = df.assign(open=df.close.shift(1).fillna(df.close) * (1 + g.normal(0, 0.001, len(df))))
+    df = df.assign(high=df[["open", "close", "high"]].max(axis=1), low=df[["open", "close", "low"]].min(axis=1))
+    vistos = {vj.detectar(df, k) for k in range(-400, 0)} - {None}
+    assert len(vistos) >= 10 and all(d in (1, -1, 0) for _, d in vistos)
+    # una envolvente alcista de libro al final
+    fila = lambda o, h, l, c: pd.DataFrame({"open": [o], "high": [h], "low": [l], "close": [c]})
+    base = df[["open", "high", "low", "close"]].iloc[:-2].reset_index(drop=True)
+    x = pd.concat([base, fila(101, 101.2, 98.8, 99), fila(98.9, 102, 98.8, 101.8)], ignore_index=True)
+    nom, d = vj.detectar(x)
+    assert d == 1
+    assert "▲" in vj.linea(x, 1) and "a favor" in vj.linea(x, 1) and "en contra" in vj.linea(x, -1)
+    op = dict(regla="F6", m="Oro (XAU)", d=1, e=100.0, sl=98.0, tp=106.0, vela="🕯️ Vela: Martillo ▲ ✅ a favor")
+    assert bt.mensaje_entrada(bt.REGLAS["F6"], op).endswith("🕯️ Vela: Martillo ▲ ✅ a favor")
+    assert "🕯️" not in bt.mensaje_entrada(bt.REGLAS["F6"], dict(op, vela=""))
