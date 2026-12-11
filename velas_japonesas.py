@@ -240,6 +240,28 @@ def contexto(df, P, d, tend, e, z1, anula):
     return out
 
 
+def firme(df, tol_atr=0.1, n=12, semilla=7):
+    """🛡️ ¿El patrón de la última vela AGUANTA las pequeñas diferencias entre brókers? Mueve al azar open/high/low/close
+    de las últimas 5 velas hasta ±tol_atr·ATR (n veces) y devuelve la fracción de veces que sale el MISMO patrón (0..1)."""
+    P = analizar(df)
+    if not P:
+        return 0.0
+    x = df.iloc[-120:].copy()
+    rng = np.random.default_rng(semilla)
+    tol = tol_atr * P["atr"]
+    cols = ["open", "high", "low", "close"]
+    base = x[cols].to_numpy(float)
+    igual = 0
+    for _ in range(n):
+        y = base.copy()
+        y[-5:] += rng.uniform(-tol, tol, size=(5, 4))
+        y[-5:, 1] = np.maximum(y[-5:, 1], y[-5:, [0, 3]].max(axis=1))
+        y[-5:, 2] = np.minimum(y[-5:, 2], y[-5:, [0, 3]].min(axis=1))
+        q = analizar(pd.DataFrame(y, index=x.index, columns=cols))
+        igual += bool(q and q["nom"] == P["nom"])
+    return igual / n
+
+
 def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None, tf_delta=None, plan=None,
           nota_fuente=None):
     """Mensaje de Telegram del patrón de la última vela cerrada, o '' (sin patrón, indecisión o fuera de contexto)."""

@@ -53,6 +53,32 @@ def patrones(d, idx):
     return r
 
 
+def firmeza(bot, ref, comun, tols=(0.05, 0.1, 0.2)):
+    """Para los patrones del bot (analizar, como el aviso): cuántos quedan si se exige que sean FIRMES y cuántos de
+    esos ve igual la referencia."""
+    pos_b = {t: i for i, t in enumerate(bot.index)}
+    pos_r = {t: i for i, t in enumerate(ref.index)}
+    filas = []
+    for t in comun[-200:]:
+        ib, ir = pos_b.get(t), pos_r.get(t)
+        if ib is None or ir is None or ib < 40 or ir < 40:
+            continue
+        db, dr = bot.iloc[: ib + 1], ref.iloc[: ir + 1]
+        P = vj.analizar(db)
+        if not P or P["d"] == 0:
+            continue
+        Q = vj.analizar(dr)
+        filas.append((db, P["nom"] == (Q["nom"] if Q else None)))
+    if not filas:
+        return
+    base = sum(ok for _, ok in filas) / len(filas) * 100
+    txt = [f"todos {len(filas)} → igual {base:.0f}%"]
+    for tol in tols:
+        k = [ok for db, ok in filas if vj.firme(db, tol) >= 1.0]
+        txt.append(f"firmes ±{tol} ATR: {len(k)} → igual {sum(k) / max(len(k), 1) * 100:.0f}%")
+    print("     🛡️ " + " · ".join(txt), flush=True)
+
+
 def comparar(nombre, bot, ref, etiqueta, off_por_dia=False):
     bot, ref = cerradas(bot), cerradas(ref)
     comun = bot.index.intersection(ref.index)
@@ -88,6 +114,7 @@ def comparar(nombre, bot, ref, etiqueta, off_por_dia=False):
     print(f"  {etiqueta}: {len(comun)} velas · diferencia típica {e.abs().median():.5g} ({pct.median():.3f}%), "
           f"máx {e.abs().max():.5g} · mismo color {color:.0f}% · patrones del bot {len(con)}: el bróker ve el "
           f"MISMO {igual} ({igual / max(len(con), 1) * 100:.0f}%), al menos misma dirección {mismo_lado}", flush=True)
+    firmeza(bfull, ref.loc[ref.index.isin(bfull.index)], comun)
 
 
 def main():
@@ -99,8 +126,8 @@ def main():
         ("EUR/USD", lambda: yfd("EURUSD=X"), lambda: cxd(hl, "XYZ-EUR/USDC:USDC"), "bot (Yahoo) vs XYZ-EUR", False),
         ("GBP/USD", lambda: yfd("GBPUSD=X"), lambda: cxd(hl, "XYZ-GBP/USDC:USDC"), "bot (Yahoo) vs XYZ-GBP", False),
         ("USD/JPY", lambda: yfd("JPY=X"), lambda: cxd(hl, "XYZ-JPY/USDC:USDC"), "bot (Yahoo) vs XYZ-JPY", False),
-        ("Bitcoin", lambda: cxd(bn, "BTC/USDT"), lambda: cxd(hl, "BTC/USDC:USDC"), "bot (Binance) vs Hyperliquid", False),
-        ("Ethereum", lambda: cxd(bn, "ETH/USDT"), lambda: cxd(hl, "ETH/USDC:USDC"), "bot (Binance) vs Hyperliquid", False),
+        ("Bitcoin", lambda: cxd(ccxt.okx(), "BTC/USDT"), lambda: cxd(hl, "BTC/USDC:USDC"), "bot (Binance) vs Hyperliquid", False),
+        ("Ethereum", lambda: cxd(ccxt.okx(), "ETH/USDT"), lambda: cxd(hl, "ETH/USDC:USDC"), "bot (Binance) vs Hyperliquid", False),
     ]
     for m, fut, cash, hlx in (("NASDAQ 100", "NQ=F", "^NDX", "XYZ-XYZ100/USDC:USDC"), ("S&P 500", "ES=F", "^GSPC", "XYZ-SP500/USDC:USDC"),
                               ("Dow Jones (US30)", "YM=F", "^DJI", None), ("Russell 2000", "RTY=F", "^RUT", None)):
