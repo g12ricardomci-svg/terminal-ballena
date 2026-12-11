@@ -46,6 +46,8 @@
 //     SL 1 ATR · TP 2 ATR del 1H. En 2026: +54R en 111 operaciones (+0,49R por operación), sobre todo ETH y Oro. Lote mínimo.
 //  🕯️ VELAS JAPONESAS DEL LIBRO (D-Trading): marca cada patrón con su nombre y dirección ▲ ▼, y si va ✅ a favor o
 //     ⚠️ contra la tendencia. Probados con datos reales: ninguno pasó el examen solo → referencia visual, sin aviso de fábrica.
+//  📗 + los 27 patrones del MANUAL DE CANDLESTICK (Cinturón, Patada, Pinzas, Tasuki, Escalera, Golpe de 3 líneas…), con 📗
+//     delante del nombre. Mismas reglas que estudio_manual_velas.py (examen corriendo con datos reales).
 //  🔕 Por pedido (11-dic-2026) SOLO avisan las reglas validadas + F4. CRT, pánico, lecturas y diamante fractal quedan
 //     APAGADOS por defecto (en 2026 las lecturas perdieron): se pueden volver a encender en la configuración.
 //  🥇 CANSANCIO EN TENDENCIA (gráfico de 15m, VALIDADA en el ORO): tendencia a favor en 15m (EMA200), 4H y diario (EMA50)
@@ -126,6 +128,8 @@ verVelas = input.bool(true, "🕯️ Marcar los patrones del libro con su direcc
      tooltip = "Los 15 patrones del libro de velas japonesas (D-Trading) con su espejo: Doji libélula/Lápida, Martillo/Estrella fugaz, Martillo invertido/Hombre colgado, Marubozu, Elefante, Penetrante/Nube oscura, Envolvente, 3 soldados/3 cuervos, Harami, Estrella de la mañana/vespertina, 3 estrellas en el sur, Bebé abandonado, Toro/Oso 180 y Triple formación. Probados con datos reales (11-dic-2026): NINGUNO pasó el examen solo. Úsalos como referencia; ✅ = a favor de la tendencia (lo único que ayudó).")
 ctxVelas = input.string("Como dice el libro", "Cuáles marcar", options = ["Como dice el libro", "Solo a favor de la tendencia", "Todos"], group = G6,
      tooltip = "Como dice el libro: los de giro solo al final de un movimiento en contra (EMA20) y los de continuidad dentro del movimiento. Solo a favor de la tendencia: dirección igual a la tendencia triple (15m/TF + 4H + diario).")
+verManual = input.bool(true, "📗 Sumar los 27 patrones del Manual de Candlestick", group = G6,
+     tooltip = "Cinturón, Líneas de encuentro, 3 por fuera, 3 por dentro, Harami cruz, Patada, Paloma mensajera, Mínimo/Máximo igual, Pinzas, Estrella doji, Tri estrella, Sándwich, Bloque de avance/descenso, Deliberación, Río único/Tres montañas, Escalera, Ruptura, Dos conejos/cuervos, Golondrina escondida, Líneas separadas, Ventana, Tasuki, Cuello, Líneas lado a lado, Gap con 3 métodos, Golpe de 3 líneas y Sombras largas. Mismas reglas que estudio_manual_velas.py. Si en la misma vela hay uno del primer libro, se muestra ese.")
 alVelas  = input.bool(false, "🕯️ Avisar por Telegram cada patrón (NO validado: apagado de fábrica)", group = G6)
 
 G3 = "Cuadro"
@@ -908,21 +912,114 @@ nomVela(int p, int d) =>
      (p == 1 ? "Lápida doji" : p == 2 ? "Estrella fugaz" : p == 3 ? "Hombre colgado" : p == 4 ? "Marubozu negra" : p == 5 ? "Elefante rojo" :
      p == 6 ? "Nube oscura" : p == 7 ? "Envolvente bajista" : p == 8 ? "3 cuervos negros" : p == 9 ? "Harami bajista" : p == 10 ? "Estrella vespertina" :
      p == 11 ? "3 estrellas (bajista)" : p == 12 ? "Bebé abandonado bajista" : p == 13 ? "Oso 180" : "Triple formación bajista")
-int vAl = velasLibro(open, high, low, close)
-int vBa = velasLibro(-open, -low, -high, -close)
+// 📗 MANUAL DE CANDLESTICK (las mismas reglas que estudio_manual_velas.py), versión ALCISTA; la bajista es el espejo.
+// Códigos 21-47 (ver nomManual). Se usa solo si en esa vela no hay patrón del primer libro.
+velasManual(float o, float h, float l, float c) =>
+    float cu = math.abs(c - o)
+    float rg = math.max(h - l, 1e-10)
+    float sup = h - math.max(o, c)
+    float inf = math.min(o, c) - l
+    float top = math.max(o, c)
+    float bot = math.min(o, c)
+    bool verde = c > o
+    bool roja = c < o
+    float med = ta.sma(cu, 20)[1]
+    bool grande = cu >= med
+    bool doji = cu <= 0.1 * rg
+    bool maru = cu >= 0.9 * rg
+    bool envolv1 = roja[2] and verde[1] and o[1] <= c[2] and c[1] >= o[2] and cu[1] > cu[2]
+    bool harami1 = roja[2] and grande[2] and verde[1] and o[1] > c[2] and c[1] < o[2] and cu[1] < 0.6 * cu[2]
+    int p = 0
+    if roja[4] and roja[3] and roja[2] and c[3] < c[4] and c[2] < c[3] and roja[1] and sup[1] >= cu[1] and c[1] < c[2] and verde and o > o[1] and c > h[1]
+        p := 21
+    else if roja[4] and grande[4] and roja[3] and top[3] < c[4] and c[2] < c[3] and c[1] < c[2] and verde and grande and c > top[3] and c < c[4]
+        p := 22
+    else if roja[3] and maru[3] and roja[2] and maru[2] and roja[1] and o[1] < c[2] and h[1] > c[2] and roja and o >= h[1] and c <= l[1]
+        p := 23
+    else if verde[3] and verde[2] and verde[1] and c[2] > c[3] and c[1] > c[2] and roja and o >= c[1] and c < o[3]
+        p := 24
+    else if roja[2] and grande[2] and roja[1] and o[1] < o[2] and c[1] > c[2] and l[1] < l[2] and inf[1] >= cu[1] and verde and cu <= 0.5 * cu[1] and c < c[1] and l > l[1]
+        p := 25
+    else if doji[2] and doji[1] and doji and top[1] < bot[2] and bot > top[1]
+        p := 26
+    else if roja[2] and verde[1] and c[1] > o[2] and roja and math.abs(c - c[2]) <= 0.05 * rg
+        p := 27
+    else if roja[2] and roja[1] and roja and c < c[1] and c[1] < c[2] and cu < cu[1] and cu[1] < cu[2] and inf > inf[1] and inf[1] > inf[2]
+        p := 28
+    else if roja[2] and grande[2] and roja[1] and grande[1] and c[1] < c[2] and cu <= 0.3 * cu[1] and top <= c[1]
+        p := 29
+    else if roja[2] and grande[2] and verde[1] and top[1] < c[2] and verde and o > o[1] and o < c[1] and c > c[2] and c < o[2]
+        p := 30
+    else if envolv1 and verde and c > c[1]
+        p := 31
+    else if harami1 and verde and c > o[2]
+        p := 32
+    else if verde[2] and verde[1] and bot[1] > top[2] and roja and o < c[1] and o > o[1] and c < o[1] and c > top[2]
+        p := 33
+    else if verde[2] and verde[1] and bot[1] > top[2] and verde and math.abs(o - o[1]) <= 0.1 * cu[1] and math.abs(cu - cu[1]) <= 0.3 * cu[1]
+        p := 34
+    else if verde[2] and verde[1] and bot[1] > top[2] and roja and o < c[1] and o > o[1] and c < top[2] and c > o[2]
+        p := 35
+    else if roja[1] and maru[1] and verde and maru and o > o[1]
+        p := 36
+    else if roja[1] and grande[1] and verde and grande and math.abs(c - c[1]) <= 0.1 * cu[1]
+        p := 37
+    else if roja[1] and grande[1] and doji and top < o[1] and bot > c[1]
+        p := 38
+    else if roja[1] and grande[1] and roja and o < o[1] and c > c[1] and cu < 0.6 * cu[1]
+        p := 39
+    else if roja[1] and grande[1] and roja and math.abs(c - c[1]) <= 0.05 * cu[1]
+        p := 40
+    else if roja[1] and verde and math.abs(l - l[1]) <= 0.05 * math.max(rg, rg[1])
+        p := 41
+    else if roja[1] and grande[1] and doji and top < c[1]
+        p := 42
+    else if roja[1] and verde and grande and math.abs(o - o[1]) <= 0.1 * cu[1] and inf <= 0.1 * rg
+        p := 43
+    else if l > h[1] and verde
+        p := 44
+    else if verde[1] and grande[1] and roja and o > h[1] and c >= c[1] - 0.15 * cu[1] and c <= h[1]
+        p := 45
+    else if verde and grande and inf <= 0.03 * rg and sup <= 0.25 * rg
+        p := 46
+    else if inf >= 2.0 / 3.0 * rg and rg >= med
+        p := 47
+    p
+nomManual(int p, int d) =>
+    d > 0 ? (p == 21 ? "Escalera alcista" : p == 22 ? "Ruptura alcista" : p == 23 ? "Golondrina escondida" : p == 24 ? "Golpe de 3 líneas alcista" :
+     p == 25 ? "Río único (suelo)" : p == 26 ? "Tri estrella alcista" : p == 27 ? "Sándwich alcista" : p == 28 ? "Bloque de descenso" :
+     p == 29 ? "Deliberación (suelo)" : p == 30 ? "Dos conejos" : p == 31 ? "3 por fuera alcista" : p == 32 ? "3 por dentro alcista" :
+     p == 33 ? "Tasuki alcista" : p == 34 ? "Líneas blancas lado a lado" : p == 35 ? "Gap con 3 métodos alcista" : p == 36 ? "Patada alcista" :
+     p == 37 ? "Líneas de encuentro alcistas" : p == 38 ? "Harami cruz alcista" : p == 39 ? "Paloma mensajera" : p == 40 ? "Mínimo igual" :
+     p == 41 ? "Pinzas de suelo" : p == 42 ? "Estrella doji alcista" : p == 43 ? "Líneas separadas alcistas" : p == 44 ? "Ventana alcista" :
+     p == 45 ? "Cuello alcista" : p == 46 ? "Cinturón alcista" : "Sombra inferior larga") :
+     (p == 21 ? "Escalera bajista" : p == 22 ? "Ruptura bajista" : p == 23 ? "Golondrina escondida bajista" : p == 24 ? "Golpe de 3 líneas bajista" :
+     p == 25 ? "Tres montañas (techo)" : p == 26 ? "Tri estrella bajista" : p == 27 ? "Sándwich bajista" : p == 28 ? "Bloque de avance" :
+     p == 29 ? "Deliberación" : p == 30 ? "Dos cuervos" : p == 31 ? "3 por fuera bajista" : p == 32 ? "3 por dentro bajista" :
+     p == 33 ? "Tasuki bajista" : p == 34 ? "Líneas negras lado a lado" : p == 35 ? "Gap con 3 métodos bajista" : p == 36 ? "Patada bajista" :
+     p == 37 ? "Líneas de encuentro bajistas" : p == 38 ? "Harami cruz bajista" : p == 39 ? "Halcón descendente" : p == 40 ? "Máximo igual" :
+     p == 41 ? "Pinzas de techo" : p == 42 ? "Estrella doji bajista" : p == 43 ? "Líneas separadas bajistas" : p == 44 ? "Ventana bajista" :
+     p == 45 ? "Cuello bajista (On/In neck)" : p == 46 ? "Cinturón bajista" : "Sombra superior larga")
+int vAl1 = velasLibro(open, high, low, close)
+int vBa1 = velasLibro(-open, -low, -high, -close)
+int vAl2 = velasManual(open, high, low, close)
+int vBa2 = velasManual(-open, -low, -high, -close)
+int vAl = vAl1 > 0 ? vAl1 : verManual ? vAl2 : 0
+int vBa = vBa1 > 0 ? vBa1 : verManual ? vBa2 : 0
 float vE20 = ta.ema(close, 20)
 int vMov = close < vE20 and vE20 < vE20[5] ? -1 : close > vE20 and vE20 > vE20[5] ? 1 : 0
-largoVela(int p) => p <= 5 ? 1 : (p == 6 or p == 7 or p == 9 or p == 13) ? 2 : p == 15 ? 5 : 3
+largoVela(int p) => p >= 21 ? (p <= 22 ? 5 : p <= 24 ? 4 : p <= 35 ? 3 : p <= 45 ? 2 : 1) :
+     p <= 5 ? 1 : (p == 6 or p == 7 or p == 9 or p == 13) ? 2 : p == 15 ? 5 : 3
 okCtx(int p, int d) =>
     int n = largoVela(p)
-    bool cont = p == 4 or p == 5 or p == 15
+    bool cont = p == 4 or p == 5 or p == 15 or p == 24 or p == 33 or p == 34 or p == 35 or p == 43 or p == 44 or p == 45
     int antes = nz(vMov[n])
     ctxVelas == "Todos" ? true : ctxVelas == "Solo a favor de la tendencia" ? oTri == d : cont ? antes == d : antes == -d
 int vDir = vAl > 0 and okCtx(vAl, 1) ? 1 : vBa > 0 and okCtx(vBa, -1) ? -1 : 0
 int vCod = vDir > 0 ? vAl : vDir < 0 ? vBa : 0
 var string vUlt = "—"
 if barstate.isconfirmed and verVelas and vDir != 0
-    string nv = nomVela(vCod, vDir)
+    string nv = vCod >= 21 ? "📗 " + nomManual(vCod, vDir) : nomVela(vCod, vDir)
     string tend = oTri == vDir ? " ✅ a favor" : oTri == -vDir ? " ⚠️ contra" : ""
     label.new(bar_index, vDir > 0 ? low : high, "🕯️ " + nv + (vDir > 0 ? " ▲" : " ▼") + tend,
          style = vDir > 0 ? label.style_label_up : label.style_label_down, color = color.new(vDir > 0 ? color.green : color.red, 25),
@@ -930,7 +1027,7 @@ if barstate.isconfirmed and verVelas and vDir != 0
     vUlt := nv + (vDir > 0 ? " ▲" : " ▼") + tend
     if alVelas
         enviar("🕯️ " + syminfo.ticker + " (" + timeframe.period + ") · " + nv + " · dirección " + (vDir > 0 ? "▲ ALCISTA" : "▼ BAJISTA") + tend +
-             "\\n⚠️ Patrón del libro: NO pasó el examen solo. Úsalo como referencia, no como entrada.")
+             "\\n⚠️ Patrón de velas: NO pasó el examen solo. Úsalo como referencia, no como entrada.")
 posFr = posFrTxt == "Arriba derecha" ? position.top_right : posFrTxt == "Abajo derecha" ? position.bottom_right :
      posFrTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
 var table tbF = table.new(posFr, 3, 13, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
