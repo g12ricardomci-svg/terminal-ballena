@@ -66,7 +66,20 @@ REGLAS = {
                grupo="oro", mercados=("Oro (XAU)",), v=("wr", 10, 2.0, 3.0)),
     "O3": dict(nom="🥇 Oro cansancio · Bollinger (VALIDADA 3 exámenes)", tipo="cansancio", tf="15m", avisar=True,
                grupo="oro", mercados=("Oro (XAU)",), v=("bb", None, 2.0, 3.0)),
+    # 💱 FOREX · IBS DIARIO EN TENDENCIA (estudio_forex + estudio_forex2, 11-dic-2026). Vela DIARIA cerrada pegada a su
+    # mínimo (IBS < 0,1) con tendencia "triple" alcista (EMA200 de 48 días + EMA50 diaria pendiente 5 y 6) → compra al
+    # cierre; al revés venta. SL 2 ATR · TP 3R. Regla FIJADA ANTES de mirar y probada en 17 pares NUEVOS nunca vistos:
+    # 2010-19 +0,09R (n=670) · 2020-hoy +0,25R (n=447, p=0,0000 vs gemela) · 13 de 17 pares ganan · las 8 hermanas ganan.
+    # Pedido del usuario ("Integra todo", 11-dic-2026): avisa por Telegram. Se sigue en los pares de FX_PARES (se
+    # dejan fuera EUR/GBP, AUD/NZD y AUD/JPY, los que perdieron). Va aparte de la ronda normal: ronda_forex().
+    "X1": dict(nom="💱 Forex IBS diario en tendencia (VALIDADA en 17 pares nuevos)", tipo="ibs_diario", tf="1d",
+               avisar=True, grupo="forex", v=(0.1, 2.0, 3.0)),
 }
+FX_PARES = {"EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "AUD/USD": "AUDUSD=X", "USD/JPY": "JPY=X",
+            "USD/CAD": "CAD=X", "USD/CHF": "CHF=X", "NZD/USD": "NZDUSD=X", "EUR/JPY": "EURJPY=X", "GBP/JPY": "GBPJPY=X",
+            "EUR/CHF": "EURCHF=X", "EUR/AUD": "EURAUD=X", "GBP/CHF": "GBPCHF=X", "CAD/JPY": "CADJPY=X",
+            "EUR/CAD": "EURCAD=X", "GBP/AUD": "GBPAUD=X", "NZD/JPY": "NZDJPY=X", "USD/MXN": "MXN=X", "USD/SGD": "SGD=X",
+            "USD/NOK": "NOK=X", "USD/SEK": "SEK=X", "USD/ZAR": "ZAR=X"}
 
 
 # ─────────── 🧭 lectura fractal (la misma del laboratorio y del panel de TradingView)
@@ -321,6 +334,32 @@ def senal_rsi2(df, h1, v):
     return senal_cansancio(df, h1, ("rsi2",) + tuple(v))
 
 
+def senal_ibs_diario(D, v):
+    """(dir, sl, tp) en la última vela DIARIA cerrada de D, o None. Las mismas reglas que estudio_forex2 (REGLA)."""
+    u, slm, tpr = v
+    if D is None or len(D) < 260:
+        return None
+    c = D.close.astype(float)
+    e200 = c.ewm(span=200, adjust=False).mean()
+    pend = e200 - e200.shift(48)
+    t200 = 1 if (c.iloc[-1] > e200.iloc[-1] and pend.iloc[-1] > 0) else (-1 if (c.iloc[-1] < e200.iloc[-1] and pend.iloc[-1] < 0) else 0)
+    if t200 == 0:
+        return None
+    e50 = c.ewm(span=50, adjust=False).mean()
+    regla = lambda k: 1 if (c.iloc[-2] > e50.iloc[-2] and e50.iloc[-2] > e50.iloc[-2 - k]) else (
+        -1 if (c.iloc[-2] < e50.iloc[-2] and e50.iloc[-2] < e50.iloc[-2 - k]) else 0)
+    if regla(5) != t200 or regla(6) != t200:
+        return None
+    h, l = float(D.high.iloc[-1]), float(D.low.iloc[-1])
+    ibs = (float(c.iloc[-1]) - l) / max(h - l, 1e-12)
+    cans = 1 if ibs < u else (-1 if ibs > 1 - u else 0)
+    if cans != t200:
+        return None
+    a = float(atr_w(D)[-1])
+    e = float(c.iloc[-1])
+    return t200, e - t200 * slm * a, e + t200 * slm * tpr * a
+
+
 # ─────────── 📲 avisos reales (solo reglas con avisar=True: hoy F6)
 def _px(x):
     return f"{x:,.2f}" if abs(x) >= 1 else f"{x:.5f}"
@@ -330,6 +369,16 @@ def mensaje_entrada(R, op):
     lado = "🟢 COMPRA" if op["d"] > 0 else "🔴 VENTA"
     pct = lambda x: f"{(x / op['e'] - 1) * 100:+.2f}%"
     rr = abs(op["tp"] - op["e"]) / abs(op["e"] - op["sl"]) if op["e"] != op["sl"] else 0
+    if R.get("grupo") == "forex":
+        return (f"💱 FOREX · {op['m']} · VELA DIARIA · REGLA VALIDADA (17 pares nuevos, 2020-hoy)\n"
+                f"📈 Tendencia diaria a favor (EMA200 + EMA50) · el día cerró pegado a su "
+                f"{'mínimo' if op['d'] > 0 else 'máximo'}\n"
+                f"📍 {lado} al cierre del día {_px(op['e'])}\n"
+                f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])})\n"
+                f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
+                f"🎯 Puedes afinar la entrada en 15m a favor.\n"
+                f"📊 Gana ~1 de cada 3, pero cada acierto paga 3 veces el riesgo (+0,25R por operación desde 2020).\n"
+                f"⚠️ Arriesga poco por operación (1% o menos): habrá rachas de pérdidas.")
     if R.get("grupo") == "oro":
         return (f"🥇 ORO · 15m · REGLA VALIDADA (3 exámenes: 2021-2026)\n"
                 f"📈 Tendencia a favor en 15m, 4H y diario · cansancio en contra: {GATILLO[R['v'][0]]}\n"
@@ -350,6 +399,11 @@ def mensaje_entrada(R, op):
 def mensaje_cierre(op, r, marcador_f6):
     ok = r > 0
     m = metricas(marcador_f6) or dict(n=0, gana=0, total=0)
+    if REGLAS.get(op.get("regla"), {}).get("grupo") == "forex":
+        return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 💱 FOREX IBS diario · {op['m']}\n"
+                f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
+                f"{r:+.2f}R\n"
+                f"📊 Marcador FOREX en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
     if REGLAS.get(op.get("regla"), {}).get("grupo") == "oro":
         return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 🥇 ORO cansancio · 15m\n"
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
@@ -436,6 +490,73 @@ def h1_largo(clave, bd):
     return v[1]
 
 
+def _diario_yf(ticker):
+    import ballena_dorada as bd
+    return bd.velas_yf(ticker, "1d", desde=pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=1000))
+
+
+def ronda_forex(est, enviar, mandar=True, ahora=None, descargar=None, rng=None):
+    """💱 X1 en los pares de FX_PARES: cierra las de papel y busca señal en la última vela DIARIA cerrada.
+    Corre una vez por día UTC (si la descarga falla, lo reintenta en la próxima ronda)."""
+    hoy = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
+    hoy = hoy.tz_localize("UTC") if hoy.tzinfo is None else hoy
+    dia = hoy.strftime("%Y-%m-%d")
+    if est.get("fx_dia") == dia or hoy.hour < 1:              # 1 h de margen para que Yahoo cierre la vela del día
+        return 0
+    descargar = descargar or _diario_yf
+    rng = rng or np.random.default_rng()
+    nuevas, bajados = 0, 0
+    for k, R in REGLAS.items():
+        if R["tipo"] != "ibs_diario":
+            continue
+        for par, tick in FX_PARES.items():
+            try:
+                D = descargar(tick)
+            except Exception:  # noqa: BLE001
+                D = None
+            if D is None or len(D) < 260:
+                continue
+            D = D[D.index.normalize() < hoy.normalize()]            # solo días YA cerrados
+            if len(D) < 260:
+                continue
+            bajados += 1
+            coste = 0.00025 * float(D.close.iloc[-1])                # spread prudente (doble que un bróker normal)
+            for op in [o for o in est["abiertas"] if o["regla"] == k and o["m"] == par]:
+                c_ = coste + SLIP * op["atr"]
+                r = resolver(op, D, c_)
+                if op.get("r_azar") is None:
+                    op["r_azar"] = resolver(dict(op, d=op["da"], sl=op["e"] - op["da"] * abs(op["e"] - op["sl"]),
+                                                 tp=op["e"] + op["da"] * abs(op["tp"] - op["e"])), D, c_)
+                if r is not None and op.get("r_azar") is not None:
+                    op["r"] = r
+                    est["abiertas"].remove(op)
+                    est["hechas"].append(op)
+                    if R.get("avisar"):
+                        marc = [x["r"] for x in est["hechas"] if REGLAS.get(x["regla"], {}).get("grupo") == R.get("grupo")]
+                        enviar(mensaje_cierre(op, r, marc), mandar)
+            kk = f"{k}|{par}"
+            t = str(D.index[-1])
+            if est["visto"].get(kk) == t:
+                continue
+            est["visto"][kk] = t
+            if any(o["regla"] == k and o["m"] == par for o in est["abiertas"]):
+                continue
+            s = senal_ibs_diario(D, R["v"])
+            if not s:
+                continue
+            d, sl, tp = s
+            op_n = dict(regla=k, m=par, tf="1d", t=t, d=d, e=float(D.close.iloc[-1]), sl=sl, tp=tp,
+                        atr=float(atr_w(D)[-1]), vol=1.0, da=int(rng.choice([-1, 1])), r_azar=None, avisado=True)
+            est["abiertas"].append(op_n)
+            est["ult"][kk] = t
+            nuevas += 1
+            if R.get("avisar"):
+                enviar(mensaje_entrada(R, op_n), mandar)
+    if bajados:
+        est["fx_dia"] = dia
+    return nuevas
+
+
 def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, spreads=None, rng=None):
     import ballena_dorada as bd
     rng = rng or np.random.default_rng()
@@ -481,6 +602,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
             if R["tipo"] == "fractal" and R["esc"] == "A" and not bd.MERCADOS[clave].get("ccxt"):
                 continue
+            if R["tipo"] == "ibs_diario":
+                continue                                   # va en ronda_forex (velas diarias de Yahoo)
             if R.get("mercados") and nombre not in R["mercados"]:
                 continue                                   # reglas medidas en un solo mercado                                   # el exacto de 15m solo donde el laboratorio lo midió
             df = dfs.get(tf)
@@ -528,7 +651,12 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 op_n["avisado"] = not repetida             # un solo aviso por idea: los tres gatillos del Oro no se repiten
                 if not repetida:
                     enviar(mensaje_entrada(R, op_n), mandar)
-    # 3) marcador diario
+    # 3) 💱 Forex diario (una vez al día, con la vela diaria ya cerrada)
+    try:
+        nuevas += ronda_forex(est, enviar, mandar, ahora)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  ! 🏆 Torneo Forex: {ex}", flush=True)
+    # 4) marcador diario
     hoy = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
     if hoy.hour >= HORA_MARCADOR and est.get("dia") != hoy.strftime("%Y-%m-%d"):
         est["dia"] = hoy.strftime("%Y-%m-%d")

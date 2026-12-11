@@ -231,12 +231,13 @@ def test_torneo_en_papel(monkeypatch):
     monkeypatch.setattr(bt, "senal_escaner", lambda df, v, est: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_rsi2", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_cansancio", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
+    monkeypatch.setattr(bt, "_diario_yf", lambda t: None)       # 💱 Forex diario: sin red en el test
     msgs, mem = [], Mem()
     kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", "PAXG/USDT", "oro")},
               rng=np.random.default_rng(1))
     envia = lambda m, mandar=True: msgs.append(m)
     n = bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 10:00", tz="UTC"), **kw)
-    assert n == len(bt.REGLAS)                                  # una operación de papel por regla
+    assert n == len(bt.REGLAS) - 1                              # una operación de papel por regla (X1 va aparte)
     assert sum("REGLA VALIDADA" in m and "F6" in m and "SL" in m and "TP" in m for m in msgs) == 1   # ✅ F6 avisa de verdad
     assert sum("ORO" in m and "REGLA VALIDADA" in m for m in msgs) == 1    # 🥇 tres gatillos a la vez → UN solo aviso
     oro = [o for o in mem.d["torneo"]["abiertas"] if bt.REGLAS[o["regla"]].get("grupo") == "oro"]
@@ -274,6 +275,46 @@ def test_torneo_senales_reales_sin_error():
             s = bt.senal_rsi2(velas(g.normal(0, 0.001, 3000)), h1, R["v"])
         elif R["tipo"] == "cansancio":
             s = bt.senal_cansancio(velas(g.normal(0, 0.001, 3000)), h1, R["v"])
+        elif R["tipo"] == "ibs_diario":
+            s = bt.senal_ibs_diario(h1.resample("1D").agg({"open": "first", "high": "max", "low": "min",
+                                                          "close": "last"}).dropna(), R["v"])
         else:
             s = bt.senal_escaner(h1.iloc[-1100:], R["v"], {})
         assert s is None or (s[0] in (1, -1) and (s[2] - h1.close.iloc[-1]) * s[0] != 0)
+
+
+def test_torneo_forex_diario():
+    """💱 X1: señal en la vela diaria cerrada → un aviso por par; se cierra con días nuevos; una vez por día."""
+    import pandas as pd
+
+    import ballena_torneo as bt
+    g = np.random.default_rng(3)
+    n = 400
+    idx = pd.date_range("2025-01-01", periods=n, freq="1D", tz="UTC")
+    c = 1.1 * np.exp(np.cumsum(np.full(n, 0.002)))                # tendencia alcista limpia
+    D = pd.DataFrame({"open": c, "high": c * 1.004, "low": c * 0.996, "close": c, "volume": 0.0}, index=idx)
+    D.iloc[-1, D.columns.get_loc("close")] = D.low.iloc[-1] * 1.0001   # el último día cierra pegado al mínimo
+    D.iloc[-1, D.columns.get_loc("open")] = D.high.iloc[-1]
+    assert bt.senal_ibs_diario(D, bt.REGLAS["X1"]["v"])[0] == 1
+    est = {"abiertas": [], "hechas": [], "visto": {}, "epi": {}, "ult": {}, "dia": ""}
+    msgs = []
+    enviar = lambda t, m=True: msgs.append(t)
+    ahora = idx[-1] + pd.Timedelta(days=1, hours=2)
+    pares = {"EUR/USD": "A", "GBP/USD": "B"}
+    viejo = bt.FX_PARES
+    bt.FX_PARES = pares
+    try:
+        n1 = bt.ronda_forex(est, enviar, False, ahora, descargar=lambda t: D, rng=g)
+        assert n1 == 2 and len(est["abiertas"]) == 2
+        assert sum("💱 FOREX" in m and "COMPRA" in m for m in msgs) == 2
+        assert bt.ronda_forex(est, enviar, False, ahora, descargar=lambda t: D, rng=g) == 0   # una vez por día
+        # un día nuevo que sube fuerte → toca el TP
+        e = est["abiertas"][0]["e"]
+        nuevo = pd.DataFrame({"open": [e], "high": [e * 1.2], "low": [e * 0.999], "close": [e * 1.19], "volume": [0.0]},
+                             index=[idx[-1] + pd.Timedelta(days=1)])
+        D2 = pd.concat([D, nuevo])
+        bt.ronda_forex(est, enviar, False, ahora + pd.Timedelta(days=1), descargar=lambda t: D2, rng=g)
+        assert len(est["hechas"]) == 2 and all(x["r"] > 0 for x in est["hechas"])
+        assert sum("SE CUMPLIÓ" in m and "FOREX" in m for m in msgs) == 2
+    finally:
+        bt.FX_PARES = viejo

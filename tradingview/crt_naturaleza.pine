@@ -42,6 +42,13 @@
 //     fuerte o envolvente a favor. SL 2 ATR · TP 3R. La primera que pasó el examen ciego: elegida con 2024 → abr-2026 y
 //     examinada UNA vez en lo nuevo: 155 operaciones, +0,15R por operación, PF 1,21, le gana al azar (p = 0,01) con
 //     costes al doble. Gana ~1 de cada 3, pero cada acierto paga 3. Triángulo ✅ + aviso de entrada y de resultado.
+//  🥇 CANSANCIO EN TENDENCIA (gráfico de 15m, VALIDADA en el ORO): tendencia a favor en 15m (EMA200), 4H y diario (EMA50)
+//     + cansancio en contra (RSI(2) < 5 · Williams %R(10) < −90 · cierre fuera de la Bollinger(20,2)). SL 2 ATR · TP 3R.
+//     Aprobó los 3 exámenes en el Oro: bloque viejo 2024-26, examen ciego abr→dic-2026 y el pasado lejano 2021-24.
+//  💱 IBS DIARIO EN TENDENCIA (cualquier gráfico, VALIDADA en FOREX): el día cierra pegado a su mínimo con tendencia
+//     diaria alcista (o pegado al máximo con bajista) → entrada al cierre del día, SL 2 ATR diario, TP 3R. Regla fijada de
+//     antemano y probada en 17 pares NUEVOS nunca mirados: 2020-hoy +0,25R por operación (n=447), 13 de 17 pares ganan.
+//     Evita EUR/GBP, AUD/NZD y AUD/JPY. En 2004-2009 quedó plana: lote pequeño.
 //  🎨 COLORES: fondo celeste = 🔄 rebote · naranja = 📈 tendencia · rojo = 😰 pánico · morado = máximo/mínimo de la
 //     vela madre y marcas ↩ · naranja grueso = 🎯 objetivo del rango · en la señal: verde TP, rojo SL, gris entrada.
 //
@@ -98,6 +105,12 @@ posFrTxt = input.string("Arriba derecha", "Posición del panel fractal", options
 alFrac   = input.bool(true, "Avisar cuando las pantallas se alinean (al cierre de vela)", group = G5)
 alF6     = input.bool(true, "✅ F6: avisar entrada y resultado (regla VALIDADA, gráfico de 15m)", group = G5,
      tooltip = "Tendencia del 1H (índice ≥ 30) + clima D/2D a favor + vela de 15m fuerte o envolvente a favor. SL 2 ATR, TP 3R. Una operación a la vez, mínimo 24 velas entre entradas, máximo 96 velas abierta. Las mismas reglas que el bot.")
+alOro    = input.bool(true, "🥇 Cansancio en tendencia: avisar entrada y resultado (VALIDADA en Oro, gráfico de 15m)", group = G5,
+     tooltip = "Tendencia a favor en 15m (EMA200 + pendiente), 4H y diario (EMA50) + cansancio en contra: RSI(2) bajo 5, Williams %R(10) bajo −90 o cierre fuera de la Bollinger(20,2). SL 2 ATR, TP 3R. Aprobó 3 exámenes en el Oro (2021-2026). En otros mercados NO pasó: ahí solo informa.")
+soloOro  = input.bool(true, "🥇 Avisar solo en Oro (donde está validada)", group = G5)
+alFx     = input.bool(true, "💱 IBS diario en tendencia: avisar entrada y resultado (VALIDADA en Forex, cualquier gráfico)", group = G5,
+     tooltip = "Vela DIARIA cerrada pegada a su mínimo (IBS < 0,1) con tendencia alcista (EMA200 + EMA50 diaria) → compra; pegada a su máximo con tendencia bajista → venta. SL 2 ATR diario, TP 3R. Ganó en 17 pares nuevos nunca mirados (2020-hoy +0,25R por operación). Evita EUR/GBP, AUD/NZD y AUD/JPY.")
+soloFx   = input.bool(true, "💱 Avisar solo en pares de Forex", group = G5)
 
 G3 = "Cuadro"
 posTxt = input.string("Abajo izquierda", "Posición", options = ["Arriba derecha", "Abajo derecha", "Arriba izquierda", "Abajo izquierda"], group = G3)
@@ -640,9 +653,140 @@ plotshape(f6Nueva and f6Dir > 0, "✅ F6 compra", shape.triangleup, location.bel
 plotshape(f6Nueva and f6Dir < 0, "✅ F6 venta", shape.triangledown, location.abovebar, color.new(color.red, 0), size = size.small, text = "F6")
 plot(f6Dir != 0 ? f6SL : na, "✅ F6 SL", color.new(color.red, 0), 1, plot.style_linebr)
 plot(f6Dir != 0 ? f6TP : na, "✅ F6 TP", color.new(color.lime, 0), 1, plot.style_linebr)
+
+// 🥇 CANSANCIO DENTRO DE LA TENDENCIA (las mismas reglas que el bot: ballena_torneo.py, O1 · O2 · O3). Gráfico de 15m.
+// Tendencia "triple": 15m (precio vs EMA200 y su pendiente de 48 velas) + diario y 4H (la vela ANTERIOR ya cerrada vs
+// su EMA50 y la pendiente de 5 / 6 velas). Gatillo de cansancio en contra: RSI(2) < 5 · Williams %R(10) < −90 · cierre
+// fuera de la Bollinger(20,2). Una sola idea: una operación a la vez. SL 2 ATR · TP 3R · máximo 96 velas.
+fTendHTF(int atras) =>
+    float e = ta.ema(close, 50)
+    int r = close > e and e > e[atras] ? 1 : close < e and e < e[atras] ? -1 : 0
+    r[1]
+int oTD = request.security(syminfo.tickerid, "D", fTendHTF(5), lookahead = barmerge.lookahead_on)
+int oT4 = request.security(syminfo.tickerid, "240", fTendHTF(6), lookahead = barmerge.lookahead_on)
+float oE200 = ta.ema(close, 200)
+int oT15 = close > oE200 and oE200 - oE200[48] > 0 ? 1 : close < oE200 and oE200 - oE200[48] < 0 ? -1 : 0
+int oTri = oT15 != 0 and nz(oTD) == oT15 and nz(oT4) == oT15 ? oT15 : 0
+float oRsi = ta.rsi(close, 2)
+float oH10 = ta.highest(high, 10)
+float oL10 = ta.lowest(low, 10)
+float oWr = oH10 > oL10 ? -100 * (oH10 - close) / (oH10 - oL10) : -50.0
+float oM20 = ta.sma(close, 20)
+float oS20 = ta.stdev(close, 20, false)
+int gRsi = oRsi < 5 ? 1 : oRsi > 95 ? -1 : 0
+int gWr = oWr < -90 ? 1 : oWr > -10 ? -1 : 0
+int gBb = close < oM20 - 2 * oS20 ? 1 : close > oM20 + 2 * oS20 ? -1 : 0
+string oGat = gRsi == oTri ? "RSI(2) bajo 5" : gWr == oTri ? "Williams %R(10) extremo" : "cierre fuera de la Bollinger(20,2)"
+if oTri < 0
+    oGat := gRsi == oTri ? "RSI(2) sobre 95" : gWr == oTri ? "Williams %R(10) extremo" : "cierre fuera de la Bollinger(20,2)"
+bool esOro = str.contains(syminfo.ticker, "XAU") or str.contains(syminfo.ticker, "GOLD") or syminfo.root == "GC" or str.contains(syminfo.ticker, "PAXG")
+bool okOro = es15 and oTri != 0 and (gRsi == oTri or gWr == oTri or gBb == oTri)
+var int oDir = 0
+var float oE = na
+var float oSL = na
+var float oTP = na
+var int oBar = -100000
+var int oG = 0
+var int oP = 0
+var float oR = 0.0
+bool oNueva = false
+bool oAvisa = alOro and (esOro or not soloOro)
+if barstate.isconfirmed and es15
+    if oDir != 0 and bar_index > oBar
+        bool tocaSL = oDir > 0 ? low <= oSL : high >= oSL
+        bool tocaTP = oDir > 0 ? high >= oTP : low <= oTP
+        if tocaSL or tocaTP or bar_index - oBar >= 96
+            float rO = tocaSL ? -1.0 : tocaTP ? 3.0 : oDir * (close - oE) / math.abs(oE - oSL)
+            oG += rO > 0 ? 1 : 0
+            oP += rO > 0 ? 0 : 1
+            oR += rO
+            if oAvisa
+                enviar((rO > 0 ? "✅ SE CUMPLIÓ" : "❌ FALLÓ") + " · 🥇 cansancio en tendencia · " + syminfo.ticker + " · 15m\\n📍 " + (oDir > 0 ? "COMPRA" : "VENTA") +
+                     " de " + fp(oE) + " · " + (tocaSL ? "tocó el SL" : tocaTP ? "tocó el TP" : "cerrada a las 96 velas") + " · " +
+                     str.tostring(rO, "+0.00;-0.00") + "R\\n📊 Marcador en este gráfico: " + str.tostring(oG) + " ✅ · " + str.tostring(oP) + " ❌ · total " + str.tostring(oR, "+0.0;-0.0") + "R")
+            oDir := 0
+    if okOro and oDir == 0 and bar_index - oBar >= 24 and a6 > 0
+        oDir := oTri
+        oE := close
+        oSL := close - oTri * 2 * a6
+        oTP := close + oTri * 6 * a6
+        oBar := bar_index
+        oNueva := true
+        if oAvisa
+            enviar("🥇 " + (esOro ? "ORO" : syminfo.ticker) + " · 15m · " + (esOro ? "REGLA VALIDADA (3 exámenes: 2021-2026)" : "⚠️ validada SOLO en Oro: aquí es prueba") +
+                 "\\n📈 Tendencia a favor en 15m, 4H y diario · cansancio en contra: " + oGat +
+                 "\\n📍 " + (oTri > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " ahora " + fp(close) +
+                 "\\n🛑 SL " + fp(oSL) + " (" + pctTxt(oSL, close) + ")\\n✅ TP " + fp(oTP) + " (" + pctTxt(oTP, close) + ") · R:R 1:3" +
+                 "\\n⚠️ Gana ~1 de cada 3, pero cada acierto paga 3. Arriesga 1% o menos.")
+plotshape(oNueva and oDir > 0, "🥇 cansancio compra", shape.triangleup, location.belowbar, color.new(color.yellow, 0), size = size.small, text = "🥇")
+plotshape(oNueva and oDir < 0, "🥇 cansancio venta", shape.triangledown, location.abovebar, color.new(color.yellow, 0), size = size.small, text = "🥇")
+plot(oDir != 0 ? oSL : na, "🥇 SL", color.new(color.red, 20), 1, plot.style_linebr)
+plot(oDir != 0 ? oTP : na, "🥇 TP", color.new(color.yellow, 0), 1, plot.style_linebr)
+
+// 💱 IBS DIARIO EN TENDENCIA (las mismas reglas que el bot: ballena_torneo.py, X1). Funciona en cualquier gráfico: lee la
+// vela DIARIA ya cerrada. IBS = (cierre − mínimo) / (máximo − mínimo). Tendencia "triple" en diario: precio vs EMA200 y
+// su pendiente de 48 días + la vela anterior vs EMA50 (pendiente 5 y 6 días). IBS < 0,1 a favor alcista → compra al
+// cierre del día · IBS > 0,9 a favor bajista → venta. SL 2 ATR diario · TP 3R · máximo 96 días.
+fIBS() =>
+    float e200 = ta.ema(close, 200)
+    int t200 = close > e200 and e200 - e200[48] > 0 ? 1 : close < e200 and e200 - e200[48] < 0 ? -1 : 0
+    float e50 = ta.ema(close, 50)
+    int td = close > e50 and e50 > e50[5] ? 1 : close < e50 and e50 < e50[5] ? -1 : 0
+    int t4 = close > e50 and e50 > e50[6] ? 1 : close < e50 and e50 < e50[6] ? -1 : 0
+    int tri = t200 != 0 and nz(td[1]) == t200 and nz(t4[1]) == t200 ? t200 : 0
+    float ibs = high > low ? (close - low) / (high - low) : 0.5
+    int cans = ibs < 0.1 ? 1 : ibs > 0.9 ? -1 : 0
+    int s = tri != 0 and cans == tri ? tri : 0
+    [s[1], close[1], ta.rma(ta.tr(true), 14)[1], time[1], ibs[1], tri[1]]
+[xS, xC, xA, xT, xIbs, xTri] = request.security(syminfo.tickerid, "D", fIBS(), lookahead = barmerge.lookahead_on)
+bool esFx = syminfo.type == "forex"
+bool xEvitar = str.contains(syminfo.ticker, "EURGBP") or str.contains(syminfo.ticker, "AUDNZD") or str.contains(syminfo.ticker, "AUDJPY")
+bool xDiaNuevo = ta.change(xT) != 0
+var int xDir = 0
+var float xE = na
+var float xSL = na
+var float xTP = na
+var int xDias = 0
+var int xG = 0
+var int xP = 0
+var float xR = 0.0
+bool xNueva = false
+bool xAvisa = alFx and (esFx or not soloFx) and not xEvitar
+if barstate.isconfirmed
+    if xDir != 0
+        bool tocaSL = xDir > 0 ? low <= xSL : high >= xSL
+        bool tocaTP = xDir > 0 ? high >= xTP : low <= xTP
+        xDias += xDiaNuevo ? 1 : 0
+        if tocaSL or tocaTP or xDias >= 96
+            float rX = tocaSL ? -1.0 : tocaTP ? 3.0 : xDir * (close - xE) / math.abs(xE - xSL)
+            xG += rX > 0 ? 1 : 0
+            xP += rX > 0 ? 0 : 1
+            xR += rX
+            if xAvisa
+                enviar((rX > 0 ? "✅ SE CUMPLIÓ" : "❌ FALLÓ") + " · 💱 IBS diario · " + syminfo.ticker + "\\n📍 " + (xDir > 0 ? "COMPRA" : "VENTA") +
+                     " de " + fp(xE) + " · " + (tocaSL ? "tocó el SL" : tocaTP ? "tocó el TP" : "cerrada a los 96 días") + " · " +
+                     str.tostring(rX, "+0.00;-0.00") + "R\\n📊 Marcador en este gráfico: " + str.tostring(xG) + " ✅ · " + str.tostring(xP) + " ❌ · total " + str.tostring(xR, "+0.0;-0.0") + "R")
+            xDir := 0
+    if xDiaNuevo and nz(xS) != 0 and xDir == 0 and xA > 0
+        xDir := xS
+        xE := xC
+        xSL := xC - xS * 2 * xA
+        xTP := xC + xS * 6 * xA
+        xDias := 0
+        xNueva := true
+        if xAvisa
+            enviar("💱 FOREX · " + syminfo.ticker + " · VELA DIARIA · REGLA VALIDADA (17 pares nuevos, 2020-hoy)" +
+                 "\\n📈 Tendencia diaria a favor (EMA200 + EMA50) · el día cerró pegado a su " + (xS > 0 ? "mínimo" : "máximo") + " (IBS " + str.tostring(xIbs, "0.00") + ")" +
+                 "\\n📍 " + (xS > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " al cierre del día " + fp(xC) + " (ahora " + fp(close) + ")" +
+                 "\\n🛑 SL " + fp(xSL) + " (" + pctTxt(xSL, xC) + ")\\n✅ TP " + fp(xTP) + " (" + pctTxt(xTP, xC) + ") · R:R 1:3" +
+                 "\\n🎯 Puedes afinar la entrada en 15m a favor.\\n⚠️ Gana ~1 de cada 3, pero cada acierto paga 3. Arriesga 1% o menos.")
+plotshape(xNueva and xDir > 0, "💱 IBS compra", shape.triangleup, location.belowbar, color.new(color.aqua, 0), size = size.small, text = "💱")
+plotshape(xNueva and xDir < 0, "💱 IBS venta", shape.triangledown, location.abovebar, color.new(color.aqua, 0), size = size.small, text = "💱")
+plot(xDir != 0 ? xSL : na, "💱 SL", color.new(color.red, 40), 1, plot.style_linebr)
+plot(xDir != 0 ? xTP : na, "💱 TP", color.new(color.aqua, 0), 1, plot.style_linebr)
 posFr = posFrTxt == "Arriba derecha" ? position.top_right : posFrTxt == "Abajo derecha" ? position.bottom_right :
      posFrTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
-var table tbF = table.new(posFr, 3, 9, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tbF = table.new(posFr, 3, 11,bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celdaF(int f, string a, string b, string c, color cb) =>
     table.cell(tbF, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tbF, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -663,6 +807,14 @@ if barstate.islast and verFrac
          ok6 ? "alineada (espera 24 velas)" : "👀 esperar: " + (dir6 == 0 ? "1H sin tendencia" : climaD != dir6 ? "clima D/2D no a favor" : "vela fuerte a favor en 15m") +
          " · " + str.tostring(f6G) + "✅ " + str.tostring(f6P) + "❌ " + str.tostring(f6R, "+0.0;-0.0") + "R",
          f6Dir != 0 ? "🔔" : "⏳", f6Dir > 0 ? color.lime : f6Dir < 0 ? color.red : color.silver)
+    celdaF(9, "🥇 Cansancio", not es15 ? "usa un gráfico de 15m" : oDir != 0 ? (oDir > 0 ? "🟢 COMPRA " : "🔴 VENTA ") + fp(oE) + " · SL " + fp(oSL) + " · TP " + fp(oTP) :
+         "👀 " + (oTri == 0 ? "tendencia 15m/4H/D no alineada" : "tendencia " + (oTri > 0 ? "▲" : "▼") + " · esperar cansancio en contra") +
+         (esOro ? "" : " · (validada solo en Oro)") + " · " + str.tostring(oG) + "✅ " + str.tostring(oP) + "❌ " + str.tostring(oR, "+0.0;-0.0") + "R",
+         oDir != 0 ? "🔔" : "⏳", oDir > 0 ? color.lime : oDir < 0 ? color.red : color.silver)
+    celdaF(10, "💱 IBS diario", xDir != 0 ? (xDir > 0 ? "🟢 COMPRA " : "🔴 VENTA ") + fp(xE) + " · SL " + fp(xSL) + " · TP " + fp(xTP) :
+         "👀 " + (nz(xTri) == 0 ? "diario sin tendencia" : "tendencia " + (xTri > 0 ? "▲" : "▼") + " · esperar un día que cierre en su " + (xTri > 0 ? "mínimo" : "máximo")) +
+         (xEvitar ? " · ⚠️ par a evitar" : esFx ? "" : " · (validada en Forex)") + " · " + str.tostring(xG) + "✅ " + str.tostring(xP) + "❌ " + str.tostring(xR, "+0.0;-0.0") + "R",
+         xDir != 0 ? "🔔" : "⏳", xDir > 0 ? color.lime : xDir < 0 ? color.red : color.silver)
 
 // Rango y objetivo
 plot(verCRT and crtDir != 0 ? crtMH : na, "Madre: máximo", color.new(color.purple, 30), 1, plot.style_linebr)
