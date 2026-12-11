@@ -1280,8 +1280,8 @@ if barstate.isconfirmed and verVelas and vDir != 0
     vUlt := nv + (vDir > 0 ? " ▲" : " ▼") + tend + " · 🎯 " + fp(z1)
     if alVelas
         float rrV = math.abs(close - anula) > 0 ? math.abs(z1 - close) / math.abs(close - anula) : 0.0
-        enviar("🕯️ " + (vDir > 0 ? "COMPRA ▲" : "VENTA ▼") + " · " + syminfo.ticker + " · " + timeframe.period +
-             "\\nPatrón: " + nv + "\\n🕐 Vela cerrada a las " + str.format_time(time_close, "HH:mm", "America/Bogota") + " (hora Colombia)" +
+        enviar("🕯️ PATRÓN: " + str.upper(nv) + "\\n" + (vDir > 0 ? "COMPRA ▲" : "VENTA ▼") + " · " + syminfo.ticker + " · " + timeframe.period +
+             "\\n🕐 Vela cerrada a las " + str.format_time(time_close, "HH:mm", "America/Bogota") + " (hora Colombia)" +
              "\\n📖 " + nat + "\\n━━━━━━━━━━━━" +
              "\\n👉 ENTRADA: " + fp(close) + "  (cierre de la vela)" +
              "\\n🛑 STOP: " + fp(anula) + "  (" + pctTxt(anula, close) + ") · se anula si una vela cierra " + (vDir > 0 ? "bajo" : "sobre") + " este precio" +

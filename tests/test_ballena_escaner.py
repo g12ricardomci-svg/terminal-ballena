@@ -371,7 +371,7 @@ def test_velas_aviso_propio():
     msgs = [m for m in (vj.aviso(df.iloc[:j], "Oro (XAU)", "1H", tend=1) for j in range(1200, 1500)) if m]
     assert msgs
     for m in msgs:
-        assert "ENTRADA:" in m and "STOP:" in m and "TP1:" in m and "TP2:" in m and ("COMPRA" in m or "VENTA" in m)
+        assert m.startswith("🕯️ PATRÓN: ") and "ENTRADA:" in m and "STOP:" in m and "TP1:" in m and "TP2:" in m and ("COMPRA" in m or "VENTA" in m)
         num = lambda k: float(m.split(k)[1].split()[0].replace(",", ""))
         e, sl, z1, z2 = num("ENTRADA: "), num("STOP: "), num("TP1: "), num("TP2: ")
         if "COMPRA" in m:

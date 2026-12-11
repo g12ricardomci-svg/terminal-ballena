@@ -18,6 +18,7 @@ AVISOS = [
     ("2026-12-11 11:01", "USD/JPY", "JPY=X", "Doji libélula", 1, 161.23, 161.50, 161.77, 160.98),
     ("2026-12-11 12:01", "EUR/USD", "EURUSD=X", "3 por fuera bajista", -1, None, None, None, None),
     ("2026-12-11 12:01", "USD/CAD", "CAD=X", "Envolvente alcista", 1, None, None, None, None),
+    ("2026-12-11 14:01", "USD/CHF", "CHF=X", "Envolvente alcista", 1, 0.86025, 0.86291, 0.86557, 0.85798),
 ]
 
 
