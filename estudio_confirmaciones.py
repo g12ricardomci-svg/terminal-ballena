@@ -18,32 +18,49 @@ import pandas as pd
 import estudio_15m as e15
 
 ESTUDIO = os.environ.get("ESTUDIO", "velez")
+# 2ª vuelta (pedido del usuario: "la confirmación a veces no es inmediata, a veces dura varias velas"): se ESPERA
+MODOS = ("sin confirmación", "fuerte", "fuerte ≤4", "fuerte ≤12")
+MODOS_CRT = MODOS + ("MSS ≤8", "MSS ≤16")
 
 
 def confirmar(M, ent, modo):
+    """modo: 'suave' · 'fuerte' (la vela siguiente) · 'fuerte ≤N' (ESPERA hasta N velas a que una cierre más allá del
+    extremo de la vela de la señal; si antes toca el stop, se cancela) · 'MSS ≤N' (CRT: espera hasta N velas a que el
+    precio ROMPA LA ESTRUCTURA: cierre más allá del último mínimo/máximo que dejó antes de barrer)."""
     h, l, c = M["h"], M["l"], M["c"]
+    espera = int(modo.split("≤")[1]) if "≤" in modo else 1
     out = []
     for x in ent:
         i, d, sl = x[0], x[1], x[2]
-        j = i + 1
-        if j >= len(c):
-            continue
-        ref = c[i] if modo == "suave" else (h[i] if d > 0 else l[i])
-        if not ((c[j] > ref) if d > 0 else (c[j] < ref)):
-            continue
-        if (l[j] <= sl) if d > 0 else (h[j] >= sl):
+        if modo.startswith("suave"):
+            ref = c[i]
+        elif modo.startswith("MSS"):
+            j0 = max(0, i - 16)                       # el barrido: el extremo de las 16 velas previas
+            js = j0 + (int(np.argmax(h[j0:i + 1])) if d < 0 else int(np.argmin(l[j0:i + 1])))
+            a0 = max(0, js - 12)
+            ref = (l[a0:js].min() if d < 0 else h[a0:js].max()) if js > a0 else (l[i] if d < 0 else h[i])
+        else:
+            ref = h[i] if d > 0 else l[i]
+        j = None
+        for k in range(i + 1, min(i + 1 + espera, len(c))):
+            if (l[k] <= sl) if d > 0 else (h[k] >= sl):
+                break
+            if (c[k] > ref) if d > 0 else (c[k] < ref):
+                j = k
+                break
+        if j is None:
             continue
         if isinstance(x[-1], str):                                     # CRT AMD: (k, d, sl, mitad, opuesto, maxb, salida)
             _, _, _, mid, lejos, maxb, tpm = x
             if (mid - c[j]) * d <= 0:
                 continue
-            out.append((j, d, sl, mid, lejos, max(maxb - 1, 1), tpm))
+            out.append((j, d, sl, mid, lejos, max(maxb - (j - i), 1), tpm))
         else:                                                          # (i, d, sl, tp, maxb, salida_l, salida_c)
             _, _, _, tp, maxb, sL, sC = x
             r0, r1 = abs(c[i] - sl), abs(c[j] - sl)
             if r0 <= 0 or r1 <= 0:
                 continue
-            out.append((j, d, sl, c[j] + d * abs(tp - c[i]) / r0 * r1, max(maxb - 1, 1), sL, sC))
+            out.append((j, d, sl, c[j] + d * abs(tp - c[i]) / r0 * r1, max(maxb - (j - i), 1), sL, sC))
     return out
 
 
@@ -104,12 +121,12 @@ def datos_15m(preparar):
 
 
 def main():
-    modos = ("sin confirmación", "suave", "fuerte")
+    modos = MODOS
     print(f"━━━━━━━━ ✅ {ESTUDIO.upper()} CON CONFIRMACIÓN ━━━━━━━━", flush=True)
     if ESTUDIO == "crt_amd":
         import estudio_crt_amd as ca
         datos = datos_15m(ca.preparar)
-        for modo in modos:                              # el estudio original lo junta todo
+        for modo in MODOS_CRT:                              # el estudio original lo junta todo
             examen("CRT AMD (todos los mercados juntos)", datos, ca.GRID, ca.BASE, ca.senales, ca.correr, ca.CORTE,
                    ca.PIEZAS, modo)
     elif ESTUDIO in ("velez", "dennis"):
@@ -128,7 +145,7 @@ def main():
     elif ESTUDIO == "profe":
         import estudio_crt_profe as cp
         datos = datos_15m(cp.preparar)
-        for modo in modos:
+        for modo in MODOS_CRT:
             examen("CRT DEL PROFESOR (todos los mercados juntos)", datos, cp.GRID, cp.BASE, cp.senales, e15.correr,
                    cp.CORTE, [], modo)
     elif ESTUDIO == "zonas":
@@ -141,7 +158,7 @@ def main():
             if k not in zz:
                 zz[k] = ez.zonas(M, v[2])
             return ez.senales(M, zz[k], *v[:2], *v[3:])
-        for modo in modos:
+        for modo in MODOS_CRT:
             examen("ZONAS 4H + LIQUIDEZ (todos los mercados juntos)", datos, ez.GRID, ez.BASE, fsen, e15.correr,
                    ez.CORTE, [], modo)
     elif ESTUDIO == "familias15":                          # las 8 familias clásicas de 15m (ORB, Asia, PDH/PDL, VWAP...)
@@ -190,7 +207,7 @@ def validadas():
     import ballena_torneo as bt
     import estudio_retroceso as er
     import estudio_oro2 as o2
-    modos = ("sin confirmación", "suave", "fuerte")
+    modos = MODOS
     T3 = [("PASADO LEJANO 2021-abr24", er.LEJOS, er.INICIO_VIEJO), ("VIEJO may24-abr26", er.INICIO_VIEJO, er.CORTE),
           ("CIEGO abr26-hoy", er.CORTE, None)]
 
@@ -297,7 +314,7 @@ def escaner():
     import ballena_torneo as bt
     import estudio_aviso as ea
     import estudio_torneo as et
-    modos = ("sin confirmación", "suave", "fuerte")
+    modos = MODOS
     datos = et.cargar()
     with ProcessPoolExecutor() as px:
         for nombre, tf, F in px.map(et._medir, [(k[0], k[1], v["df"]) for k, v in datos.items()]):
