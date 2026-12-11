@@ -103,6 +103,8 @@ VELAS_EN_AVISOS = True
 VELAS_AVISOS = True
 VELAS_AVISOS_TF = "1h"            # (antes: una sola temporalidad; ahora manda VELAS_AVISOS_TFS)
 VELAS_AVISOS_TFS = ("1h", "15m")  # temporalidades con aviso de patrón de velas (para quitar una, se saca de aquí)
+VELAS_RESUMEN = True              # 🌙 resumen de los patrones del día cada noche
+VELAS_RESUMEN_HORA = 21          # hora Colombia del resumen
 VELAS_VELA_COMPLETA = True        # el aviso sale solo con la vela completa (armada con sus velas menores cerradas)
 _VELA_MENOR = {"1h": "15m", "15m": "5m"}
 # Pedido del usuario (11-dic-2026): "que me muestre y me envíe mensaje cuando vaya acorde a la tendencia" → los avisos
@@ -788,15 +790,29 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 ahora_ = ahora_.tz_localize("UTC") if ahora_.tzinfo is None else ahora_
                 cierre = dv.index[-1] + pd.Timedelta(tfv)
                 tarde = (ahora_ - cierre) > pd.Timedelta(minutes=VELAS_MAX_ATRASO_MIN.get(tfv, 20))
+                pl = []
                 mv_ = "" if tarde else vj.aviso(dv.iloc[-300:], nombre, tfv.upper(), tend=tend,
                                                 solo_tend=VELAS_SOLO_A_FAVOR, vela_t=dv.index[-1],
-                                                tf_delta=pd.Timedelta(tfv))
+                                                tf_delta=pd.Timedelta(tfv), plan=pl)
                 if tarde:
                     print(f"  🕯️ {nombre} {tfv}: vela de {dv.index[-1]} llegó tarde ({ahora_ - cierre}): no se avisa", flush=True)
                 if mv_:
                     enviar(mv_, mandar)
+                    if pl:                                        # se guarda para seguirlo y para el resumen de la noche
+                        est.setdefault("velas_hoy", []).append(dict(pl[0], mercado=nombre, tf=tfv, estado="abierto",
+                                                                    t=str(cierre), ult=None))
             except Exception as ex:  # noqa: BLE001
                 print(f"  ! 🕯️ Velas {nombre} {tfv}: {ex}", flush=True)
+        # 1c) 🕯️ cómo van los avisos de patrones ya enviados en este mercado
+        for av in est.get("velas_hoy", []):
+            if av["mercado"] != nombre or av["estado"] in ("TP2", "SL"):
+                continue
+            try:
+                import velas_japonesas as vj
+                av["estado"], ult = vj.seguir_plan(av, dfs.get(av["tf"]), dfs.get(_VELA_MENOR.get(av["tf"])))
+                av["ult"] = ult if ult is not None else av.get("ult")
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! 🕯️ Seguir {nombre}: {ex}", flush=True)
         # 2) nuevas señales (solo con una vela nueva)
         for k, R in REGLAS.items():
             tf = R.get("tf") or ESCALERAS[R["esc"]]["tf"]
@@ -866,6 +882,23 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
         print(f"  ! 🏆 Torneo Forex: {ex}", flush=True)
     # 4) marcador diario
     hoy = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
+    # 🌙 resumen de los patrones de velas del día, a las VELAS_RESUMEN_HORA de Colombia
+    if VELAS_RESUMEN:
+        try:
+            hu = hoy.tz_localize("UTC") if hoy.tzinfo is None else hoy
+            co = hu.tz_convert("America/Bogota")
+            dia_co = co.strftime("%Y-%m-%d")
+            if co.hour >= VELAS_RESUMEN_HORA and est.get("velas_resumen_dia") != dia_co:
+                est["velas_resumen_dia"] = dia_co
+                del_dia = [a for a in est.get("velas_hoy", [])
+                           if pd.Timestamp(a["t"]).tz_convert("America/Bogota").strftime("%Y-%m-%d") == dia_co]
+                if del_dia:
+                    import velas_japonesas as vj
+                    enviar(vj.resumen_noche(del_dia, co.strftime("%d-%m-%Y")), mandar)
+                est["velas_hoy"] = [a for a in est.get("velas_hoy", [])        # se guardan 3 días como máximo
+                                    if hu - pd.Timestamp(a["t"]) < pd.Timedelta(days=3)]
+        except Exception as ex:  # noqa: BLE001
+            print(f"  ! 🌙 Resumen de patrones: {ex}", flush=True)
     if hoy.hour >= HORA_MARCADOR and est.get("dia") != hoy.strftime("%Y-%m-%d"):
         est["dia"] = hoy.strftime("%Y-%m-%d")
         enviar(marcador(est), mandar)
