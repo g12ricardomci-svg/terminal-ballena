@@ -154,7 +154,7 @@ def test_solo_riesgo_verde_y_mercados():
     assert be.lectura_clara(dict(x, vol=1.8)) == 0          # riesgo alto: no avisa
     assert be.lectura_clara(dict(x, panico=0.9)) == 0       # pánico: no avisa
     import ballena_analista as a
-    assert not set(a.ESCANER_FUERA) & set(a.ESCANER_MERCADOS) and len(a.ESCANER_MERCADOS) == 15
+    assert not set(a.ESCANER_FUERA) & set(a.ESCANER_MERCADOS) and len(a.ESCANER_MERCADOS) == 12
 
 
 def test_solo_confianza_alta():

@@ -82,7 +82,8 @@ BRUJULA_MERCADOS = ["EUR/USD", "Bitcoin", "USD/CAD", "Oro (XAU)", "S&P 500", "Do
 # 🐋🔬 BALLENA ESCÁNER (pedido del usuario, 10-dic-2026): analiza TODOS los mercados del bot (los 18).
 ESCANER_MERCADOS = list(dict.fromkeys(BRUJULA_MERCADOS + list(MERCADOS) + list(COMBO_EXTRA) + list(BRUJULA_EXTRA)))
 # 🔕 Pedido del usuario (10-dic-2026): el Ballena Escáner ya no lee Petróleo, Plata ni Russell (para volver: vaciar la lista)
-ESCANER_FUERA = ["Petróleo WTI", "Plata (XAG)", "Russell 2000"]
+# 🔕 Pedido del usuario (11-dic-2026): fuera también Dow, DAX y FTSE (sus datos gratis llegan 10-15 min tarde)
+ESCANER_FUERA = ["Petróleo WTI", "Plata (XAG)", "Russell 2000", "Dow Jones (US30)", "DAX (GER40)", "FTSE 100 (UK100)"]
 ESCANER_MERCADOS = [m for m in ESCANER_MERCADOS if m not in ESCANER_FUERA]
 # mercados que la Ballena Dorada no tenia: se le agregan para que tambien opine en ellos
 EXTRA_DORADA = {"Russell 2000": {"tipo": "indice", "yf": "RTY=F", "spread": 0.4, "valor": 0.01},   # US2000 en Vantage
