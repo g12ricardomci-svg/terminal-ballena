@@ -209,8 +209,8 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
         hora = f"🕐 Vela de {ny(t0)} a {ny(t1)} (hora Colombia) · el aviso sale al cerrar\n"
     lado = "COMPRA ▲" if d > 0 else "VENTA ▼"
     rr = abs(z1 - e) / abs(e - anula) if e != anula else 0
-    return (f"🕯️ {lado} · {mercado} · {tf}\n"
-            f"Patrón: {P['nom']}\n"
+    return (f"🕯️ PATRÓN: {P['nom'].upper()}\n"
+            f"{lado} · {mercado} · {tf}\n"
             f"{hora}"
             f"📖 {nat}\n"
             f"━━━━━━━━━━━━\n"
