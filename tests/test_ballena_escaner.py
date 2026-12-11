@@ -598,6 +598,9 @@ def test_fuente_spot_indices_contado(monkeypatch):
     c = fs.correr(fut, off)
     assert (c["high"] == 76.0).all() and (c["close"] == cash["close"]).all()
     assert fs.correr(None, off) is None
+    hlb = fut.copy(); hlb["close"] = hlb["close"] - 20                 # fuente en vivo 5 por encima del contado
+    assert abs(fs.ajuste("NASDAQ 100", base=hlb) + 5) < 1e-9
+    assert "S&P 500" in fs.FUENTES and "NASDAQ 100" in fs.FUENTES
 
 
 def test_velas_firme_rango():

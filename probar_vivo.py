@@ -20,7 +20,27 @@ def ultima_yf(tk, tf):
     return d.index[-1], d.iloc[-1].to_dict()
 
 
+def probar_bot():
+    import fuente_spot as fs
+    import ballena_dorada as bd
+    print("\n━━━ 🤖 LO QUE VERÁ EL BOT (índices en vivo corridos al contado) ━━━", flush=True)
+    for m, (cash_tk, _) in fs.CONTADO.items():
+        if m not in fs.FUENTES:
+            continue
+        v = fs.velas(m, "15m")
+        off = fs.ajuste(m, base=v)
+        cash = bd.velas_yf(cash_tk, "15m", desde=pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=2))
+        print(f"  {m}: {len(v)} velas · última cerrada {v.index[-1]:%m-%d %H:%M} · ajuste {off:+.2f}", flush=True)
+        comun = v.index.intersection(cash.index)[-6:-1]
+        for t in comun:
+            print(f"     {t:%H:%M} bot O {v.open[t] + off:.2f} H {v.high[t] + off:.2f} L {v.low[t] + off:.2f} "
+                  f"C {v.close[t] + off:.2f} | contado O {cash.open[t]:.2f} H {cash.high[t]:.2f} L {cash.low[t]:.2f} C {cash.close[t]:.2f}",
+                  flush=True)
+
+
 def main():
+    probar_bot()
+    return
     mk = hl.load_markets()
     claves = ("SP", "500", "100", "NAS", "TECH", "DJ", "DOW", "US30", "30", "DAX", "GER", "DE", "FTSE", "UK", "JP225")
     cand = sorted(s for s in mk if "-" in s.split("/")[0] and any(k in s.split("/")[0].upper() for k in claves))

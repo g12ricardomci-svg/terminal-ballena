@@ -17,6 +17,10 @@ import pandas as pd
 # mercado → [(exchange de ccxt, símbolo), ...] en orden de preferencia
 FUENTES = {
     "Oro (XAU)": [("hyperliquid", "XYZ-GOLD/USDC:USDC"), ("bitget", "XAU/USDT:USDT")],
+    # ⏱️ índices EN VIVO: Yahoo da los futuros con ~10 min de atraso (medido 11-dic-2026: la vela no llegaba a tiempo y no
+    # se avisaba); Hyperliquid entrega la vela 5 s después del cierre. Se corre al contado con ajuste(base=...).
+    "S&P 500": [("hyperliquid", "XYZ-SP500/USDC:USDC")],
+    "NASDAQ 100": [("hyperliquid", "XYZ-XYZ100/USDC:USDC")],
 }
 NOMBRE = {"Oro (XAU)": "XAUUSD al contado"}
 _CACHE = {}
@@ -70,17 +74,19 @@ CONTADO = {"NASDAQ 100": ("^NDX", "NQ=F"), "S&P 500": ("^GSPC", "ES=F"), "Dow Jo
 _AJ = {}
 
 
-def ajuste(mercado, ahora=None):
-    """Puntos a SUMAR a los futuros para llevarlos al contado (negativo casi siempre), o None si no se puede medir."""
+def ajuste(mercado, ahora=None, base=None):
+    """Puntos a SUMAR a los futuros (o a `base`, velas de 15m de otra fuente) para llevarlos al contado, o None."""
     if mercado not in CONTADO:
         return None
-    if mercado in _AJ and time.time() - _AJ[mercado][1] < 3600:
-        return _AJ[mercado][0]
+    clave = (mercado, base is not None)
+    if clave in _AJ and time.time() - _AJ[clave][1] < 3600:
+        return _AJ[clave][0]
     try:
         import ballena_dorada as bd
         cash_tk, fut_tk = CONTADO[mercado]
         desde = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC")) - pd.Timedelta(days=6)
-        cash, fut = bd.velas_yf(cash_tk, "15m", desde=desde), bd.velas_yf(fut_tk, "15m", desde=desde)
+        cash = bd.velas_yf(cash_tk, "15m", desde=desde)
+        fut = base if base is not None else bd.velas_yf(fut_tk, "15m", desde=desde)
         if cash is None or fut is None or not len(cash) or not len(fut):
             return None
         corte = pd.Timestamp.now(tz="UTC") - pd.Timedelta(minutes=17)   # solo velas CERRADAS en las dos fuentes
@@ -90,7 +96,7 @@ def ajuste(mercado, ahora=None):
             return None
         dif = (cash.loc[comun, "close"] - fut.loc[comun, "close"]).iloc[-26:]
         off = float(dif.median())
-        _AJ[mercado] = (off, time.time())
+        _AJ[clave] = (off, time.time())
         return off
     except Exception as ex:  # noqa: BLE001
         print(f"  ! 💱 ajuste {mercado}: {str(ex)[:120]}", flush=True)

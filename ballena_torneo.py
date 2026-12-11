@@ -764,8 +764,15 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 import fuente_spot as fs
                 if nombre in fs.FUENTES:
                     alt = {tf: fs.velas(nombre, tf, ahora=ahora) for tf in ("1h", "15m", "5m")}
+                    if all(v is not None for v in alt.values()) and nombre in fs.CONTADO:   # índice en vivo → contado
+                        off = fs.ajuste(nombre, ahora, base=alt["15m"])
+                        if off is not None:
+                            alt = {tf: fs.correr(v, off) for tf, v in alt.items()}
                     if all(v is not None for v in alt.values()):
                         dfv, nota_v = alt, ""
+                    elif nombre in fs.CONTADO and fs.ajuste(nombre, ahora) is not None:     # respaldo: futuros corridos
+                        off = fs.ajuste(nombre, ahora)
+                        dfv, nota_v = {tf: fs.correr(v, off) for tf, v in dfs.items()}, ""
                     else:
                         print(f"  ! 💱 {nombre}: sin precio del bróker, uso los datos de siempre", flush=True)
                 elif nombre in fs.CONTADO:                        # índices: futuros corridos al contado

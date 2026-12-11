@@ -5,7 +5,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [claude/great-hypatia-6e7y8a]
-    paths: [probar_vivo.py, .github/workflows/probar-dukascopy.yml]
+    paths: [probar_vivo.py, fuente_spot.py, .github/workflows/probar-dukascopy.yml]
 
 permissions:
   contents: read
