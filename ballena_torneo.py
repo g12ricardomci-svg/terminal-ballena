@@ -830,7 +830,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     enviar(mv_, mandar)
                     if pl:                                        # se guarda para seguirlo y para el resumen de la noche
                         est.setdefault("velas_hoy", []).append(dict(pl[0], mercado=nombre, tf=tfv, estado="abierto",
-                                                                    t=str(cierre), ult=None))
+                                                                    t=str(cierre), ult=None,
+                                                                    vh=float(dv.high.iloc[-1]), vl=float(dv.low.iloc[-1]),
+                                                                    conf="esperando"))
             except Exception as ex:  # noqa: BLE001
                 print(f"  ! 🕯️ Velas {nombre} {tfv}: {ex}", flush=True)
         # 1c) 🕯️ cómo van los avisos de patrones ya enviados en este mercado
@@ -839,6 +841,12 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 continue
             try:
                 import velas_japonesas as vj
+                if vj.VELAS_CONFIRMA and av.get("conf") == "esperando":       # ✅ mensaje de confirmación
+                    av["conf"], mc_ = vj.confirmacion(av, dfv.get(av["tf"]), dfv.get(_VELA_MENOR.get(av["tf"])), ahora)
+                    if mc_:
+                        enviar(mc_, mandar)
+                    if av["conf"] != "esperando":
+                        print(f"  ✅ {nombre} {av['tf']} {av['nom']}: confirmación → {av['conf']}", flush=True)
                 av["estado"], ult = vj.seguir_plan(av, dfv.get(av["tf"]), dfv.get(_VELA_MENOR.get(av["tf"])))
                 av["ult"] = ult if ult is not None else av.get("ult")
             except Exception as ex:  # noqa: BLE001

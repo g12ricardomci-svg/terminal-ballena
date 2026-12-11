@@ -639,3 +639,22 @@ def test_telegram_reintenta(monkeypatch):
     monkeypatch.setattr(bd.requests, "post", post)
     monkeypatch.setattr(bd.time, "sleep", lambda s: None)
     assert bd._post_tg("u", json={}).ok and len(llamadas) == 3
+
+
+def test_velas_confirmacion_mensaje():
+    """✅ tras un aviso de compra, si la vela siguiente cierra sobre el máximo del patrón llega el mensaje."""
+    import pandas as pd
+    import velas_japonesas as vj
+    t0 = pd.Timestamp("2026-12-11 18:00", tz="UTC")              # cierre del patrón = inicio de la vela siguiente
+    av = dict(d=1, e=3700.0, sl=3690.0, z1=3720.0, z2=3735.0, nom="Martillo", mercado="Oro (XAU)", tf="15m",
+              t=str(t0), vh=3702.0, vl=3688.0, conf="esperando")
+    idx = pd.date_range(t0, periods=3, freq="5min")
+    sube = pd.DataFrame(dict(open=[3700, 3701, 3702], high=[3702, 3703, 3705], low=[3699, 3700, 3701],
+                             close=[3701, 3702, 3704.5]), index=idx)
+    est, msg = vj.confirmacion(av, None, sube, ahora=t0 + pd.Timedelta(minutes=16))
+    assert est == "confirmado" and "CONFIRMADO" in msg and "3,704.50" in msg and "13:00 a 13:15" in msg
+    assert "20:00 en Vantage" in msg and "+15.50" in msg
+    assert vj.confirmacion(av, None, sube.iloc[:2], ahora=t0)[0] == "esperando"          # vela a medias: espera
+    baja = sube.assign(close=[3701, 3700, 3699.0])
+    assert vj.confirmacion(av, None, baja, ahora=t0 + pd.Timedelta(minutes=16)) == ("no", "")
+    assert vj.confirmacion(av, None, sube, ahora=t0 + pd.Timedelta(hours=2))[0] == "tarde"
