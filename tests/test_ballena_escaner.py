@@ -229,6 +229,7 @@ def test_torneo_en_papel(monkeypatch):
     # fuerza señales para probar el circuito: fractal y escáner dicen COMPRA en la última vela
     monkeypatch.setattr(bt, "senal_fractal", lambda T, v: (1, float(T.close.iloc[-1]) * 0.99, float(T.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_escaner", lambda df, v, est: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
+    monkeypatch.setattr(bt, "senal_rsi2", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     msgs, mem = [], Mem()
     kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", "PAXG/USDT", "oro")},
               rng=np.random.default_rng(1))
@@ -264,6 +265,8 @@ def test_torneo_senales_reales_sin_error():
             T = bt.tabla(base.iloc[-3000:], h1, R["esc"])
             assert len(T) == 3 and not np.isnan(T.atr).any()
             s = bt.senal_fractal(T, R["v"])
+        elif R["tipo"] == "rsi2":
+            s = bt.senal_rsi2(velas(g.normal(0, 0.001, 3000)), h1, R["v"])
         else:
             s = bt.senal_escaner(h1.iloc[-1100:], R["v"], {})
         assert s is None or (s[0] in (1, -1) and (s[2] - h1.close.iloc[-1]) * s[0] != 0)

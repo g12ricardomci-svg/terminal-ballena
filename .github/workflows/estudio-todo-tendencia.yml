@@ -1,0 +1,24 @@
+name: "Estudio: TODAS las estrategias a favor de la tendencia"
+
+# Todas las familias examinadas, obligadas a ir a favor de la tendencia (diaria y 4H) y con riesgo amplio, con el protocolo de meseta. No envía nada.
+# No envía nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_todo_tendencia.py, datos_fx.py, .github/workflows/estudio-todo-tendencia.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  laboratorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
+      - run: PYTHONPATH=. python estudio_todo_tendencia.py

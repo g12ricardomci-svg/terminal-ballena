@@ -1,0 +1,24 @@
+name: "Estudio: Qué patrón de velas da el impulso a la media (5m, 15m, 1H)"
+
+# Búsqueda de patrones de 1 a 4 velas que llevan el precio de vuelta a la media, con el protocolo de meseta. No envía nada.
+# No envía nada.
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [claude/great-hypatia-6e7y8a]
+    paths: [estudio_impulso.py, datos_fx.py, .github/workflows/estudio-impulso.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  laboratorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
+      - run: PYTHONPATH=. python estudio_impulso.py
