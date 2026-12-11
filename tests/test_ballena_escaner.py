@@ -535,3 +535,29 @@ def test_velas_seguir_y_resumen_noche():
     m = vj.resumen_noche(avs, "11-12-2026")
     assert "TP2: 1" in m and "Stop: 1" in m and "Abiertos: 1" in m and "acierto 50%" in m and "10:00 AUD/USD 15M" in m
     assert "va a favor" in m
+
+
+def test_velas_mundo_hikkake_y_contexto():
+    """🌍 Patrones que faltaban (TA-Lib + Bulkowski): Hikkake alcista y su espejo, y el 📋 contexto en el aviso."""
+    import numpy as np
+    import pandas as pd
+
+    import velas_mundo as vm
+    o = np.array([10, 10.0, 10.2, 10.1, 10.15])
+    h = np.array([11, 11.0, 10.6, 10.4, 10.9])
+    l = np.array([9, 9.0, 9.6, 9.4, 10.0])
+    c = np.array([10, 10.2, 10.1, 9.6, 10.8])
+    A = vm.patrones_mundo(o, h, l, c)
+    assert A["Hikkake"][0][-1]                                   # interior, trampa abajo y cierre sobre su máximo
+    B = vm.patrones_mundo(-o, -l, -h, -c)
+    assert not B["Hikkake"][0][-1]
+    import velas_japonesas as vj
+    assert vj.nombre("Hikkake", -1) == "Hikkake bajista" and vj.nombre("Torre (suelo)", -1) == "Torre (techo)"
+    g = np.random.default_rng(12)
+    cc = 2600 * np.exp(np.cumsum(g.normal(0, 0.004, 1500)))
+    oo = np.r_[cc[0], cc[:-1]] * (1 + g.normal(0, 0.002, 1500))
+    df = pd.DataFrame({"open": oo, "high": np.maximum(oo, cc) * 1.002, "low": np.minimum(oo, cc) * 0.998, "close": cc},
+                      index=pd.date_range("2025-01-01", periods=1500, freq="h", tz="UTC"))
+    msgs = [m for m in (vj.aviso(df.iloc[:j], "Oro (XAU)", "1H", tend=1) for j in range(1200, 1400)) if m]
+    assert msgs and all("📋 CONTEXTO" in m and "Tendencia mayor" in m and "Camino" in m or "Techo" in m or "Piso" in m
+                        for m in msgs)
