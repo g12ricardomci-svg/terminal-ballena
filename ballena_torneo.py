@@ -76,6 +76,12 @@ REGLAS = {
     # dejan fuera EUR/GBP, AUD/NZD y AUD/JPY, los que perdieron). Va aparte de la ronda normal: ronda_forex().
     "X1": dict(nom="💱 Forex IBS diario en tendencia (VALIDADA en 17 pares nuevos)", tipo="ibs_diario", tf="1d",
                avisar=True, grupo="forex", v=(0.1, 2.0, 3.0)),
+    # 📈 ORO 1H · ADX (estudio_cursos.py, curso avanzado de InstaForex, 11-dic-2026). Empieza +DI > −DI con ADX > 20 y
+    # subiendo, a favor de la tendencia triple (1H EMA200 + 4H + diario) → espera la vela de CONFIRMACIÓN a favor y entra
+    # a su cierre. SL 2 ATR · TP 3R. Examen: viejo +0,53R (n=116) · ciego 2026 +0,62R (n=40, p=0,03) · pasado lejano
+    # +0,00R (n=131, plano). Pedido del usuario ("Integra el adx", 11-dic-2026): avisa por Telegram, lote mínimo.
+    "A1": dict(nom="📈 Oro 1H · ADX a favor de la tendencia (aprobada, pasado lejano plano)", tipo="adx", tf="1h",
+               avisar=True, grupo="adx", mercados=("Oro (XAU)",), v=(20.0, 2.0, 3.0)),
 }
 FX_PARES = {"EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "AUD/USD": "AUDUSD=X", "USD/JPY": "JPY=X",
             "USD/CAD": "CAD=X", "USD/CHF": "CHF=X", "NZD/USD": "NZDUSD=X", "EUR/JPY": "EURJPY=X", "GBP/JPY": "GBPJPY=X",
@@ -331,6 +337,42 @@ def senal_cansancio(df, h1, v):
     return t15, e - t15 * slm * a, e + t15 * slm * tpr * a
 
 
+def senal_adx(df, h1, v):
+    """(dir, sl, tp) o None. df = velas de 1H cerradas. Las mismas reglas que estudio_cursos C2 con la hermana
+    [a favor de la tendencia triple · con confirmación · SL 2 ATR · TP 3R]: el ADX da la señal en la PENÚLTIMA vela y
+    la ÚLTIMA (la confirmación) cierra a favor → se entra a su cierre."""
+    nivel, slm, tpr = v
+    if len(df) < 300:
+        return None
+    o, h, l, c = (df[k].astype(float) for k in ("open", "high", "low", "close"))
+    tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
+    up, dn = h.diff(), -l.diff()
+    pdm = pd.Series(np.where((up > dn) & (up > 0), up, 0.0), index=df.index)
+    ndm = pd.Series(np.where((dn > up) & (dn > 0), dn, 0.0), index=df.index)
+    at = tr.ewm(alpha=1 / 14, adjust=False).mean()
+    pdi = 100 * pdm.ewm(alpha=1 / 14, adjust=False).mean() / at
+    ndi = 100 * ndm.ewm(alpha=1 / 14, adjust=False).mean() / at
+    adx = (100 * (pdi - ndi).abs() / (pdi + ndi).replace(0, np.nan)).ewm(alpha=1 / 14, adjust=False).mean()
+    fuerte = (adx > nivel) & (adx > adx.shift(1))
+    cu, cd = (pdi > ndi) & fuerte, (ndi > pdi) & fuerte
+    i = -2
+    d = 1 if (cu.iloc[i] and not cu.iloc[i - 1]) else (-1 if (cd.iloc[i] and not cd.iloc[i - 1]) else 0)
+    if d == 0:
+        return None
+    e200 = c.ewm(span=200, adjust=False).mean()
+    pend = e200.iloc[i] - e200.iloc[i - 48]
+    t1 = 1 if (c.iloc[i] > e200.iloc[i] and pend > 0) else (-1 if (c.iloc[i] < e200.iloc[i] and pend < 0) else 0)
+    ti = df.index[i]
+    ch = h1.close.astype(float)
+    if t1 != d or _tend_htf(ch, "1D", 50, 5, ti) != d or _tend_htf(ch, "4h", 50, 6, ti) != d:
+        return None
+    if (c.iloc[-1] - o.iloc[-1]) * d <= 0:              # vela de confirmación a favor
+        return None
+    a = float(atr_w(df)[-1])
+    e = float(c.iloc[-1])
+    return d, e - d * slm * a, e + d * slm * tpr * a
+
+
 def senal_rsi2(df, h1, v):
     """Compatibilidad: O1 original (umbral, slm, tpr)."""
     return senal_cansancio(df, h1, ("rsi2",) + tuple(v))
@@ -389,6 +431,16 @@ def mensaje_entrada(R, op):
                 f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
                 f"📊 Gana ~1 de cada 3, pero cada acierto paga 3 veces el riesgo (+0,1 a +0,3R por operación en 4 años).\n"
                 f"⚠️ Arriesga poco por operación (1% o menos): habrá rachas de pérdidas.")
+    if R.get("grupo") == "adx":
+        return (f"📈 ORO · 1H · ADX · REGLA APROBADA (examen ciego 2026: +0,62R por operación)\n"
+                f"📈 +DI {'sobre' if op['d'] > 0 else 'bajo'} −DI con ADX > 20 y subiendo · tendencia a favor en 1H, 4H y "
+                f"diario · vela de confirmación a favor\n"
+                f"📍 {lado} ahora {_px(op['e'])}\n"
+                f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])})\n"
+                f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
+                f"🎯 Puedes afinar la entrada en 15m a favor.\n"
+                f"📊 Gana ~4 de cada 10 y cada acierto paga 3 veces el riesgo. En 2021-2024 salió plana.\n"
+                f"⚠️ Lote mínimo (1% o menos).")
     if op.get("regla") == "F4":
         return (f"🧭 F4 · {op['m']} · 15m · FRACTAL (2026: +0,49R por operación)\n"
                 f"📈 Tendencia fuerte del 1H (índice ≥ 40) · clima D/2D no en contra · vela de giro a favor en 15m\n"
@@ -419,6 +471,11 @@ def mensaje_cierre(op, r, marcador_f6):
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
                 f"{r:+.2f}R\n"
                 f"📊 Marcador ORO en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
+    if REGLAS.get(op.get("regla"), {}).get("grupo") == "adx":
+        return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 📈 ORO ADX · 1H\n"
+                f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
+                f"{r:+.2f}R\n"
+                f"📊 Marcador ADX en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
     k = op.get("regla", "F6") if op.get("regla") in ("F4", "F6") else "F6"
     return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · {k} · {op['m']} · 15m\n"
             f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
@@ -636,6 +693,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     s = senal_rsi2(df.iloc[-3000:], h1, R["v"])
                 elif R["tipo"] == "cansancio":
                     s = senal_cansancio(df.iloc[-3000:], h1, R["v"])
+                elif R["tipo"] == "adx":
+                    s = senal_adx(df.iloc[-3000:], h1, R["v"])
                 else:
                     s = senal_escaner(df.iloc[-1100:], R["v"], est["epi"].setdefault(kk, {}))
             except Exception as ex:  # noqa: BLE001
