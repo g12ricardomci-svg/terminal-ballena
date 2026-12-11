@@ -49,6 +49,8 @@
 //  📈 ADX DEL 1H (Oro, aprobada 11-dic-2026): empieza +DI/−DI con ADX > 20 subiendo a favor de la tendencia triple +
 //     vela de confirmación → aviso con SL 2 ATR y TP 3R. Lote mínimo (2021-2024 plana).
 //  📘 + DB Investing (pin bar en S/R, vela gigante, vela grande) y ◆ velas de indecisión (Doji, Peonza, High Wave, NR7).
+//  ⚡ DELORRIO (scalping del 3er toque a las EMAs 30/50/100, pensado para 5m): aviso con SL y TP 2R, solo a favor de
+//     la tendencia. Sin examen aún. Los patrones de velas ahora se marcan y avisan solo a favor de la tendencia.
 //  📗 + los 27 patrones del MANUAL DE CANDLESTICK (Cinturón, Patada, Pinzas, Tasuki, Escalera, Golpe de 3 líneas…), con 📗
 //     delante del nombre. Mismas reglas que estudio_manual_velas.py (examen corriendo con datos reales).
 //  🔕 Por pedido (11-dic-2026) SOLO avisan las reglas validadas + F4. CRT, pánico, lecturas y diamante fractal quedan
@@ -128,11 +130,15 @@ soloFx   = input.bool(true, "💱 Avisar solo en pares de Forex", group = G5)
 alAdx    = input.bool(true, "📈 ADX del 1H en tendencia: avisar entrada y resultado (APROBADA en Oro)", group = G5,
      tooltip = "Vela de 1H donde empieza +DI > −DI con ADX > 20 y subiendo (al revés para vender), a favor de la tendencia triple (1H EMA200 + 4H + diario), y la vela de 1H siguiente cierra a favor → entrada a su cierre. SL 2 ATR del 1H, TP 3R. Examen en Oro: 2026 +0,62R por operación; 2021-2024 plana. Lote mínimo. Funciona en gráficos de 1H o menos.")
 soloAdx  = input.bool(true, "📈 Avisar solo en Oro (donde está aprobada)", group = G5)
+alDel    = input.bool(true, "⚡ Delorrio 3er toque EMA 30/50/100: avisar entrada y resultado (sin examen aún)", group = G5,
+     tooltip = "EMAs 30/50/100 en armonía. Toques 1 y 2 a la EMA30 sin cerrar bajo la 50 ni tocar la 100 con mecha, con impulsos que rompen con cuerpo el máximo anterior. En el toque 3 entra la vela que rompe con cuerpo a la anterior (máx. 10 velas). SL tras el toque 3, TP 2R. Pensada para 5m (sirve en 1m y 15m). Solo a favor de la tendencia triple.")
+delFavor = input.bool(true, "⚡ Solo a favor de la tendencia (precio/EMA200 + 4H + diario)", group = G5)
+verEMAd  = input.bool(true, "⚡ Dibujar las EMAs 30 / 50 / 100 (finas)", group = G5)
 
 G6 = "🕯️ Velas japonesas (el libro)"
 verVelas = input.bool(true, "🕯️ Marcar los patrones del libro con su dirección ▲ ▼", group = G6,
      tooltip = "Los 15 patrones del libro de velas japonesas (D-Trading) con su espejo: Doji libélula/Lápida, Martillo/Estrella fugaz, Martillo invertido/Hombre colgado, Marubozu, Elefante, Penetrante/Nube oscura, Envolvente, 3 soldados/3 cuervos, Harami, Estrella de la mañana/vespertina, 3 estrellas en el sur, Bebé abandonado, Toro/Oso 180 y Triple formación. Probados con datos reales (11-dic-2026): NINGUNO pasó el examen solo. Úsalos como referencia; ✅ = a favor de la tendencia (lo único que ayudó).")
-ctxVelas = input.string("Como dice el libro", "Cuáles marcar", options = ["Como dice el libro", "Solo a favor de la tendencia", "Todos"], group = G6,
+ctxVelas = input.string("Solo a favor de la tendencia", "Cuáles marcar", options = ["Como dice el libro", "Solo a favor de la tendencia", "Todos"], group = G6,
      tooltip = "Como dice el libro: los de giro solo al final de un movimiento en contra (EMA20) y los de continuidad dentro del movimiento. Solo a favor de la tendencia: dirección igual a la tendencia triple (15m/TF + 4H + diario).")
 verManual = input.bool(true, "📗 Sumar los 27 patrones del Manual de Candlestick", group = G6,
      tooltip = "Cinturón, Líneas de encuentro, 3 por fuera, 3 por dentro, Harami cruz, Patada, Paloma mensajera, Mínimo/Máximo igual, Pinzas, Estrella doji, Tri estrella, Sándwich, Bloque de avance/descenso, Deliberación, Río único/Tres montañas, Escalera, Ruptura, Dos conejos/cuervos, Golondrina escondida, Líneas separadas, Ventana, Tasuki, Cuello, Líneas lado a lado, Gap con 3 métodos, Golpe de 3 líneas y Sombras largas. Mismas reglas que estudio_manual_velas.py. Si en la misma vela hay uno del primer libro, se muestra ese.")
@@ -876,6 +882,122 @@ plotshape(aNueva and aDir < 0, "📈 ADX venta", shape.triangledown, location.ab
 plot(aDir != 0 ? aSL : na, "📈 SL", color.new(color.red, 40), 1, plot.style_linebr)
 plot(aDir != 0 ? aTP : na, "📈 TP", color.new(color.orange, 0), 1, plot.style_linebr)
 
+// ⚡ DELORRIO · SCALPING DEL TERCER TOQUE (las mismas reglas que delorrio.py y el bot, reglas D5 / D15).
+// EMAs 30/50/100 en armonía · TOQUE = el mínimo vuelve a la EMA30 · durante el toque no puede cerrar más allá de la
+// EMA50 ni tocar la EMA100 con la mecha (si pasa, se empieza de cero) · entre toques, un impulso que rompe con CUERPO
+// el máximo anterior · en el toque 3 entra la vela que cierra más allá de la vela anterior y de la EMA30 (máx. 10
+// velas). SL tras el toque 3 (−0,1 ATR) · TP 2R. Se calcula alcista y, con precios dados vuelta, bajista.
+delorrioPaso(float H, float L, float C, float E30, float E50, float E100, float A, float hh20) =>
+    var int n = 0
+    var float ref = na
+    var bool rompio = false
+    var bool enToque = false
+    var int ini = 0
+    var float maxi = na
+    var float minT = na
+    float sl = na
+    bool senal = false
+    bool sigue = true
+    if not (E30 > E50 and E50 > E100)
+        n := 0
+        enToque := false
+        rompio := false
+        maxi := na
+        sigue := false
+    else
+        bool toca = L <= E30
+        if toca and not enToque
+            enToque := true
+            ini := bar_index
+            minT := L
+            if n == 0 or not rompio
+                n := 1
+                ref := math.max(nz(maxi, -1e20), hh20)
+            else
+                n += 1
+                ref := maxi
+            rompio := false
+            maxi := na
+        if enToque
+            minT := math.min(minT, L)
+            if C < E50 or L <= E100
+                n := 0
+                enToque := false
+                rompio := false
+                maxi := na
+                sigue := false
+            else if n >= 3 and bar_index - ini <= 10 and C > H[1] and C > E30
+                sl := minT - 0.1 * A
+                senal := C - sl > 0
+                n := 0
+                enToque := false
+                rompio := false
+                maxi := na
+                sigue := false
+            else if not toca
+                enToque := false
+    if sigue
+        maxi := math.max(nz(maxi, -1e20), H)
+        if not enToque and C > ref
+            rompio := true
+    [senal, sl, n]
+float dE30 = ta.ema(close, 30)
+float dE50 = ta.ema(close, 50)
+float dE100 = ta.ema(close, 100)
+float dAtr = ta.rma(ta.tr(true), 14)
+float dHH = ta.highest(high, 20)[1]
+float dLL = ta.lowest(low, 20)[1]
+[dSU, dSlU, dNU] = delorrioPaso(high, low, close, dE30, dE50, dE100, dAtr, dHH)
+[dSD, dSlD, dND] = delorrioPaso(-low, -high, -close, -dE30, -dE50, -dE100, dAtr, -dLL)
+plot(verEMAd ? dE30 : na, "⚡ EMA 30", color.new(color.yellow, 0), 1)
+plot(verEMAd ? dE50 : na, "⚡ EMA 50", color.new(color.orange, 0), 1)
+plot(verEMAd ? dE100 : na, "⚡ EMA 100", color.new(color.white, 0), 1)
+int dSen = dSU ? 1 : dSD ? -1 : 0
+float dSlN = dSU ? dSlU : -dSlD
+if delFavor and dSen != oTri
+    dSen := 0
+var int dDir = 0
+var float dE = na
+var float dSL = na
+var float dTP = na
+var int dBar = 0
+var int dG = 0
+var int dP = 0
+var float dR = 0.0
+bool dNueva = false
+if barstate.isconfirmed
+    if dDir != 0 and bar_index > dBar
+        bool tocaSL = dDir > 0 ? low <= dSL : high >= dSL
+        bool tocaTP = dDir > 0 ? high >= dTP : low <= dTP
+        if tocaSL or tocaTP or bar_index - dBar >= 96
+            float rD = tocaSL ? -1.0 : tocaTP ? 2.0 : dDir * (close - dE) / math.abs(dE - dSL)
+            dG += rD > 0 ? 1 : 0
+            dP += rD > 0 ? 0 : 1
+            dR += rD
+            if alDel
+                enviar((rD > 0 ? "✅ SE CUMPLIÓ" : "❌ FALLÓ") + " · ⚡ DELORRIO · " + syminfo.ticker + " · " + timeframe.period + "\\n📍 " + (dDir > 0 ? "COMPRA" : "VENTA") +
+                     " de " + fp(dE) + " · " + (tocaSL ? "tocó el SL" : tocaTP ? "tocó el TP" : "cerrada a las 96 velas") + " · " +
+                     str.tostring(rD, "+0.00;-0.00") + "R\\n📊 Marcador en este gráfico: " + str.tostring(dG) + " ✅ · " + str.tostring(dP) + " ❌ · total " + str.tostring(dR, "+0.0;-0.0") + "R")
+            dDir := 0
+    if dSen != 0 and dDir == 0
+        dDir := dSen
+        dE := close
+        dSL := dSlN
+        dTP := close + dSen * 2 * math.abs(close - dSlN)
+        dBar := bar_index
+        dNueva := true
+        if alDel
+            enviar("⚡ DELORRIO · " + syminfo.ticker + " · " + timeframe.period + " · 3er TOQUE EMA 30/50/100" +
+                 "\\n📈 EMAs en armonía " + (dSen > 0 ? "▲" : "▼") + " · toques 1 y 2 válidos con impulsos que rompieron con cuerpo · en el toque 3 rompió con cuerpo la vela anterior" +
+                 "\\n📍 " + (dSen > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " ahora " + fp(close) +
+                 "\\n🛑 SL " + fp(dSL) + " (" + pctTxt(dSL, close) + ") · detrás del toque 3\\n✅ TP " + fp(dTP) + " (" + pctTxt(dTP, close) + ") · R:R 1:2" +
+                 (oTri == dSen ? "\\n✅ A favor de la tendencia (precio/EMA200 + 4H + diario)" : "") +
+                 "\\n⚠️ Estrategia de la clase, AÚN SIN EXAMEN. Lote mínimo.")
+plotshape(dNueva and dDir > 0, "⚡ Delorrio compra", shape.triangleup, location.belowbar, color.new(color.fuchsia, 0), size = size.small, text = "⚡3")
+plotshape(dNueva and dDir < 0, "⚡ Delorrio venta", shape.triangledown, location.abovebar, color.new(color.fuchsia, 0), size = size.small, text = "⚡3")
+plot(dDir != 0 ? dSL : na, "⚡ SL", color.new(color.red, 40), 1, plot.style_linebr)
+plot(dDir != 0 ? dTP : na, "⚡ TP", color.new(color.fuchsia, 0), 1, plot.style_linebr)
+
 // 🧭 F4 · FRACTAL EXACTO 15m (las mismas reglas que el bot: ballena_torneo.py, regla F4). Solo en gráfico de 15m.
 // Plan = tendencia del 1H con índice ≥ 40 · clima D/2D no en contra · zona de 12H/D/2D a favor o clima a favor ·
 // puerta = vela de giro a favor en 15m (fuerte o débil) · SL 1 ATR de 15m · TP 2 ATR del 1H.
@@ -1169,7 +1291,7 @@ if barstate.isconfirmed and verVelas and verIndec and vDir == 0 and vInd != ""
     vUlt := "◆ " + vInd + " (indecisión)"
 posFr = posFrTxt == "Arriba derecha" ? position.top_right : posFrTxt == "Abajo derecha" ? position.bottom_right :
      posFrTxt == "Arriba izquierda" ? position.top_left : position.bottom_left
-var table tbF = table.new(posFr, 3, 14, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
+var table tbF = table.new(posFr, 3, 15, bgcolor = color.new(#0b1220, 6), border_color = color.new(color.gray, 70), border_width = 1)
 celdaF(int f, string a, string b, string c, color cb) =>
     table.cell(tbF, 0, f, a, text_color = color.silver, text_size = tamTb, text_halign = text.align_left)
     table.cell(tbF, 1, f, b, text_color = cb, text_size = tamTb, text_halign = text.align_left)
@@ -1206,6 +1328,12 @@ if barstate.islast and verFrac
     celdaF(13, "📈 ADX 1H", not aOkTf ? "usa un gráfico de 1H o menos" : aDir != 0 ? (aDir > 0 ? "🟢 COMPRA " : "🔴 VENTA ") + fp(aE) + " · SL " + fp(aSL) + " · TP " + fp(aTP) :
          "👀 esperar que empiece el ADX a favor de la tendencia" + (esOro ? "" : " · (aprobada solo en Oro)") + " · " + str.tostring(aG) + "✅ " + str.tostring(aP) + "❌ " + str.tostring(aR, "+0.0;-0.0") + "R",
          aDir != 0 ? "🔔" : "⏳", aDir > 0 ? color.lime : aDir < 0 ? color.red : color.silver)
+    int dNmax = math.max(dNU, dND)
+    celdaF(14, "⚡ Delorrio", dDir != 0 ? (dDir > 0 ? "🟢 COMPRA " : "🔴 VENTA ") + fp(dE) + " · SL " + fp(dSL) + " · TP " + fp(dTP) :
+         "👀 " + (not (dE30 > dE50 and dE50 > dE100) and not (dE30 < dE50 and dE50 < dE100) ? "EMAs 30/50/100 sin armonía" : "toques válidos: " + str.tostring(dNmax) + " de 3" +
+         (delFavor ? (oTri == 0 ? " · tendencia no alineada" : " · solo " + (oTri > 0 ? "compras ▲" : "ventas ▼")) : "")) +
+         " · " + str.tostring(dG) + "✅ " + str.tostring(dP) + "❌ " + str.tostring(dR, "+0.0;-0.0") + "R",
+         dDir != 0 ? "🔔" : "⏳", dDir > 0 ? color.lime : dDir < 0 ? color.red : color.silver)
 
 // Rango y objetivo
 plot(verCRT and crtDir != 0 ? crtMH : na, "Madre: máximo", color.new(color.purple, 30), 1, plot.style_linebr)

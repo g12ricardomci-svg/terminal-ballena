@@ -232,6 +232,10 @@ def test_torneo_en_papel(monkeypatch):
     monkeypatch.setattr(bt, "senal_rsi2", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_cansancio", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_adx", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
+    import delorrio as dl
+    monkeypatch.setattr(dl, "senal_ultima", lambda df, tpr=2.0: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.02))
+    monkeypatch.setattr(bt, "VELAS_AVISOS", False)
+    monkeypatch.setattr(bt, "tend_triple", lambda df, h1: 1)
     monkeypatch.setattr(bt, "_diario_yf", lambda t: None)       # 💱 Forex diario: sin red en el test
     msgs, mem = [], Mem()
     kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", "PAXG/USDT", "oro")},
@@ -242,6 +246,7 @@ def test_torneo_en_papel(monkeypatch):
     assert sum("REGLA VALIDADA" in m and "F6" in m and "SL" in m and "TP" in m for m in msgs) == 1   # ✅ F6 avisa de verdad
     assert sum("ORO" in m and "REGLA VALIDADA" in m for m in msgs) == 1    # 🥇 tres gatillos a la vez → UN solo aviso
     assert sum("ORO · 1H · ADX" in m and "SL" in m and "TP" in m for m in msgs) == 1   # 📈 A1 avisa aparte
+    assert sum("DELORRIO" in m and "3er TOQUE" in m for m in msgs) == 1   # ⚡ D5 y D15 a la vez → un solo aviso
     opa = next(o for o in mem.d["torneo"]["abiertas"] if o["regla"] == "A1")
     assert "ORO ADX" in bt.mensaje_cierre(opa, 3.0, [3.0]) and opa["tf"] == "1h"
     oro = [o for o in mem.d["torneo"]["abiertas"] if bt.REGLAS[o["regla"]].get("grupo") == "oro"]
@@ -281,6 +286,9 @@ def test_torneo_senales_reales_sin_error():
             s = bt.senal_cansancio(velas(g.normal(0, 0.001, 3000)), h1, R["v"])
         elif R["tipo"] == "adx":
             s = bt.senal_adx(h1, h1, R["v"])
+        elif R["tipo"] == "delorrio":
+            import delorrio as dl
+            s = dl.senal_ultima(h1, R["v"][0])
         elif R["tipo"] == "ibs_diario":
             s = bt.senal_ibs_diario(h1.resample("1D").agg({"open": "first", "high": "max", "low": "min",
                                                           "close": "last"}).dropna(), R["v"])
@@ -367,3 +375,21 @@ def test_velas_aviso_propio():
         e = float(m.split("Precio ")[1].split("\n")[0].replace(",", ""))
         z1 = float(m.split("1ª zona ")[1].split(" ")[0].replace(",", ""))
         assert (z1 > e) == ("▲" in m.split("\n")[1])          # sube si es alcista, baja si es bajista
+
+
+def test_delorrio_tercer_toque():
+    """⚡ Tendencia limpia con 3 retrocesos a la EMA30 → entrada en el 3er toque; nunca en el 1º ni el 2º."""
+    import delorrio as dl
+    c = [100.0]
+    for k in range(900):
+        c.append(c[-1] * (1.0015 if k % 40 < 30 else 0.9985))     # impulsos de 30 velas y retrocesos de 10
+    c = np.array(c)
+    o = np.r_[c[0], c[:-1]]
+    h, l = np.maximum(o, c) * 1.0004, np.minimum(o, c) * 0.9996
+    s = dl.senales(o, h, l, c)
+    assert s and all(d == 1 for _, d, _, _ in s)
+    i, d, sl, tp = s[0]
+    assert sl < c[i] < tp and abs((tp - c[i]) - 2 * (c[i] - sl)) < 1e-6
+    toques = [k for k in range(101, i + 1) if l[k] <= pd.Series(c).ewm(span=30, adjust=False).mean()[k]
+              and l[k - 1] > pd.Series(c).ewm(span=30, adjust=False).mean()[k - 1]]
+    assert len(toques) == 3                                       # entró en el 3er toque, no en el 1º ni el 2º
