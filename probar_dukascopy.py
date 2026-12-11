@@ -30,7 +30,30 @@ def velas(instr, intervalo="15MIN", n=200):
     return d
 
 
+def variantes():
+    print("━ variantes del endpoint ━", flush=True)
+    base = {"path": "chart/json3", "offer_side": "B", "interval": "15MIN", "splits": "true", "stocks": "true",
+            "limit": 5, "jsonp": "_callbacks____1"}
+    ahora = int(time.time() * 1000)
+    pruebas = {"sin time": {}, "time hace 1 día": {"time": ahora - 86400000}, "time hace 1 h": {"time": ahora - 3600000},
+               "EURUSD sin barra": {"instrument": "EURUSD"}, "intervalo 1HOUR": {"interval": "1HOUR"},
+               "offer A": {"offer_side": "A"}}
+    for nombre, extra in pruebas.items():
+        p = {**base, "instrument": "EUR/USD", **extra}
+        try:
+            r = requests.get(URL, params=p, headers=H, timeout=20)
+            print(f"  {nombre}: {r.status_code} {r.text[:160]}", flush=True)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  {nombre}: {ex}", flush=True)
+    for nombre, url in {"datafeed bi5 (histórico, 2 h atrás)": pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=2)}.items():
+        t = url
+        u = f"https://datafeed.dukascopy.com/datafeed/EURUSD/{t.year}/{t.month - 1:02d}/{t.day:02d}/{t.hour:02d}h_ticks.bi5"
+        r = requests.get(u, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+        print(f"  {nombre}: {r.status_code} {len(r.content)} bytes", flush=True)
+
+
 def main():
+    variantes()
     ahora = pd.Timestamp.now(tz="UTC")
     print(f"ahora {ahora:%Y-%m-%d %H:%M:%S} UTC", flush=True)
     for ins in INSTR:
@@ -46,7 +69,7 @@ def main():
                           f"(dif {v.high.iloc[0] - 3726.99:+.2f})", flush=True)
         except Exception as ex:  # noqa: BLE001
             print(f"❌ {ins}: {str(ex)[:160]}", flush=True)
-    for intento in range(3):                          # latencia real: ¿aparece la vela nueva justo al cerrar?
+    for intento in range(0):                          # latencia real: ¿aparece la vela nueva justo al cerrar?
         time.sleep(60)
         d = velas("EUR/USD", "1MIN", 5)
         print(f"   ⏱️ {pd.Timestamp.now(tz='UTC'):%H:%M:%S}: última vela 1m de EUR/USD {d.index[-1]:%H:%M}", flush=True)
