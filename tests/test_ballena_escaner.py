@@ -230,6 +230,7 @@ def test_torneo_en_papel(monkeypatch):
     monkeypatch.setattr(bt, "senal_fractal", lambda T, v: (1, float(T.close.iloc[-1]) * 0.99, float(T.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_escaner", lambda df, v, est: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_rsi2", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
+    monkeypatch.setattr(bt, "senal_cansancio", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     msgs, mem = [], Mem()
     kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", "PAXG/USDT", "oro")},
               rng=np.random.default_rng(1))
@@ -237,6 +238,10 @@ def test_torneo_en_papel(monkeypatch):
     n = bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 10:00", tz="UTC"), **kw)
     assert n == len(bt.REGLAS)                                  # una operación de papel por regla
     assert sum("REGLA VALIDADA" in m and "F6" in m and "SL" in m and "TP" in m for m in msgs) == 1   # ✅ F6 avisa de verdad
+    assert sum("ORO" in m and "REGLA VALIDADA" in m for m in msgs) == 1    # 🥇 tres gatillos a la vez → UN solo aviso
+    oro = [o for o in mem.d["torneo"]["abiertas"] if bt.REGLAS[o["regla"]].get("grupo") == "oro"]
+    assert len(oro) == 3 and sum(o["avisado"] for o in oro) == 1
+    assert "SE CUMPLIÓ" in bt.mensaje_cierre(oro[0], 3.0, [3.0]) and "ORO" in bt.mensaje_cierre(oro[0], 3.0, [3.0])
     op6 = next(o for o in mem.d["torneo"]["abiertas"] if o["regla"] == "F6")
     assert "SE CUMPLIÓ" in bt.mensaje_cierre(op6, 3.0, [3.0, -1.0]) and "FALLÓ" in bt.mensaje_cierre(op6, -1.0, [-1.0])
     assert bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 10:05", tz="UTC"), **kw) == 0   # misma vela: nada
@@ -267,6 +272,8 @@ def test_torneo_senales_reales_sin_error():
             s = bt.senal_fractal(T, R["v"])
         elif R["tipo"] == "rsi2":
             s = bt.senal_rsi2(velas(g.normal(0, 0.001, 3000)), h1, R["v"])
+        elif R["tipo"] == "cansancio":
+            s = bt.senal_cansancio(velas(g.normal(0, 0.001, 3000)), h1, R["v"])
         else:
             s = bt.senal_escaner(h1.iloc[-1100:], R["v"], {})
         assert s is None or (s[0] in (1, -1) and (s[2] - h1.close.iloc[-1]) * s[0] != 0)
