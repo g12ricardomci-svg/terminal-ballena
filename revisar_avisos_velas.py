@@ -21,19 +21,39 @@ AVISOS = [
 ]
 
 
-def seguir(m15, desde, d, z1, z2, anula):
-    post = m15[m15.index >= desde]
-    for t, r in post.iterrows():
-        if (r.close > anula) if d < 0 else (r.close < anula):
-            return f"❌ ANULADO a las {t.tz_convert('America/Bogota'):%H:%M} (cerró {'sobre' if d < 0 else 'bajo'} {anula:.5g})"
-        if (r.low <= z1) if d < 0 else (r.high >= z1):
-            p2 = post[post.index >= t]
-            llega2 = ((p2.low <= z2) if d < 0 else (p2.high >= z2)).any()
-            return f"✅ LLEGÓ a la 1ª zona a las {t.tz_convert('America/Bogota'):%H:%M}" + (" y también a la 2ª 🎯🎯" if llega2 else "")
-    if post.empty:
+def seguir(h1, m15, ta, d, z1, z2, anula):
+    """Estricto: solo velas que EMPIEZAN después del aviso. Zonas con máximos/mínimos de 15m. Se anula con el CIERRE
+    de una vela de 1H (como dice el aviso). Lo que pase primero manda."""
+    m = m15[m15.index >= ta.ceil("15min")]
+    h = h1[h1.index >= ta.ceil("h")]
+    fin_anula = {t + pd.Timedelta(hours=1): r.close for t, r in h.iterrows()}   # hora en que cierra cada vela 1H
+    llego1 = None
+    for t, r in m.iterrows():
+        cierre_15 = t + pd.Timedelta(minutes=15)
+        for tc, cc in fin_anula.items():                       # ¿cerró antes una vela 1H más allá del nivel?
+            if tc <= cierre_15 and ((cc > anula) if d < 0 else (cc < anula)) and llego1 is None:
+                return f"❌ ANULADO: la vela 1H cerró {'sobre' if d < 0 else 'bajo'} {anula:.5g} a las {tc.tz_convert('America/Bogota'):%H:%M}"
+        if llego1 is None and ((r.low <= z1) if d < 0 else (r.high >= z1)):
+            llego1 = t
+        if llego1 is not None and ((r.low <= z2) if d < 0 else (r.high >= z2)):
+            return f"✅✅ LLEGÓ a la 1ª ({llego1.tz_convert('America/Bogota'):%H:%M}) y a la 2ª zona ({t.tz_convert('America/Bogota'):%H:%M})"
+    if llego1 is not None:
+        return f"✅ LLEGÓ a la 1ª zona a las {llego1.tz_convert('America/Bogota'):%H:%M} (2ª aún no)"
+    if m.empty:
         return "⏳ sin datos después del aviso"
-    ult = post.close.iloc[-1]
-    return f"⏳ SIGUE ABIERTO · último {ult:.5g} · {'a favor' if (ult - post.open.iloc[0]) * d > 0 else 'en contra'}"
+    ult, mejor = m.close.iloc[-1], (m.low.min() if d < 0 else m.high.max())
+    return f"⏳ SIGUE ABIERTO · último {ult:.5g} · lo mejor que fue {mejor:.5g} · aún no toca la 1ª zona"
+
+
+def parcial(h1, m15, vela):
+    """La vela de 1H como la vio el bot ANTES del arreglo: sin su último cuarto de hora."""
+    q = m15[(m15.index >= vela) & (m15.index < vela + pd.Timedelta(minutes=45))]
+    if q.empty:
+        return None
+    hh = h1[h1.index < vela].copy()
+    hh.loc[vela] = dict(open=q.open.iloc[0], high=q.high.max(), low=q.low.min(), close=q.close.iloc[-1],
+                        **({"volume": q.volume.sum()} if "volume" in hh.columns else {}))
+    return hh
 
 
 def main():
@@ -56,6 +76,12 @@ def main():
         real = f"{P['nom']} {'▲' if P['d'] > 0 else '▼' if P['d'] < 0 else '◆'}" if P else "ningún patrón"
         print(f"   vela {vela.tz_convert('America/Bogota'):%H:%M}-{(vela + pd.Timedelta(hours=1)).tz_convert('America/Bogota'):%H:%M}"
               f" COMPLETA: {real}  (el aviso decía: {pat})", flush=True)
+        v = hh.iloc[-1]
+        print(f"   vela completa: apertura {v.open:.5g} · máx {v.high:.5g} · mín {v.low:.5g} · cierre {v.close:.5g}", flush=True)
+        pp = parcial(h1, m15, vela)
+        Pp = vj.analizar(pp) if pp is not None else None
+        print(f"   la misma vela SIN su último cuarto de hora (como la vio el bot antes del arreglo): "
+              f"{Pp['nom'] if Pp else 'ningún patrón'}", flush=True)
         if e is None:                                              # los de Forex llegaron redondeados: se recalculan
             e = float(hh.close.iloc[-1])
             if P and P["d"] == d:
@@ -65,7 +91,7 @@ def main():
             alto = max(hi - lo, at)
             z1, z2, an = e + d * alto, e + d * 2 * alto, (lo if d > 0 else hi)
         print(f"   cierre {e:.5g} · 1ª zona {z1:.5g} · 2ª zona {z2:.5g} · se anula {an:.5g}", flush=True)
-        print(f"   RESULTADO: {seguir(m15, ta.floor('15min'), d, z1, z2, an)}", flush=True)
+        print(f"   RESULTADO: {seguir(h1, m15, ta, d, z1, z2, an)}", flush=True)
 
 
 if __name__ == "__main__":

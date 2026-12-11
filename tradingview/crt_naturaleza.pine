@@ -1279,12 +1279,15 @@ if barstate.isconfirmed and verVelas and vDir != 0
          textcolor = color.white, size = size.tiny)
     vUlt := nv + (vDir > 0 ? " ▲" : " ▼") + tend + " · 🎯 " + fp(z1)
     if alVelas
-        enviar("🕯️ PATRÓN DE VELAS · " + syminfo.ticker + " · " + timeframe.period + "\\n" + nv + (vDir > 0 ? " ▲" : " ▼") +
-             "\\n📖 " + nat + "\\n📍 Precio " + fp(close) +
-             "\\n🎯 " + (vDir > 0 ? "Hasta dónde sube" : "Hasta dónde baja") + " (medida del patrón): 1ª zona " + fp(z1) + " (" + pctTxt(z1, close) + ") · 2ª zona " + fp(z2) + " (" + pctTxt(z2, close) + ")" +
-             "\\n🛑 Se anula si cierra " + (vDir > 0 ? "bajo " : "sobre ") + fp(anula) + " (" + pctTxt(anula, close) + ")" +
-             (oTri == vDir ? "\\n✅ A favor de la tendencia (lo que mejor funcionó)" : oTri == -vDir ? "\\n⚠️ En contra de la tendencia: más riesgo" : "") +
-             "\\n⚠️ Patrón solo: referencia, no pasó el examen. Mejor si coincide con una regla validada.")
+        float rrV = math.abs(close - anula) > 0 ? math.abs(z1 - close) / math.abs(close - anula) : 0.0
+        enviar("🕯️ " + (vDir > 0 ? "COMPRA ▲" : "VENTA ▼") + " · " + syminfo.ticker + " · " + timeframe.period +
+             "\\nPatrón: " + nv + "\\n🕐 Vela cerrada a las " + str.format_time(time_close, "HH:mm", "America/Bogota") + " (hora Colombia)" +
+             "\\n📖 " + nat + "\\n━━━━━━━━━━━━" +
+             "\\n👉 ENTRADA: " + fp(close) + "  (cierre de la vela)" +
+             "\\n🛑 STOP: " + fp(anula) + "  (" + pctTxt(anula, close) + ") · se anula si una vela cierra " + (vDir > 0 ? "bajo" : "sobre") + " este precio" +
+             "\\n🎯 TP1: " + fp(z1) + "  (" + pctTxt(z1, close) + ") · beneficio/riesgo " + str.tostring(rrV, "#.#") +
+             "\\n🎯 TP2: " + fp(z2) + "  (" + pctTxt(z2, close) + ")" + "\\n━━━━━━━━━━━━" +
+             (oTri == vDir ? "\\n✅ A favor de la tendencia (lo que mejor funcionó)" : oTri == -vDir ? "\\n⚠️ En contra de la tendencia: más riesgo" : ""))
 if barstate.isconfirmed and verVelas and verIndec and vDir == 0 and vInd != ""
     label.new(bar_index, high, "◆ " + vInd, style = label.style_label_down, color = color.new(color.gray, 35),
          textcolor = color.white, size = size.tiny)
