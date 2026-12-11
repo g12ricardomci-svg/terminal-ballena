@@ -83,7 +83,9 @@ def ajuste(mercado, ahora=None):
         cash, fut = bd.velas_yf(cash_tk, "15m", desde=desde), bd.velas_yf(fut_tk, "15m", desde=desde)
         if cash is None or fut is None or not len(cash) or not len(fut):
             return None
+        corte = pd.Timestamp.now(tz="UTC") - pd.Timedelta(minutes=17)   # solo velas CERRADAS en las dos fuentes
         comun = cash.index.intersection(fut.index)
+        comun = comun[comun <= corte]
         if len(comun) < 8:
             return None
         dif = (cash.loc[comun, "close"] - fut.loc[comun, "close"]).iloc[-26:]

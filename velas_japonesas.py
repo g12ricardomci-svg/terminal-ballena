@@ -286,6 +286,7 @@ def aviso(df, mercado, tf, tend=0, solo_libro=True, solo_tend=False, vela_t=None
             f"(stop {dist(anula)} · TP1 {dist(z1)} · TP2 {dist(z2)}). Se anula si una vela cierra "
             f"{'bajo' if d > 0 else 'sobre'} el stop.\n" if fuente else
             f"Se anula si una vela cierra {'bajo' if d > 0 else 'sobre'} el stop.\n")
+    nota += "👀 Antes de entrar: mira en tu gráfico que esa vela tenga la MISMA forma. Si no, no entres.\n"
     rr = abs(z1 - e) / abs(e - anula) if e != anula else 0
     return (f"🕯️ PATRÓN: {P['nom'].upper()}\n"
             f"{lado} · {mercado} · {tf}\n"
