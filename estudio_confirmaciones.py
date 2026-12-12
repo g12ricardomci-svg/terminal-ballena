@@ -24,6 +24,11 @@ MODOS_CRT = MODOS + ("MSS ≤8", "MSS ≤16")
 # 3ª vuelta (pedido del usuario: "con confirmación tiene que ser positivo, algo estás haciendo mal"): tras confirmar, el
 # STOP va DETRÁS de las velas de confirmación (no el de la señal) y el objetivo es el MISMO → riesgo menor, más R por acierto
 LTF = os.environ.get("LTF") == "1"
+# 6ª vuelta (pedido del usuario, 12-dic-2026: "hazlo con datos de este año, todos; no me interesan los viejos porque el
+# mercado cambió"): SOLO 2026. Las hermanas se juzgan en ENE-JUN 2026 y el examen ciego es JUL-HOY 2026.
+SOLO_AÑO = os.environ.get("SOLO_2026") == "1"
+INI_AÑO, MITAD_AÑO = pd.Timestamp("2026-01-01", tz="UTC"), pd.Timestamp("2026-07-01", tz="UTC")
+T_AÑO = [("ENE-JUN 2026", INI_AÑO, MITAD_AÑO), ("CIEGO JUL 2026-HOY", MITAD_AÑO, None), ("TODO 2026", INI_AÑO, None)]
 if LTF:                                               # 4ª vuelta: confirmación en 5m (señal 15m) / 15m (señal 1H)
     MODOS = ("sin confirmación", "LTF fuerte ≤4", "LTF fuerte ≤4 SL corto", "LTF MSS ≤4", "LTF MSS ≤4 SL corto")
     MODOS_CRT = MODOS
@@ -178,6 +183,10 @@ def menor(df_l, MH, sp):
 def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo=30):
     viejo = lambda o: [x for x in o if pd.Timestamp(x[1]) < corte]
     nuevo = lambda o: [x for x in o if pd.Timestamp(x[1]) >= corte]
+    if SOLO_AÑO:                                       # solo 2026: hermanas en ene-jun, examen ciego jul-hoy
+        corte, minimo = MITAD_AÑO, min(minimo, 15)
+        viejo = lambda o: [x for x in o if INI_AÑO <= pd.Timestamp(x[1]) < MITAD_AÑO]
+        nuevo = lambda o: [x for x in o if pd.Timestamp(x[1]) >= MITAD_AÑO]
     res = {}
     for v in grid:
         res[v] = []
@@ -200,7 +209,9 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
     gana = np.nanmean(exps > 0) * 100 if np.isfinite(exps).any() else 0.0
     print(f"\n▶ {nombre} · {modo.upper()}")
     if base is not None:
-        print(f"   📘 viejo · regla tal cual: {e15.linea(viejo(res[base]))}")
+        print(f"   📘 {'ene-jun 2026' if SOLO_AÑO else 'viejo'} · regla tal cual: {e15.linea(viejo(res[base]))}")
+        if SOLO_AÑO:
+            print(f"   📅 TODO 2026 · regla tal cual: {e15.linea(viejo(res[base]) + nuevo(res[base]))}")
     print(f"   🏔️ {len(grid)} hermanas: {np.isfinite(exps).sum()} con ≥{minimo} operaciones · ganan {gana:.0f}% · "
           f"mediana {np.nanmedian(exps):+.3f}R")
     tabla.sort(key=lambda x: -np.nan_to_num(x[0], nan=-9))
@@ -338,6 +349,8 @@ def validadas():
     modos = MODOS
     T3 = [("PASADO LEJANO 2021-abr24", er.LEJOS, er.INICIO_VIEJO), ("VIEJO may24-abr26", er.INICIO_VIEJO, er.CORTE),
           ("CIEGO abr26-hoy", er.CORTE, None)]
+    if SOLO_AÑO:
+        T3 = T_AÑO
 
     def ent_cansancio(M, fam, p, tn, rg):
         D = np.nan_to_num(er.señal(M, fam, p)).astype(int)
@@ -375,6 +388,8 @@ def validadas():
     # 🧭 F1…F6 · todos los fractales del torneo (F1-F3 en 1H, F4-F6 en 15m)
     import estudio_f4 as f4
     T2 = [("antes de abr-26", None, f4.LAB), ("abr26-sep26", f4.LAB, f4.CIEGO), ("CIEGO sep26-hoy", f4.CIEGO, None)]
+    if SOLO_AÑO:
+        T2 = T_AÑO
     for et, R in bt.REGLAS.items():
         if R["tipo"] != "fractal":
             continue
@@ -495,6 +510,8 @@ def validadas_ltf():
     merc = {**ba.MERCADOS, **ba.COMBO_EXTRA, **ba.BRUJULA_EXTRA}
     T3 = [("VIEJO may24-abr26", er.INICIO_VIEJO, er.CORTE), ("CIEGO abr26-hoy", er.CORTE, None)]
     T2 = [("antes de abr-26", None, f4.LAB), ("abr26-sep26", f4.LAB, f4.CIEGO), ("CIEGO sep26-hoy", f4.CIEGO, None)]
+    if SOLO_AÑO:
+        T3 = T2 = T_AÑO
 
     def correr_modo(M, e, modo, fc=e15.correr):
         if modo == "sin confirmación":
