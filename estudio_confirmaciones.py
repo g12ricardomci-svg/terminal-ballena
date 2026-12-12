@@ -475,6 +475,38 @@ def main():
                 examen(f"FOREX · CRT RANGO {rg} (regla = la ganadora en Oro/BTC/ETH, fijada ANTES de mirar)",
                        {k: v for k, v in datos.items() if "LTF" in v or "LTF" not in modo}, g,
                        (rg,) + ganadora[1:], cr.senales, e15.correr, cr.CORTE, [], modo)
+    elif ESTUDIO == "crt_v2":                               # cambios del usuario: SL con respeto + estructura 4H/1H
+        import datos_fx
+        import estudio_crt_v2 as v2
+        TP_FIJO = True
+        grupos = {"ORO / CRIPTO": datos_15m(v2.preparar), "FOREX": {}}
+        for par in datos_fx.PARES:
+            lg = []
+            d15, d5 = datos_fx.fx_dukas(par, pd.Timestamp("2025-09-01", tz="UTC"), log=lg.append)
+            print("\n".join(lg), flush=True)
+            if d15 is None:
+                continue
+            spr = float(d15.close.median()) * 0.0001
+            M = v2.preparar(d15, spr)
+            if LTF:
+                M["LTF"] = menor(d5, M, spr)
+            grupos["FOREX"][par] = M
+        for gn, datos in grupos.items():
+            if not datos:
+                continue
+            for modo in ("sin confirmación", "DÍA MSS 2R", "LTF MSS ≤8 2R", "DÍA LTF MSS 2R", "DÍA LTF MSS"):
+                dd = {k: v for k, v in datos.items() if "LTF" in v or "LTF" not in modo}
+                examen(f"{gn} · CRT v2 (SL con respeto + estructura 4H/1H)", dd, v2.GRID, v2.BASE, v2.senales,
+                       e15.correr, v2.CORTE, [], modo)
+                for et, regla in (("LO QUE CORRE HOY (C2)", v2.ACTUAL),
+                                  ("solo SL con respeto", ("2D", "tendencia diaria", "opuesto (DOL)", "último alto 10")),
+                                  ("solo estructura 4H + 1H", ("2D", "estructura 4H + 1H en zona", "opuesto (DOL)",
+                                                               "tras el barrido"))):
+                    tot = []
+                    for m, M in dd.items():
+                        e, Mc = aplicar(M, v2.senales(M, *regla), modo)
+                        tot += [(m,) + x for x in e15.correr(Mc, e) if INI_AÑO <= pd.Timestamp(x[0]) < FIN_AÑO]
+                    print(f"   ⚖️ {et}: {e15.linea(tot)}")
     elif ESTUDIO == "streetpips":                           # CRT estilo StreetPips (killzones, vela 2 cierra dentro, FVG)
         import datos_fx
         import estudio_crt_sp as sp_

@@ -3,12 +3,14 @@
 // 📦 CRT DE LA JEFA · rango + barrido + cierre dentro + MSS (misma lógica que el bot de Telegram)
 //  1 · RANGO     : máximo y mínimo de la vela madre ANTERIOR (4H, 12H, 1D o 2D).
 //  2 · BIAS      : la vela actual barre UN extremo (saca la liquidez) → se va hacia el lado contrario.
-//                  Opcional: a favor de la tendencia diaria (cierre de ayer vs EMA 20 diaria).
+//                  Dirección: estructura de 4H (bajista → solo ventas). Compras contra 4H SOLO si la estructura de
+//                  1H cambió a alcista y el barrido llegó al último mínimo de 4H (zona de rechazo). Y al revés.
 //  3 · ENTRADA   : vuelve a cerrar DENTRO del rango (una vela del gráfico, o la vela madre completa).
 //                  Aviso "⏳ NO entres todavía".
 //  4 · CONFIRMAR : MSS = una vela cierra más allá del último máximo/mínimo antes del extremo del barrido.
 //                  Se espera con PACIENCIA hasta que termine la vela madre; si barre más, el extremo se corre.
-//  SL tras la mecha del barrido · TP 1:2, 50 % del rango o extremo opuesto (DOL).
+//  SL con RESPETO: encima del último alto (venta) / debajo del último bajo (compra) más allá del barrido, por si el
+//  precio va a tomar esa liquidez antes de moverse · TP 1:2, 50 % del rango o extremo opuesto (DOL).
 //  Úsalo en 15m (MSS = 12 velas) o en 5m (MSS = 36 velas). No repinta: las señales valen al CIERRE de la vela.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 indicator("CRT de la jefa · rango + barrido + MSS", "CRT jefa", overlay = true, max_lines_count = 500, max_labels_count = 500)
@@ -19,7 +21,10 @@ rangoTF  = input.timeframe("2D", "Vela madre (rango)", options = ["240", "720", 
 gatillo  = input.string("Vela del gráfico cierra dentro", "Cierre dentro del rango",
      options = ["Vela del gráfico cierra dentro", "Vela madre cierra dentro"], group = grpR)
 grpB     = "2 · Bias y filtros"
-usarTend = input.bool(true, "A favor de la tendencia diaria (EMA 20 del día anterior)", group = grpB)
+biasModo = input.string("Estructura 4H (+1H en zona de rechazo)", "Dirección (bias)",
+     options = ["Estructura 4H (+1H en zona de rechazo)", "Tendencia diaria (EMA 20)", "Sin filtro"], group = grpB,
+     tooltip = "4H bajista → solo ventas. Compras solo si la estructura de 1H cambió a alcista Y el barrido llegó al último mínimo de 4H (zona de rechazo). Al revés para 4H alcista.")
+pivEst   = input.int(3, "Velas a cada lado para los altos/bajos de 4H y 1H", minval = 1, group = grpB)
 usarKZ   = input.bool(false, "Solo si el barrido es en killzone (Londres 2-5 · NY 7-11, hora NY)", group = grpB)
 usarFVG  = input.bool(false, "Exigir FVG después del barrido", group = grpB)
 grpC     = "3 · Confirmación"
@@ -27,7 +32,12 @@ usarMSS  = input.bool(true, "Esperar MSS antes de entrar", group = grpC)
 mssN     = input.int(12, "MSS: velas antes del extremo", minval = 2, tooltip = "15m → 12 · 5m → 36", group = grpC)
 grpG     = "4 · Gestión"
 tpModo   = input.string("1:2", "Objetivo", options = ["1:2", "50 % del rango", "Extremo opuesto (DOL)"], group = grpG)
-slATR    = input.float(0.1, "SL: ATR más allá de la mecha", minval = 0, step = 0.05, group = grpG)
+slModo   = input.string("Encima del último alto (respeto)", "Stop loss",
+     options = ["Encima del último alto (respeto)", "Tras la mecha del barrido"], group = grpG,
+     tooltip = "Respeto: el SL va más allá del último alto (venta) o bajo (compra) que quedó por encima del barrido, por si el precio va a tomar esa liquidez antes de moverse.")
+pivSL    = input.int(10, "Velas a cada lado para el último alto/bajo", minval = 2, tooltip = "15m → 10 · 5m → 30", group = grpG)
+maxSL    = input.float(0.5, "SL respeto: máximo lejos (fracción del rango)", minval = 0.05, step = 0.05, group = grpG)
+slATR    = input.float(0.1, "SL: ATR de margen", minval = 0, step = 0.05, group = grpG)
 largo    = input.int(30, "Largo de las líneas de la operación (velas)", minval = 5, group = grpG)
 verKZ    = input.bool(true, "Pintar las killzones", group = grpG)
 
@@ -35,6 +45,61 @@ verKZ    = input.bool(true, "Pintar las killzones", group = grpG)
 [h1, l1] = request.security(syminfo.tickerid, rangoTF, [high[1], low[1]], lookahead = barmerge.lookahead_on)
 [cD, eD] = request.security(syminfo.tickerid, "D", [close[1], ta.ema(close, 20)[1]], lookahead = barmerge.lookahead_on)
 tend     = cD > eD ? 1 : cD < eD ? -1 : 0
+
+// Estructura (altos y bajos confirmados): 1 alcista · -1 bajista. Cambia cuando una vela CIERRA más allá del último
+// alto (o bajo). También devuelve el último bajo y alto de esa temporalidad (zonas de rechazo).
+estructura(int n) =>
+    ph = ta.pivothigh(high, n, n)
+    pl = ta.pivotlow(low, n, n)
+    var float ultH = na
+    var float ultL = na
+    var float zH   = na
+    var float zL   = na
+    var int   est  = 0
+    if not na(ph)
+        ultH := ph
+        zH   := ph
+    if not na(pl)
+        ultL := pl
+        zL   := pl
+    if not na(ultH) and close > ultH
+        est  := 1
+        ultH := na
+    if not na(ultL) and close < ultL
+        est  := -1
+        ultL := na
+    [est[1], zL[1], zH[1]]
+[e4, z4L, z4H] = request.security(syminfo.tickerid, "240", estructura(pivEst), lookahead = barmerge.lookahead_on)
+[e1, z1L, z1H] = request.security(syminfo.tickerid, "60", estructura(pivEst), lookahead = barmerge.lookahead_on)
+
+// Últimos altos y bajos del gráfico (para el SL con respeto)
+phG = ta.pivothigh(high, pivSL, pivSL)
+plG = ta.pivotlow(low, pivSL, pivSL)
+var array<float> altos = array.new<float>()
+var array<float> bajos = array.new<float>()
+if not na(phG)
+    array.unshift(altos, phG)
+    if array.size(altos) > 60
+        array.pop(altos)
+if not na(plG)
+    array.unshift(bajos, plG)
+    if array.size(bajos) > 60
+        array.pop(bajos)
+
+// el SL: más allá del último alto (venta) / bajo (compra) que está por encima / debajo del barrido
+stopRespeto(int d, float extv, float a, float alto) =>
+    float nivel = na
+    if slModo == "Encima del último alto (respeto)"
+        lista = d == -1 ? altos : bajos
+        if array.size(lista) > 0
+            for i = 0 to array.size(lista) - 1 by 1
+                v = array.get(lista, i)
+                if d == -1 ? v > extv : v < extv
+                    if math.abs(v - extv) <= maxSL * alto  // si está demasiado lejos, se queda tras la mecha
+                        nivel := v
+                    break
+    base = na(nivel) ? extv : nivel
+    base - d * slATR * a
 nuevo    = timeframe.change(rangoTF)
 atr      = ta.atr(14)
 hNY      = hour(time, "America/New_York")
@@ -66,14 +131,20 @@ float entrada   = na
 float sl        = na
 float tp        = na
 
-pasaFiltros(int d, bool kz, bool fv) =>
-    (not usarTend or tend == d) and (not usarKZ or kz) and (not usarFVG or fv)
+permiteDir(int d, float extv) =>
+    switch biasModo
+        "Sin filtro" => true
+        "Tendencia diaria (EMA 20)" => tend == d
+        => e4 == d or (e1 == d and (d == 1 ? extv <= z4L : extv >= z4H))
+
+pasaFiltros(int d, bool kz, bool fv, float extv) =>
+    permiteDir(d, extv) and (not usarKZ or kz) and (not usarFVG or fv)
 
 if nuevo
     aDir := 0                                         // se acabó la paciencia del CRT anterior
     if madre and (sw == 1 or sw == -1)                // la vela madre que terminó barrió UN lado...
         cerroDentro = sw == 1 ? close[1] > L : close[1] < H
-        if cerroDentro and pasaFiltros(sw, kzOk, fvgOk)
+        if cerroDentro and pasaFiltros(sw, kzOk, fvgOk, ext)
             aDir := sw
             aH   := H
             aL   := L
@@ -122,7 +193,7 @@ if (sw == 1 or sw == -1) and bar_index >= barSw + 2
 // 3 · vuelve a cerrar dentro (vela del gráfico)
 if not madre and (sw == 1 or sw == -1)
     if sw == 1 ? close > L : close < H
-        if pasaFiltros(sw, kzOk, fvgOk)
+        if pasaFiltros(sw, kzOk, fvgOk, ext)
             aDir := sw
             aH   := H
             aL   := L
@@ -144,7 +215,7 @@ if aDir != 0
     listo = not usarMSS or (bar_index > aBar and (aDir == 1 ? close > aRef : close < aRef))
     if listo
         entrada := close
-        sl      := aExt - aDir * slATR * atr
+        sl      := stopRespeto(aDir, aExt, atr, aH - aL)
         riesgo  = math.abs(entrada - sl)
         tp      := tpModo == "1:2" ? entrada + aDir * 2 * riesgo : tpModo == "50 % del rango" ? (aH + aL) / 2 : aDir == 1 ? aH : aL
         if (tp - entrada) * aDir > 0 and (entrada - sl) * aDir > 0
