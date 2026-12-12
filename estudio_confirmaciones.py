@@ -431,6 +431,39 @@ def main():
             g = [v for v in cr.GRID if v[0] == rg]
             for modo in modos_r:
                 examen(f"CRT RANGO {rg}", datos, g, (rg,) + cr.BASE[1:], cr.senales, e15.correr, cr.CORTE, [], modo)
+    elif ESTUDIO == "rango_fx":                             # el CRT rango en FOREX (pedido: "también en forex")
+        import datos_fx
+        import estudio_crt_rango as cr
+        TP_FIJO = True
+        datos = {}
+        for par in datos_fx.PARES:
+            lg = []
+            d15 = datos_fx.fx_15m(par, log=lg.append)
+            print("\n".join(lg[-1:]), flush=True)
+            if d15 is None:
+                continue
+            sp = float(d15.close.median()) * 0.0001
+            M = cr.preparar(d15.assign(volume=1.0) if "volume" not in d15 else d15, sp)
+            fuente = lg[-1].split("✅ ")[1].split(" · ")[0].split() if lg and "✅" in lg[-1] else None
+            if LTF and fuente:
+                try:
+                    d5 = datos_fx._bajar(fuente[0], fuente[1], "5m", d15.index[0])
+                    if d5 is not None and len(d5) > 60000:
+                        M["LTF"] = menor(d5, M, sp)
+                        print(f"  {par}: 5m {len(d5)} velas ({fuente[0]})", flush=True)
+                except Exception as ex5:  # noqa: BLE001
+                    print(f"  {par}: sin 5m ({type(ex5).__name__})", flush=True)
+            datos[par] = M
+        print("  pares: " + ", ".join(f"{k}{'' if 'LTF' in v else ' (sin 5m)'}" for k, v in datos.items()), flush=True)
+        ganadora = ("2D", "barrido + tendencia", "regreso al rango", "opuesto (DOL)", "tras el barrido")
+        modos_r = ("sin confirmación", "MSS ≤8", "DÍA MSS", "DÍA MSS 2R", "LTF MSS ≤8", "LTF MSS ≤8 2R", "DÍA LTF MSS",
+                   "DÍA LTF MSS 2R")
+        for rg in cr.RANGOS:
+            g = [v for v in cr.GRID if v[0] == rg]
+            for modo in modos_r:
+                examen(f"FOREX · CRT RANGO {rg} (regla = la ganadora en Oro/BTC/ETH, fijada ANTES de mirar)",
+                       {k: v for k, v in datos.items() if "LTF" in v or "LTF" not in modo}, g,
+                       (rg,) + ganadora[1:], cr.senales, e15.correr, cr.CORTE, [], modo)
     elif ESTUDIO == "zonas":
         import estudio_zonas as ez
         datos = datos_15m(ez.preparar)
