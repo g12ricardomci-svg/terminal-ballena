@@ -23,7 +23,19 @@ usarEMA = input.bool(true, "Solo a favor de la EMA 200 (compras arriba, ventas a
 emaTF   = input.timeframe("", "Temporalidad de la EMA 200 (vacío = la del gráfico)")
 verDesc = input.bool(true, "Mostrar confirmaciones descartadas por R:R (gris)")
 verPan  = input.bool(true, "Mostrar panel de estado")
+ajustes = input.string("Automático (según el mercado)", "Ajustes", options = ["Automático (según el mercado)", "Manual (los de arriba)"])
 tz      = "America/New_York"
+
+// ── AJUSTES AUTOMÁTICOS: detecta el mercado y pone su horario y su R:R mínimo
+tk      = str.upper(syminfo.ticker)
+esOro   = str.contains(tk, "XAU") or str.contains(tk, "GOLD")
+esCrip  = syminfo.type == "crypto" or str.contains(tk, "BTC") or str.contains(tk, "ETH")
+esFX    = syminfo.type == "forex" and not esOro
+auto    = ajustes == "Automático (según el mercado)"
+mercado = esCrip ? "Cripto" : esOro ? "Oro" : esFX ? "Forex" : "Otro"
+// cripto se mueve 24 h · oro, forex y lo demás: Londres + Nueva York (como en el video)
+horarioE = auto ? (esCrip ? "Todo el día" : "Londres + NY (video)") : horario
+rrE      = auto ? (esFX ? 3.0 : 2.0) : rrMin
 
 // ── 1) BIAS DIARIO (velas ya cerradas)
 [dH1, dL1, dC1, dH2, dL2] = request.security(syminfo.tickerid, "D", [high[1], low[1], close[1], high[2], low[2]], lookahead = barmerge.lookahead_on)
@@ -109,7 +121,7 @@ hoyL := nuevoDia ? low : math.min(nz(hoyL, low), low)
 hNY = hour(time, tz)
 mNY = minute(time, tz)
 largo   = velaTF == "H1" ? 60 : 240
-todo    = horario == "Todo el día"
+todo    = horarioE == "Todo el día"
 esApert = mNY == 0 and (velaTF == "H1" ? (todo ? hNY != 16 and hNY != 17 : hNY >= 1 and hNY <= 12) : (hNY == 1 or hNY == 5 or hNY == 9 or (todo and (hNY == 21 or hNY == 13))))
 barrasV = math.max(1, int(largo * 60 / timeframe.in_seconds()))
 atr     = ta.atr(14)
@@ -179,10 +191,10 @@ if wAct
                     sl = wExt - d * slATR * atr
                     r  = math.abs(close - sl)
                     wAct := false
-                    if r > 0 and (wT - close) * d < rrMin * r and verDesc and (not usarEMA or (d > 0 ? close > ema200 : close < ema200))
-                        label.new(bar_index, d > 0 ? low : high, "conf. sin R:R (1:" + str.tostring((wT - close) * d / r, "#.#") + ")", color = color.new(color.gray, 30), textcolor = color.white, style = d > 0 ? label.style_label_up : label.style_label_down, size = size.tiny)
                     aFavor = not usarEMA or (d > 0 ? close > ema200 : close < ema200)
-                    if r > 0 and (wT - close) * d >= rrMin * r and aFavor
+                    if r > 0 and (wT - close) * d < rrE * r and verDesc and aFavor
+                        label.new(bar_index, d > 0 ? low : high, "conf. sin R:R (1:" + str.tostring((wT - close) * d / r, "#.#") + ")", color = color.new(color.gray, 30), textcolor = color.white, style = d > 0 ? label.style_label_up : label.style_label_down, size = size.tiny)
+                    if r > 0 and (wT - close) * d >= rrE * r and aFavor
                         tDir := d
                         tE   := close
                         tSL  := sl
@@ -231,7 +243,7 @@ if esApert and tDir == 0 and wAct
     nVent += 1
 if senal
     nSen += 1
-var table pan = table.new(position.bottom_left, 2, 7, bgcolor = color.new(color.black, 20))
+var table pan = table.new(position.bottom_left, 2, 9, bgcolor = color.new(color.black, 20))
 if verPan and barstate.islast
     hechoHoy = bias > 0 ? hoyH >= T : bias < 0 ? hoyL <= T : false
     tfOk = velaTF == "H1" ? timeframe.in_seconds() <= 300 : timeframe.in_seconds() <= 900
@@ -239,13 +251,17 @@ if verPan and barstate.islast
     table.cell(pan, 1, 0, bias > 0 ? "🟢 compras" : bias < 0 ? "🔴 ventas" : "⚪ sin bias (no se opera)", text_color = color.white)
     table.cell(pan, 0, 1, "TP", text_color = color.white)
     table.cell(pan, 1, 1, na(T) ? "—" : str.tostring(T, format.mintick) + (hechoHoy ? " ✅ ya tocado" : ""), text_color = color.white)
-    table.cell(pan, 0, 2, "Vela vigilada", text_color = color.white)
-    table.cell(pan, 1, 2, wAct ? (w15ok ? "sí · esperando confirmación" : "sí · esperando los 15 min") : "no", text_color = color.white)
-    table.cell(pan, 0, 3, "Velas vigiladas (historia)", text_color = color.white)
-    table.cell(pan, 1, 3, str.tostring(nVent), text_color = color.white)
-    table.cell(pan, 0, 4, "Señales (historia)", text_color = color.white)
-    table.cell(pan, 1, 4, str.tostring(nSen), text_color = color.white)
+    table.cell(pan, 0, 2, "EMA 200", text_color = color.white)
+    table.cell(pan, 1, 2, not usarEMA ? "apagada" : close > ema200 ? "🟢 precio arriba → solo compras" : "🔴 precio abajo → solo ventas", text_color = color.white)
+    table.cell(pan, 0, 3, "Vela vigilada", text_color = color.white)
+    table.cell(pan, 1, 3, wAct ? (w15ok ? "sí · esperando confirmación" : "sí · esperando los 15 min") : "no", text_color = color.white)
+    table.cell(pan, 0, 4, "Velas vigiladas (historia)", text_color = color.white)
+    table.cell(pan, 1, 4, str.tostring(nVent), text_color = color.white)
+    table.cell(pan, 0, 5, "Señales (historia)", text_color = color.white)
+    table.cell(pan, 1, 5, str.tostring(nSen), text_color = color.white)
     table.cell(pan, 0, 6, "Señales por día", text_color = color.white)
     table.cell(pan, 1, 6, str.tostring(float(nSen) / math.max(nDias, 1), "#.##") + " · modo: " + biasM, text_color = color.white)
-    table.cell(pan, 0, 5, "Temporalidad", text_color = color.white)
-    table.cell(pan, 1, 5, tfOk ? "✅ correcta" : "⚠️ usa 5m (H1) o 15m (H4)", text_color = color.white)
+    table.cell(pan, 0, 7, "Temporalidad", text_color = color.white)
+    table.cell(pan, 1, 7, tfOk ? "✅ correcta" : "⚠️ usa 5m (H1) o 15m (H4)", text_color = color.white)
+    table.cell(pan, 0, 8, "Mercado detectado", text_color = color.white)
+    table.cell(pan, 1, 8, mercado + " · " + horarioE + " · R:R ≥ 1:" + str.tostring(rrE, "#.#") + (auto ? " (automático)" : " (manual)"), text_color = color.white)
