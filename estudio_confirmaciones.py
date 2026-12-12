@@ -101,7 +101,10 @@ def confirmar(M, ent, modo):
             r0, r1 = abs(c[i] - sl), abs(c[j] - sl)
             if r0 <= 0 or r1 <= 0:
                 continue
-            out.append((j, d, sl, c[j] + d * abs(tp - c[i]) / r0 * r1, max(maxb - (j - i), 1), sL, sC))
+            tpj = tp if TP_FIJO else c[j] + d * abs(tp - c[i]) / r0 * r1   # DOL: el objetivo es un NIVEL fijo
+            if (tpj - c[j]) * d <= 0:
+                continue
+            out.append((j, d, sl, tpj, max(maxb - (j - i), 1), sL, sC))
     return out
 
 
@@ -169,7 +172,7 @@ def confirmar_ltf(MH, ML, ent, modo):
             out.append((j, d, sl2, mid, lejos, max(maxb * q - (j - k0), 1), tpm))
         else:
             _, _, _, tp, maxb, _, _ = x
-            if corto:
+            if corto or TP_FIJO:
                 tp2 = tp
             else:
                 r0, r1 = abs(MH["c"][i] - sl), abs(e - sl)
@@ -180,6 +183,10 @@ def confirmar_ltf(MH, ML, ent, modo):
                 continue
             out.append((j, d, sl2, tp2, max(maxb * q - (j - k0), 1), None, None))
     return out
+
+
+TP_FIJO = False          # True (estudio DOL): el objetivo es la liquidez (un nivel), no un múltiplo de R
+RR_MIN = 1.0             # con TP_FIJO: tras confirmar, el DOL debe quedar al menos a 1:1
 
 
 def a2r(M, e):
@@ -194,12 +201,20 @@ def a2r(M, e):
 def aplicar(M, e, modo):
     """Cualquier modo → (entradas, velas donde se simula)."""
     if modo.startswith("LTF"):
-        return confirmar_ltf(M, M["LTF"], e, modo), M["LTF"]
+        ee = confirmar_ltf(M, M["LTF"], e, modo)
+        return (rr_min(M["LTF"], ee) if TP_FIJO and "2R" not in modo else ee), M["LTF"]
     if not modo.startswith("sin confirmación"):
         e = confirmar(M, e, modo)
     if "2R" in modo:
         e = a2r(M, e)
+    elif TP_FIJO:
+        e = rr_min(M, e)
     return e, M
+
+
+def rr_min(M, e):
+    c = M["c"]
+    return [x for x in e if abs(x[3] - c[x[0]]) >= RR_MIN * abs(c[x[0]] - x[2]) > 0]
 
 
 def correr_conf(M, e, modo, fc=e15.correr):
@@ -318,6 +333,14 @@ def main():
         for modo in MODOS_CRT:
             examen("CRT DEL PROFESOR (todos los mercados juntos)", datos, cp.GRID, cp.BASE, cp.senales, e15.correr,
                    cp.CORTE, [], modo)
+    elif ESTUDIO == "dol":                                  # CRT con BIAS + DOL (pedido 12-dic-2026)
+        import estudio_crt_dol as cd
+        global TP_FIJO
+        TP_FIJO = True
+        datos = datos_15m(cd.preparar)
+        for modo in MODOS_CRT:
+            examen("CRT BIAS + DOL (todos los mercados juntos)", datos, cd.GRID, cd.BASE, cd.senales, e15.correr,
+                   cd.CORTE, [], modo)
     elif ESTUDIO == "zonas":
         import estudio_zonas as ez
         datos = datos_15m(ez.preparar)
