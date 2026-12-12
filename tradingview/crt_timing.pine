@@ -183,6 +183,22 @@ var float hoyL = na
 hoyH := nuevoDia ? high : math.max(nz(hoyH, high), high)
 hoyL := nuevoDia ? low : math.min(nz(hoyL, low), low)
 
+// ── PROBABILIDAD DE LLEGAR AL TP HOY (idea de Level Radar [GBB]: ley de toque de paseo aleatorio)
+// escala = rango diario medio de 10 días × raíz del tiempo que le queda al día (cierra a las 17:00 NY)
+// prob = 2 × (1 − Φ(1,596 · distancia / escala)). Solo dice si es probable que llegue, no la dirección.
+rngD = request.security(syminfo.tickerid, "D", ta.sma(high - low, 10)[1], lookahead = barmerge.lookahead_on)
+probToque(float nivel) =>
+    float res = na
+    if not na(nivel) and not na(rngD) and rngD > 0
+        int minNY = hour(time_close, "America/New_York") * 60 + minute(time_close, "America/New_York")
+        float quedan = ((17 * 60 - minNY) + 1440) % 1440
+        float esc = rngD * math.sqrt(math.max(quedan, 1) / 1440.0)
+        float u = 1.596 * math.abs(nivel - close) / esc / math.sqrt(2.0)
+        float k = 1.0 / (1.0 + 0.3275911 * u)
+        res := k * (0.254829592 + k * (-0.284496736 + k * (1.421413741 + k * (-1.453152027 + k * 1.061405429)))) * math.exp(-u * u)
+    res
+pctTxt(float pr) => na(pr) ? "—" : str.tostring(math.round(pr * 100)) + "%"
+
 // ── 2) TIMING (velas de H1 / H4 en hora NY)
 hNY = hour(time, tz)
 mNY = minute(time, tz)
@@ -286,7 +302,7 @@ if tDir != 0 and not senal
         tDir := 0
 
 if senal
-    txt = (tDir > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " CRT timing\nE " + str.tostring(tE, format.mintick) + "\nSL " + str.tostring(tSL, format.mintick) + "\nTP " + str.tostring(tTP, format.mintick) + " (1:" + str.tostring(math.abs(tTP - tE) / tR, "#.#") + ")"
+    txt = (tDir > 0 ? "🟢 COMPRA" : "🔴 VENTA") + " CRT timing\nE " + str.tostring(tE, format.mintick) + "\nSL " + str.tostring(tSL, format.mintick) + "\nTP " + str.tostring(tTP, format.mintick) + " (1:" + str.tostring(math.abs(tTP - tE) / tR, "#.#") + ")" + "\nProb. de llegar hoy: " + pctTxt(probToque(tTP))
     label.new(bar_index, tDir > 0 ? low : high, txt, color = tDir > 0 ? color.new(color.green, 0) : color.new(color.red, 0), textcolor = color.white, style = tDir > 0 ? label.style_label_up : label.style_label_down, size = size.small)
     alert(txt, alert.freq_once_per_bar_close)
 
@@ -312,7 +328,7 @@ if verPan and barstate.islast
     table.cell(pan, 0, 0, "Bias hoy", text_color = color.white)
     table.cell(pan, 1, 0, esRango ? rTipo : bias > 0 ? "🟢 compras" : bias < 0 ? "🔴 ventas" : "⚪ sin bias (no se opera)", text_color = color.white)
     table.cell(pan, 0, 1, "TP", text_color = color.white)
-    table.cell(pan, 1, 1, na(T) ? ((esTend or esRango) and bias != 0 ? "1:3 fijo (no hay nivel por delante)" : "—") : str.tostring(T, format.mintick) + (hechoHoy ? " ✅ ya tocado" : ""), text_color = color.white)
+    table.cell(pan, 1, 1, na(T) ? ((esTend or esRango) and bias != 0 ? "1:3 fijo (no hay nivel por delante)" : "—") : str.tostring(T, format.mintick) + (hechoHoy ? " ✅ ya tocado" : " · prob. hoy " + pctTxt(probToque(T))), text_color = color.white)
     table.cell(pan, 0, 2, "EMA 200", text_color = color.white)
     table.cell(pan, 1, 2, not usarEMA ? "apagada" : arribaEMA ? "🟢 arriba (" + emaM + ") → solo compras" : abajoEMA ? "🔴 abajo (" + emaM + ") → solo ventas" : "⚪ mezclada → no se opera", text_color = color.white)
     table.cell(pan, 0, 3, "Vela vigilada", text_color = color.white)
