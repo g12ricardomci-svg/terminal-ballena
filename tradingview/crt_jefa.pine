@@ -11,6 +11,8 @@
 //                  Se espera con PACIENCIA hasta que termine la vela madre; si barre más, el extremo se corre.
 //  SL con RESPETO: encima del último alto (venta) / debajo del último bajo (compra) más allá del barrido, por si el
 //  precio va a tomar esa liquidez antes de moverse · TP 1:2, 50 % del rango o extremo opuesto (DOL).
+//  GESTIÓN: a favor del 4H → se deja correr (sin TP; al ir +1R el SL sube detrás de cada bajo/alto) · contra el 4H →
+//  TP y el SL pasa a la entrada al ir 1R. La línea roja "SL vivo" muestra dónde va el stop en cada momento.
 //  Úsalo en 15m (MSS = 12 velas) o en 5m (MSS = 36 velas). No repinta: las señales valen al CIERRE de la vela.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 indicator("CRT de la jefa · rango + barrido + MSS", "CRT jefa", overlay = true, max_lines_count = 500, max_labels_count = 500)
@@ -40,6 +42,11 @@ maxSL    = input.float(0.5, "SL respeto: máximo lejos (fracción del rango)", m
 slATR    = input.float(0.1, "SL: ATR de margen", minval = 0, step = 0.05, group = grpG)
 largo    = input.int(30, "Largo de las líneas de la operación (velas)", minval = 5, group = grpG)
 verKZ    = input.bool(true, "Pintar las killzones", group = grpG)
+grpM     = "5 · Gestión de la operación"
+gestion  = input.bool(true, "A favor del 4H: dejar correr · contra el 4H: asegurar en la entrada", group = grpM)
+beR      = input.float(1.0, "Contra el 4H: SL a la entrada al ir (R)", minval = 0.25, step = 0.25, group = grpM)
+pivTr    = input.int(3, "A favor: velas a cada lado de los bajos/altos para subir el SL", minval = 1,
+     tooltip = "15m → 3 · 5m → 9. Empieza a subir el SL cuando la operación va +1R.", group = grpM)
 
 // ── Datos (sin mirar el futuro) ─────────────────────────────────────────────────────────────────────────────
 [h1, l1] = request.security(syminfo.tickerid, rangoTF, [high[1], low[1]], lookahead = barmerge.lookahead_on)
@@ -124,6 +131,18 @@ var float aL    = na
 var float aExt  = na
 var float aRef  = na
 var int   aBar  = 0
+var bool  aAf   = true
+// ── Estado: operación en curso (gestión) ──────────────────────────────────────────────────────────────────────
+var int   tDir  = 0
+var float tE    = na
+var float tSL   = na
+var float tTP   = na
+var float tR    = na
+var bool  tCorre  = false
+var bool  tActivo = false
+var int   tBar  = 0
+pTrL = ta.pivotlow(low, pivTr, pivTr)
+pTrH = ta.pivothigh(high, pivTr, pivTr)
 
 armadoAhora     = false
 confirmadoAhora = false
@@ -150,6 +169,7 @@ if nuevo
             aL   := L
             aExt := ext
             aRef := ref
+            aAf  := biasModo == "Tendencia diaria (EMA 20)" ? true : e4 == sw
             aBar := bar_index - 1
             armadoAhora := true
     H     := h1
@@ -199,9 +219,42 @@ if not madre and (sw == 1 or sw == -1)
             aL   := L
             aExt := ext
             aRef := ref
+            aAf  := biasModo == "Tendencia diaria (EMA 20)" ? true : e4 == sw
             aBar := bar_index
             armadoAhora := true
         sw := 9
+
+// 5 · gestión de la operación abierta (el SL movido vale desde la vela siguiente)
+if tDir != 0 and bar_index > tBar
+    golpeSL = tDir == 1 ? low <= tSL : high >= tSL
+    golpeTP = not tCorre and not na(tTP) and (tDir == 1 ? high >= tTP : low <= tTP)
+    if golpeSL or golpeTP
+        rFin = golpeSL ? tDir * (tSL - tE) / tR : math.abs(tTP - tE) / tR
+        txtF = golpeTP ? "✅ TP" : rFin > 0.05 ? "✅ SL subido" : rFin > -0.5 ? "🟰 en cero" : "❌ SL"
+        label.new(bar_index, tDir == 1 ? high : low, str.format("{0} · {1}R", txtF, str.tostring(rFin, "#.##")),
+             color = rFin > 0.05 ? color.green : rFin > -0.5 ? color.gray : color.red, textcolor = color.white,
+             style = tDir == 1 ? label.style_label_down : label.style_label_up, size = size.small)
+        alert(str.format("📦 CRT {0} cerró: {1} · {2}R", syminfo.ticker, txtF, str.tostring(rFin, "#.##")), alert.freq_once_per_bar_close)
+        tDir := 0
+    else
+        fav = tDir == 1 ? high - tE : tE - low
+        if not tCorre and not tActivo and fav >= beR * tR
+            tActivo := true
+            tSL     := tE
+            label.new(bar_index, tDir == 1 ? low : high, "🔒 SL a la entrada", color = color.new(color.blue, 10),
+                 textcolor = color.white, style = tDir == 1 ? label.style_label_up : label.style_label_down, size = size.small)
+            alert(str.format("🔒 CRT {0}: ya va {1}R a favor → MUEVE EL SL A LA ENTRADA ({2})", syminfo.ticker,
+                 str.tostring(beR), str.tostring(tE, format.mintick)), alert.freq_once_per_bar_close)
+        if tCorre
+            tActivo := tActivo or fav >= tR
+            nuevoSL = tDir == 1 ? pTrL : pTrH
+            if tActivo and not na(nuevoSL) and (tDir == 1 ? nuevoSL > tSL : nuevoSL < tSL)
+                tSL := nuevoSL
+                label.new(bar_index, tDir == 1 ? low : high, "⬆️ SL " + str.tostring(tSL, format.mintick),
+                     color = color.new(color.teal, 10), textcolor = color.white,
+                     style = tDir == 1 ? label.style_label_up : label.style_label_down, size = size.tiny)
+                alert(str.format("🏃 CRT {0}: déjala correr · SUBE EL SL a {1} ({2}R asegurados)", syminfo.ticker,
+                     str.tostring(tSL, format.mintick), str.tostring(tDir * (tSL - tE) / tR, "#.##")), alert.freq_once_per_bar_close)
 
 // 4 · confirmación MSS (con paciencia hasta el fin de la vela madre)
 if aDir != 0
@@ -223,6 +276,18 @@ if aDir != 0
         aDir := 0                                     // una sola entrada por CRT (o se descarta si el TP ya no queda por delante)
 
 dirOp = confirmadoAhora ? (tp > entrada ? 1 : -1) : 0
+corre = gestion and aAf
+if confirmadoAhora
+    tDir    := dirOp
+    tE      := entrada
+    tSL     := sl
+    tTP     := tp
+    tR      := math.abs(entrada - sl)
+    tCorre  := corre
+    tActivo := false
+    tBar    := bar_index
+plot(tDir != 0 ? tSL : na, "SL vivo", color.new(color.red, 0), 2, plot.style_linebr)
+plot(tDir != 0 and not tCorre ? tTP : na, "TP", color.new(color.green, 0), 2, plot.style_linebr)
 
 // ── Dibujo ──────────────────────────────────────────────────────────────────────────────────────────────────
 plot(nuevo ? na : H, "Máximo del rango", color.new(color.blue, 0), 2, plot.style_linebr)
@@ -241,15 +306,15 @@ if armadoAhora and usarMSS
 if confirmadoAhora
     col = dirOp == 1 ? color.green : color.red
     label.new(bar_index, dirOp == 1 ? low : high,
-         str.format("✔️ CRT CONFIRMADO · {0}\nEntrada {1}\nSL {2}\nTP {3}", dirOp == 1 ? "COMPRA" : "VENTA",
-         str.tostring(entrada, format.mintick), str.tostring(sl, format.mintick), str.tostring(tp, format.mintick)),
+         str.format("✔️ CRT CONFIRMADO · {0}\nEntrada {1}\nSL {2}\n{3}", dirOp == 1 ? "COMPRA" : "VENTA",
+         str.tostring(entrada, format.mintick), str.tostring(sl, format.mintick),
+         corre ? "🏃 A favor del 4H: DÉJALA CORRER" : "TP " + str.tostring(tp, format.mintick) + (gestion ? "\n🔒 Contra el 4H: SL a la entrada al ir " + str.tostring(beR) + "R" : "")),
          color = col, textcolor = color.white, style = dirOp == 1 ? label.style_label_up : label.style_label_down)
     line.new(bar_index, entrada, bar_index + largo, entrada, color = color.white, width = 2)
-    line.new(bar_index, sl, bar_index + largo, sl, color = color.red, width = 2)
-    line.new(bar_index, tp, bar_index + largo, tp, color = color.green, width = 2)
-    alert(str.format("✔️ CRT CONFIRMADO {0} en {1} · entrada {2} · SL {3} · TP {4}", dirOp == 1 ? "COMPRA" : "VENTA",
+    line.new(bar_index, sl, bar_index + largo, sl, color = color.new(color.red, 60), width = 1, style = line.style_dashed)
+    alert(str.format("✔️ CRT CONFIRMADO {0} en {1} · entrada {2} · SL {3} · {4}", dirOp == 1 ? "COMPRA" : "VENTA",
          syminfo.ticker, str.tostring(entrada, format.mintick), str.tostring(sl, format.mintick),
-         str.tostring(tp, format.mintick)), alert.freq_once_per_bar_close)
+         corre ? "A FAVOR del 4H: déjala correr (sin TP)" : "TP " + str.tostring(tp, format.mintick)), alert.freq_once_per_bar_close)
 
 alertcondition(confirmadoAhora and dirOp == 1, "CRT confirmado · COMPRA", "✔️ CRT CONFIRMADO · COMPRA en {{ticker}} ({{close}})")
 alertcondition(confirmadoAhora and dirOp == -1, "CRT confirmado · VENTA", "✔️ CRT CONFIRMADO · VENTA en {{ticker}} ({{close}})")
