@@ -272,6 +272,8 @@ def a2r(M, e):
 def aplicar(M, e, modo):
     """Cualquier modo → (entradas, velas donde se simula)."""
     if modo.startswith("DÍA"):
+        if "LTF" in modo and M.get("LTF") is None:        # sin velas menores (ej. Tortugas diario): no aplica
+            return [], M
         ee = confirmar_dia(M, M.get("LTF"), e, modo)
         Mc = M["LTF"] if "LTF" in modo else M
         return (rr_min(Mc, ee) if TP_FIJO and "2R" not in modo else ee), Mc

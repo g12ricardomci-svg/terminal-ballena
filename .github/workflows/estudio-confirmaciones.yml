@@ -19,11 +19,13 @@ jobs:
       matrix:
         # 8ª vuelta (12-dic-2026): el CRT esperando la confirmación durante TODO el día (DIA=1). Las vueltas
         # anteriores (todas las estrategias, 2026, LTF 0/1) quedaron en los registros de las corridas previas.
-        include:
-          - {estudio: dol, ltf: "1", dia: "1"}
-          - {estudio: profe, ltf: "1", dia: "1"}
-          - {estudio: crt_amd, ltf: "1", dia: "1"}
-          - {estudio: zonas, ltf: "1", dia: "1"}
+        include:                     # 9ª vuelta: la paciencia (todo el día) en TODAS las técnicas
+          - {estudio: velez, ltf: "1", dia: "1"}
+          - {estudio: dennis, ltf: "1", dia: "1"}
+          - {estudio: familias15, ltf: "1", dia: "1"}
+          - {estudio: validadas, ltf: "1", dia: "1"}
+          - {estudio: escaner, ltf: "0", dia: "1"}
+          - {estudio: tortugas, ltf: "0", dia: "1"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
