@@ -29,8 +29,7 @@ LTF = os.environ.get("LTF") == "1"
 SOLO_AÑO = os.environ.get("SOLO_2026") == "1"
 INI_AÑO, MITAD_AÑO = pd.Timestamp("2026-01-01", tz="UTC"), pd.Timestamp("2026-07-01", tz="UTC")
 FIN_AÑO = pd.Timestamp.now(tz="UTC").normalize()      # "de enero hasta AYER": se corta a las 00:00 UTC de hoy
-T_AÑO = [("ENE-JUN 2026", INI_AÑO, MITAD_AÑO), ("CIEGO JUL 2026-AYER", MITAD_AÑO, FIN_AÑO),
-         ("TODO 2026 (ENE-AYER)", INI_AÑO, FIN_AÑO)]
+T_AÑO = [("2026 (1-ENE a AYER)", INI_AÑO, FIN_AÑO)]   # sin examen ciego (pedido: "quita examen a ciegas")
 if LTF:                                               # 4ª vuelta: confirmación en 5m (señal 15m) / 15m (señal 1H)
     MODOS = ("sin confirmación", "LTF fuerte ≤4", "LTF fuerte ≤4 SL corto", "LTF MSS ≤4", "LTF MSS ≤4 SL corto")
     MODOS_CRT = MODOS
@@ -185,10 +184,10 @@ def menor(df_l, MH, sp):
 def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo=30):
     viejo = lambda o: [x for x in o if pd.Timestamp(x[1]) < corte]
     nuevo = lambda o: [x for x in o if pd.Timestamp(x[1]) >= corte]
-    if SOLO_AÑO:                                       # solo 2026: hermanas en ene-jun, examen ciego jul-hoy
-        corte, minimo = MITAD_AÑO, min(minimo, 15)
-        viejo = lambda o: [x for x in o if INI_AÑO <= pd.Timestamp(x[1]) < MITAD_AÑO]
-        nuevo = lambda o: [x for x in o if MITAD_AÑO <= pd.Timestamp(x[1]) < FIN_AÑO]
+    if SOLO_AÑO:                                       # solo 2026, de enero a ayer, todo junto, sin examen ciego
+        minimo = min(minimo, 15)
+        viejo = lambda o: [x for x in o if INI_AÑO <= pd.Timestamp(x[1]) < FIN_AÑO]
+        nuevo = lambda o: []
     res = {}
     for v in grid:
         res[v] = []
@@ -211,14 +210,21 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
     gana = np.nanmean(exps > 0) * 100 if np.isfinite(exps).any() else 0.0
     print(f"\n▶ {nombre} · {modo.upper()}")
     if base is not None:
-        print(f"   📘 {'ene-jun 2026' if SOLO_AÑO else 'viejo'} · regla tal cual: {e15.linea(viejo(res[base]))}")
-        if SOLO_AÑO:
-            print(f"   📅 TODO 2026 (enero-ayer) · regla tal cual: {e15.linea(viejo(res[base]) + nuevo(res[base]))}")
+        print(f"   📘 {'2026 (enero-ayer)' if SOLO_AÑO else 'viejo'} · regla tal cual: {e15.linea(viejo(res[base]))}")
     print(f"   🏔️ {len(grid)} hermanas: {np.isfinite(exps).sum()} con ≥{minimo} operaciones · ganan {gana:.0f}% · "
           f"mediana {np.nanmedian(exps):+.3f}R")
     tabla.sort(key=lambda x: -np.nan_to_num(x[0], nan=-9))
     for e, nn, v in tabla[:3]:
         print(f"      {str(v):<90} n={nn:<5} {e:+.3f}R")
+    if SOLO_AÑO:                                       # sin examen ciego: veredicto y detalle por mercado
+        print(f"   {'✅ PASA' if gana >= 60 else '❌ NO PASA'} (≥ 60 % de hermanas deben ganar en 2026)")
+        for et, v in ((("regla tal cual", base),) if base is not None else ()) + ((f"mejor hermana {tabla[0][2]}",
+                                                                                   tabla[0][2]),):
+            if len(datos) > 1:
+                print(f"   · {et}:")
+                for m in datos:
+                    print(f"         {m:<10} {e15.linea([x for x in viejo(res[v]) if x[0] == m])}")
+        return gana
     if gana < 60:
         print(f"   ❌ DESCARTADA (menos del 60 % de hermanas gana) · sin valor de examen, tal cual en lo nuevo → "
               f"{e15.linea(nuevo(res[base if base is not None else tabla[0][2]]))}")
