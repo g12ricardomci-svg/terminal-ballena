@@ -469,7 +469,7 @@ def main():
         ganadora = ("2D", "barrido + tendencia", "regreso al rango", "opuesto (DOL)", "tras el barrido")
         modos_r = ("sin confirmación", "MSS ≤8", "DÍA MSS", "DÍA MSS 2R", "LTF MSS ≤8", "LTF MSS ≤8 2R", "DÍA LTF MSS",
                    "DÍA LTF MSS 2R")
-        for rg in cr.RANGOS:
+        for rg in [r for r in cr.RANGOS if r in os.environ.get("RANGOS", ",".join(cr.RANGOS)).split(",")]:
             g = [v for v in cr.GRID if v[0] == rg]
             for modo in modos_r:
                 examen(f"FOREX · CRT RANGO {rg} (regla = la ganadora en Oro/BTC/ETH, fijada ANTES de mirar)",

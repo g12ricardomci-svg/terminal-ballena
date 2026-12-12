@@ -20,11 +20,11 @@ jobs:
         # 8ª vuelta (12-dic-2026): el CRT esperando la confirmación durante TODO el día (DIA=1). Las vueltas
         # anteriores (todas las estrategias, 2026, LTF 0/1) quedaron en los registros de las corridas previas.
         include:                     # 10ª vuelta: CRT con el procedimiento del usuario (rango 4H/12H/1D/2D)
-          - {estudio: streetpips, ltf: "1", dia: "0"}  # 12ª: CRT estilo StreetPips (la 11ª, rango_fx con Dukascopy, sigue en su corrida)
+          - {estudio: rango_fx, ltf: "1", dia: "0"}  # 13ª: forex 2D con Dukascopy SIN huecos (12ª StreetPips: en su corrida)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
-      - run: FX_DUKAS=1 DIA=${{ matrix.dia }} SOLO_2026=1 LTF=${{ matrix.ltf }} R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py
+      - run: RANGOS=2D FX_DUKAS=1 DIA=${{ matrix.dia }} SOLO_2026=1 LTF=${{ matrix.ltf }} R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py

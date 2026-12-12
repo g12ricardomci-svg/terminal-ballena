@@ -98,7 +98,7 @@ def _dukas_dia(sim, punto, dia):
     import urllib.request
     url = (f"https://datafeed.dukascopy.com/datafeed/{sim}/{dia.year}/{dia.month - 1:02d}/{dia.day:02d}/"
            "BID_candles_min_1.bi5")
-    for intento in range(4):
+    for intento in range(8):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}),
                                         timeout=30) as r:
@@ -107,7 +107,7 @@ def _dukas_dia(sim, punto, dia):
         except Exception as e:  # noqa: BLE001
             if getattr(e, "code", None) == 404:
                 return None
-            time.sleep(1 + 2 * intento)
+            time.sleep(2 + 3 * intento)          # Dukascopy limita las descargas rápidas: paciencia
     else:
         return None
     if not raw:
@@ -129,8 +129,12 @@ def dukas_1m(par, desde, hasta=None, log=print):
     sim, punto = DUKAS[par]
     hasta = hasta or pd.Timestamp.now(tz="UTC").normalize() - pd.Timedelta(days=1)
     dias = [x for x in pd.date_range(desde.normalize(), hasta, freq="D") if x.weekday() != 5]   # sábado no hay
-    with ThreadPoolExecutor(8) as ex:
-        partes = [p for p in ex.map(lambda x: _dukas_dia(sim, punto, x), dias) if p is not None and len(p)]
+    with ThreadPoolExecutor(3) as ex:
+        todas = list(ex.map(lambda x: _dukas_dia(sim, punto, x), dias))
+    falta = [x for x, p in zip(dias, todas) if (p is None or not len(p)) and x.weekday() < 5
+             and not (x.month == 1 and x.day == 1) and not (x.month == 12 and x.day == 25)]
+    log(f"    {par} · dukascopy: {len(dias) - len(falta)}/{len(dias)} días bajados · faltan {len(falta)} días hábiles")
+    partes = [p for p in todas if p is not None and len(p)]
     if not partes:
         log(f"    {par} · dukascopy: 0 días")
         return None
