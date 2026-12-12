@@ -21,6 +21,11 @@ ESTUDIO = os.environ.get("ESTUDIO", "velez")
 # 2ª vuelta (pedido del usuario: "la confirmación a veces no es inmediata, a veces dura varias velas"): se ESPERA
 MODOS = ("sin confirmación", "fuerte", "fuerte ≤4", "fuerte ≤12")
 MODOS_CRT = MODOS + ("MSS ≤8", "MSS ≤16")
+# 3ª vuelta (pedido del usuario: "con confirmación tiene que ser positivo, algo estás haciendo mal"): tras confirmar, el
+# STOP va DETRÁS de las velas de confirmación (no el de la señal) y el objetivo es el MISMO → riesgo menor, más R por acierto
+if os.environ.get("SL_CORTO") == "1":
+    MODOS = ("sin confirmación", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto", "fuerte ≤12 SL corto")
+    MODOS_CRT = MODOS + ("MSS ≤8 SL corto", "MSS ≤16 SL corto")
 
 
 def confirmar(M, ent, modo):
@@ -28,7 +33,7 @@ def confirmar(M, ent, modo):
     extremo de la vela de la señal; si antes toca el stop, se cancela) · 'MSS ≤N' (CRT: espera hasta N velas a que el
     precio ROMPA LA ESTRUCTURA: cierre más allá del último mínimo/máximo que dejó antes de barrer)."""
     h, l, c = M["h"], M["l"], M["c"]
-    espera = int(modo.split("≤")[1]) if "≤" in modo else 1
+    espera = int(modo.split("≤")[1].split()[0]) if "≤" in modo else 1
     out = []
     for x in ent:
         i, d, sl = x[0], x[1], x[2]
@@ -49,6 +54,22 @@ def confirmar(M, ent, modo):
                 j = k
                 break
         if j is None:
+            continue
+        if "SL corto" in modo:                        # stop DETRÁS de las velas de confirmación (i..j) + 0,1 ATR
+            a_ = M["atr"][j]
+            sl = (l[i:j + 1].min() - 0.1 * a_) if d > 0 else (h[i:j + 1].max() + 0.1 * a_)
+            if (c[j] - sl) * d <= 0.2 * a_:
+                continue
+            if isinstance(x[-1], str):
+                _, _, _, mid, lejos, maxb, tpm = x
+                if (mid - c[j]) * d <= 0:
+                    continue
+                out.append((j, d, sl, mid, lejos, max(maxb - (j - i), 1), tpm))
+            else:                                     # el MISMO objetivo de la señal
+                _, _, _, tp, maxb, sL, sC = x
+                if (tp - c[j]) * d <= 0:
+                    continue
+                out.append((j, d, sl, tp, max(maxb - (j - i), 1), sL, sC))
             continue
         if isinstance(x[-1], str):                                     # CRT AMD: (k, d, sl, mitad, opuesto, maxb, salida)
             _, _, _, mid, lejos, maxb, tpm = x
