@@ -36,6 +36,13 @@ if LTF:                                               # 4ª vuelta: confirmació
     if os.environ.get("R2") == "1":                   # 5ª vuelta (pedido: "el CRT con confirmación en temporalidad
         MODOS_CRT = ("sin confirmación", "sin confirmación 2R", "LTF fuerte ≤4 2R", "LTF MSS ≤4 2R",  # menor 1:2")
                      "LTF MSS ≤8 2R", "LTF MSS ≤4 SL corto 2R", "LTF MSS ≤8 SL corto 2R")
+if os.environ.get("SOLO_2026") == "1":                 # 7ª vuelta (pedido: "todo tipo de confirmación de cada
+    _B = (("LTF suave ≤1", "LTF fuerte ≤1", "LTF fuerte ≤4", "LTF fuerte ≤12", "LTF fuerte ≤1 SL corto",   # estrategia,
+           "LTF fuerte ≤4 SL corto", "LTF fuerte ≤12 SL corto", "LTF MSS ≤4", "LTF MSS ≤8",              # de todas las
+           "LTF MSS ≤4 SL corto", "LTF MSS ≤8 SL corto") if LTF else                                     # formas")
+          ("suave", "fuerte", "fuerte ≤4", "fuerte ≤12", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto",
+           "fuerte ≤12 SL corto", "MSS ≤8", "MSS ≤16", "MSS ≤8 SL corto", "MSS ≤16 SL corto"))
+    MODOS = MODOS_CRT = tuple(m + r for m in ("sin confirmación",) + _B for r in ("", " 2R"))
 elif os.environ.get("SL_CORTO") == "1":
     MODOS = ("sin confirmación", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto", "fuerte ≤12 SL corto")
     MODOS_CRT = MODOS + ("MSS ≤8 SL corto", "MSS ≤16 SL corto")
@@ -131,6 +138,9 @@ def confirmar_ltf(MH, ML, ent, modo):
                 continue
             ref = lL[a0:js].min() if d < 0 else hL[a0:js].max()
             desde = js
+        elif "suave" in modo:                         # una vela menor cierra más allá del CIERRE de la vela de la señal
+            ref = MH["c"][i]
+            desde = max(0, k0 - q)
         else:
             ref = hH[i] if d > 0 else lH[i]
             desde = max(0, k0 - q)
@@ -172,6 +182,31 @@ def confirmar_ltf(MH, ML, ent, modo):
     return out
 
 
+def a2r(M, e):
+    """Objetivo FIJO 1:2 desde la entrada (misma temporalidad)."""
+    c = M["c"]
+    return [(x[0], x[1], x[2], c[x[0]] + x[1] * 2.0 * abs(c[x[0]] - x[2]), c[x[0]] + x[1] * 2.0 * abs(c[x[0]] - x[2]),
+             max(x[5], 24), "opuesto") if isinstance(x[-1], str) else
+            (x[0], x[1], x[2], c[x[0]] + x[1] * 2.0 * abs(c[x[0]] - x[2]), max(x[4], 24), None, None)
+            for x in e if abs(c[x[0]] - x[2]) > 0]
+
+
+def aplicar(M, e, modo):
+    """Cualquier modo → (entradas, velas donde se simula)."""
+    if modo.startswith("LTF"):
+        return confirmar_ltf(M, M["LTF"], e, modo), M["LTF"]
+    if not modo.startswith("sin confirmación"):
+        e = confirmar(M, e, modo)
+    if "2R" in modo:
+        e = a2r(M, e)
+    return e, M
+
+
+def correr_conf(M, e, modo, fc=e15.correr):
+    ee, Mc = aplicar(M, e, modo)
+    return fc(Mc, ee)
+
+
 def menor(df_l, MH, sp):
     """La temporalidad menor preparada para simular: mismo spread y el ATR de la temporalidad de la SEÑAL (los costes
     de deslizamiento no se achican por mirar velas más chicas)."""
@@ -192,18 +227,7 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
     for v in grid:
         res[v] = []
         for m, M in datos.items():
-            e = fsen(M, *v)
-            Mc = M
-            if modo.startswith("LTF"):
-                e, Mc = confirmar_ltf(M, M["LTF"], e, modo), M["LTF"]
-            elif modo == "sin confirmación 2R":         # la misma señal, objetivo fijo 1:2 (para comparar)
-                e = [(x[0], x[1], x[2], M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]),
-                      M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]), max(x[5], 24), "opuesto")
-                     if isinstance(x[-1], str) else
-                     (x[0], x[1], x[2], M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]), max(x[4], 24), None, None)
-                     for x in e]
-            elif modo != "sin confirmación":
-                e = confirmar(M, e, modo)
+            e, Mc = aplicar(M, fsen(M, *v), modo)
             res[v] += [(m,) + x for x in fcorrer(Mc, e)]
     tabla = [(np.mean([x[2] for x in viejo(o)]) if len(viejo(o)) >= minimo else np.nan, len(viejo(o)), v) for v, o in res.items()]
     exps = np.array([x[0] for x in tabla])
@@ -285,8 +309,7 @@ def main():
             for modo in modos:
                 examen(m, {m: M}, mod.GRID, base, mod.senales, e15.correr, mod.CORTE, [], modo)
                 if bases_extra:
-                    viejo = [x for x in e15.correr(M, mod.senales(M, *bases_extra[0]) if modo == "sin confirmación"
-                                                   else confirmar(M, mod.senales(M, *bases_extra[0]), modo))]
+                    viejo = [x for x in correr_conf(M, mod.senales(M, *bases_extra[0]), modo)]
                     vv = [("x",) + x for x in viejo]
                     print(f"   (opción B · trampa tal cual, todo el periodo: {e15.linea(vv)})")
     elif ESTUDIO == "profe":
@@ -375,8 +398,7 @@ def validadas():
                              ("O3 Bollinger", ("Fuera de la Bollinger", None))):
             e = ent_cansancio(M, fam, p, "triple", (2.0, 3.0))
             for modo in modos:
-                ee = e if modo == "sin confirmación" else confirmar(M, e, modo)
-                tramos_linea(f"{et} · {modo.upper()}", [("Oro",) + x for x in e15.correr(M, ee)], T3)
+                tramos_linea(f"{et} · {modo.upper()}", [("Oro",) + x for x in correr_conf(M, e, modo)], T3)
     # 💱 X1 · Forex IBS diario (velas diarias de Yahoo, pares vistos + nuevos)
     import estudio_forex2 as f2
     pares = {}
@@ -392,7 +414,7 @@ def validadas():
         o = []
         for m, M in pares.items():
             e = ent_cansancio(M, "IBS", 0.1, "triple", (2.0, 3.0))
-            o += [(m,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+            o += [(m,) + x for x in correr_conf(M, e, modo)]
         o.sort(key=lambda x: x[1])
         tramos_linea(f"X1 · {modo.upper()}", o, TF)
     # 🧭 F1…F6 · todos los fractales del torneo (F1-F3 en 1H, F4-F6 en 15m)
@@ -418,7 +440,7 @@ def validadas():
             e = [(int(ii[k]), int(d[k]), float(sl[k]), float(tp[k]), 96, None, None) for k in pos
                  if np.isfinite(sl[k]) and np.isfinite(tp[k])]
             for modo in modos:
-                res[modo] += [(n,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+                res[modo] += [(n,) + x for x in correr_conf(M, e, modo)]
         print(f"\n━━━━━━━━ 🧭 {et} · {R['nom']} ━━━━━━━━", flush=True)
         for modo in modos:
             tramos_linea(f"{et} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T2)
@@ -436,7 +458,7 @@ def validadas():
         print(f"\n━━━━━━━━ 📈 A1 ORO 1H ADX · {len(e)} señales ━━━━━━━━", flush=True)
         for modo in modos:
             tramos_linea(f"A1 · {'TAL CUAL (ya confirma con 1 vela)' if modo == 'sin confirmación' else modo.upper() + ' (una vela más)'}",
-                         [("Oro",) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))], T3)
+                         [("Oro",) + x for x in correr_conf(M, e, modo)], T3)
     # ⚡ D5 / D15 · Delorrio 3er toque (a favor de la tendencia triple, TP 2R)
     import ballena_dorada as bd
     import delorrio as dl
@@ -454,7 +476,7 @@ def validadas():
             e = [(i, d, sl, tp, 96, None, None) for i, d, sl, tp in dl.senales(df.open, df.high, df.low, df.close, 2.0)
                  if M["T_triple"][i] == d]
             for modo in modos:
-                res[modo] += [(m,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+                res[modo] += [(m,) + x for x in correr_conf(M, e, modo)]
         print(f"\n━━━━━━━━ ⚡ DELORRIO {tf} (D{tf[:-1]}) ━━━━━━━━", flush=True)
         for modo in modos:
             tramos_linea(f"D{tf[:-1]} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T3)
@@ -505,7 +527,7 @@ def escaner():
                  if np.isfinite(sl[k]) and np.isfinite(tp[k]) and d[k] != 0]
             M = e15.preparar(D["df"].assign(volume=1.0), D["sp"])
             for modo in modos:
-                res[modo] += [(nombre,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+                res[modo] += [(nombre,) + x for x in correr_conf(M, e, modo)]
         print(f"\n━━━━━━━━ 🐋 {k_} · {R['nom']} ━━━━━━━━", flush=True)
         for modo in modos:
             tramos_linea(f"{k_} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T)
@@ -526,9 +548,7 @@ def validadas_ltf():
         T3 = T2 = T_AÑO
 
     def correr_modo(M, e, modo, fc=e15.correr):
-        if modo == "sin confirmación":
-            return fc(M, e)
-        return fc(M["LTF"], confirmar_ltf(M, M["LTF"], e, modo))
+        return correr_conf(M, e, modo, fc)
 
     cinco = {}
     for n, (m15, h1, sp) in CARGA_F4.items():
