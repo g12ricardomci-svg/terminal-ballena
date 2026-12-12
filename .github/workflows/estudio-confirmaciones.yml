@@ -5,7 +5,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [claude/great-hypatia-6e7y8a]
-    paths: [estudio_confirmaciones.py, estudio_crt_dol.py, .github/workflows/estudio-confirmaciones.yml]
+    paths: [estudio_confirmaciones.py, estudio_crt_rango.py, estudio_crt_dol.py, .github/workflows/estudio-confirmaciones.yml]
 
 permissions:
   contents: read
@@ -17,29 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {estudio: dol, ltf: "1"}
-          - {estudio: dol, ltf: "0"}
-          - {estudio: crt_amd, ltf: "1"}
-          - {estudio: profe, ltf: "1"}
-          - {estudio: zonas, ltf: "1"}
-          - {estudio: validadas, ltf: "1"}
-          - {estudio: familias15, ltf: "1"}
-          - {estudio: velez, ltf: "1"}
-          - {estudio: dennis, ltf: "1"}
-          - {estudio: crt_amd, ltf: "0"}
-          - {estudio: profe, ltf: "0"}
-          - {estudio: zonas, ltf: "0"}
-          - {estudio: validadas, ltf: "0"}
-          - {estudio: familias15, ltf: "0"}
-          - {estudio: velez, ltf: "0"}
-          - {estudio: dennis, ltf: "0"}
-          - {estudio: escaner, ltf: "0"}
-          - {estudio: tortugas, ltf: "0"}
+        # 8ª vuelta (12-dic-2026): el CRT esperando la confirmación durante TODO el día (DIA=1). Las vueltas
+        # anteriores (todas las estrategias, 2026, LTF 0/1) quedaron en los registros de las corridas previas.
+        include:                     # 10ª vuelta: CRT con el procedimiento del usuario (rango 4H/12H/1D/2D)
+          - {estudio: rango_fx, ltf: "1", dia: "0"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
-      - run: SOLO_2026=1 LTF=${{ matrix.ltf }} R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py
+      - run: DIA=${{ matrix.dia }} SOLO_2026=1 LTF=${{ matrix.ltf }} R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py

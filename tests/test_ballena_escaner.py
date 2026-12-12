@@ -233,6 +233,10 @@ def test_torneo_en_papel(monkeypatch):
     monkeypatch.setattr(bt, "senal_cansancio", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_adx", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_velez", lambda df, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.025))
+    monkeypatch.setattr(bt, "senal_crt_rango", lambda df, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.02,
+                                                               dict(H=float(df.close.iloc[-1]) * 1.02, L=float(df.close.iloc[-1]) * 0.995,
+                                                                    ext=float(df.close.iloc[-1]) * 0.991, fin="2026-12-12 22:00+00:00",
+                                                                    off=0.01)))
     import delorrio as dl
     monkeypatch.setattr(dl, "senal_ultima", lambda df, tpr=2.0: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.02))
     monkeypatch.setattr(bt, "VELAS_AVISOS", False)
@@ -290,6 +294,11 @@ def test_torneo_senales_reales_sin_error():
         elif R["tipo"] == "delorrio":
             import delorrio as dl
             s = dl.senal_ultima(h1, R["v"][0])
+        elif R["tipo"] == "crt_rango":
+            m15 = velas(g.normal(0, 0.001, 3000))
+            s = bt.senal_crt_rango(m15, R["v"])
+            assert s is None or (s[0] in (1, -1) and (s[2] - m15.close.iloc[-1]) * s[0] > 0)
+            continue
         elif R["tipo"] == "velez":
             m15 = velas(g.normal(0, 0.001, 3000))
             s = bt.senal_velez(m15, R["v"])
@@ -708,3 +717,27 @@ def test_velez_y_confirmacion_obligatoria():
     op3 = dict(op, regla="E3")
     assert "hasta 4 velas" in bt.mensaje_entrada(bt.REGLAS["E3"], op3)
     assert "VÉLEZ" in bt.mensaje_cierre(dict(op, regla="V1"), 2.4, [2.4])
+
+
+def test_crt_rango_confirmacion_mss_5m():
+    """📦 C2: aviso sin entrar → ✔️ CONFIRMADO cuando una vela de 5m cierra sobre el último máximo previo al barrido;
+    stop tras el barrido y TP 1:2. Si termina la vela de 2 días sin confirmar → no hay operación."""
+    import ballena_torneo as bt
+    t = pd.date_range("2026-12-08 00:00", periods=80, freq="5min", tz="UTC")
+    c = np.r_[np.full(36, 105.0), np.linspace(105, 100, 12), np.linspace(100, 104, 20), np.full(12, 108.0)]
+    dm = pd.DataFrame({"open": c, "high": c + 0.2, "low": c - 0.2, "close": c}, index=t)
+    op = dict(regla="C2", m="Oro (XAU)", tf="15m", d=1, t=str(t[45]), e=101.0, sl=99.0, tp=110.0, vh=101.0, vl=99.8,
+              crt=dict(H=110.0, L=100.5, ext=99.8, fin=str(t[-1] + pd.Timedelta("1h")), off=0.1))
+    st, msg, nueva = bt.confirmacion_mss_dia(op, dm, ahora=t[-1])
+    assert st in ("confirmado", "tarde")
+    st, msg, nueva = bt.confirmacion_mss_dia(op, dm.iloc[:66], ahora=t[65] + pd.Timedelta("5min"))
+    assert st == "esperando"
+    k = next(i for i in range(48, 80) if dm.close.iloc[i] > 105.2)
+    st, msg, nueva = bt.confirmacion_mss_dia(op, dm.iloc[:k + 1], ahora=t[k] + pd.Timedelta("6min"))
+    assert st == "confirmado" and "CRT CONFIRMADO" in msg and "1:2" in msg
+    _, e, sl, tp = nueva
+    assert abs((tp - e) - 2 * (e - sl)) < 1e-9 and sl < 100.0
+    op2 = dict(op, crt=dict(op["crt"], fin=str(t[60])))
+    assert bt.confirmacion_mss_dia(op2, dm, ahora=t[-1])[0] == "no"
+    txt = bt.mensaje_entrada(bt.REGLAS["C2"], op)
+    assert "CRT RANGO 2 DÍAS" in txt and "NO entres todavía" in txt

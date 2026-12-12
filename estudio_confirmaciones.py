@@ -43,6 +43,9 @@ if os.environ.get("SOLO_2026") == "1":                 # 7ª vuelta (pedido: "to
           ("suave", "fuerte", "fuerte ≤4", "fuerte ≤12", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto",
            "fuerte ≤12 SL corto", "MSS ≤8", "MSS ≤16", "MSS ≤8 SL corto", "MSS ≤16 SL corto"))
     MODOS = MODOS_CRT = tuple(m + r for m in ("sin confirmación",) + _B for r in ("", " 2R"))
+if os.environ.get("DIA") == "1":                       # 8ª vuelta (pedido 12-dic-2026: "el CRT esperando la
+    MODOS = MODOS_CRT = ("sin confirmación", "DÍA fuerte", "DÍA MSS", "DÍA LTF fuerte", "DÍA LTF MSS",  # confirmación
+                         "DÍA fuerte 2R", "DÍA MSS 2R", "DÍA LTF fuerte 2R", "DÍA LTF MSS 2R")         # durante el día")
 elif os.environ.get("SL_CORTO") == "1":
     MODOS = ("sin confirmación", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto", "fuerte ≤12 SL corto")
     MODOS_CRT = MODOS + ("MSS ≤8 SL corto", "MSS ≤16 SL corto")
@@ -189,6 +192,74 @@ TP_FIJO = False          # True (estudio DOL): el objetivo es la liquidez (un ni
 RR_MIN = 1.0             # con TP_FIJO: tras confirmar, el DOL debe quedar al menos a 1:1
 
 
+def confirmar_dia(MH, ML, ent, modo):
+    """☀️ CONFIRMACIÓN DURANTE TODO EL DÍA (CRT): tras la señal se espera SIN límite de velas hasta que se acabe la
+    operación posible (maxb de la señal = hasta las 17:00 de Nueva York en el CRT). Si el precio sigue barriendo (hace
+    un extremo nuevo en contra), NO se cancela: el barrido se mueve a ese extremo y se sigue esperando. Confirma:
+      'fuerte' → una vela cierra más allá del extremo de la vela que hizo el barrido
+      'MSS'    → una vela cierra más allá del último máximo (compras) / mínimo (ventas) previo al barrido (12 velas)
+    En velas de la señal o, con 'LTF', en la temporalidad menor. Stop: tras el extremo del barrido, a la misma distancia
+    que tenía la señal · objetivo: el mismo nivel (DOL) o 1:2 con '2R'."""
+    ltf = "LTF" in modo
+    MC = ML if ltf else MH
+    tH, tC = np.asarray(MH["t"].asi8), np.asarray(MC["t"].asi8)
+    h, l, c = MC["h"], MC["l"], MC["c"]
+    hH, lH, aH = MH["h"], MH["l"], MH["atr"]
+    pasoH = int(np.median(np.diff(tH[:2000])))
+    q = max(1, round(pasoH / int(np.median(np.diff(tC[:2000]))))) if ltf else 1
+    mss = "MSS" in modo
+    W = 12 * q
+    out = []
+    for x in ent:
+        i, d, sl = x[0], x[1], x[2]
+        crt = isinstance(x[-1], str)
+        tp, maxb = (x[3], x[5]) if crt else (x[3], x[4])
+        ext = lH[i] if d > 0 else hH[i]
+        off = abs(ext - sl)                                   # distancia del stop tras el extremo
+        k0 = int(np.searchsorted(tC, tH[i] + pasoH)) if ltf else i + 1
+        if k0 >= len(c) or (ltf and (k0 < W or tC[k0] - (tH[i] + pasoH) > pasoH)):
+            continue
+        if ltf:                                               # el extremo del barrido en la menor
+            w0 = max(0, k0 - q)
+            jx = w0 + (int(np.argmin(l[w0:k0])) if d > 0 else int(np.argmax(h[w0:k0])))
+        else:
+            jx = i
+
+        def referencia(jx):
+            if mss:
+                a0 = max(0, jx - W)
+                return (h[a0:jx].max() if d > 0 else l[a0:jx].min()) if jx > a0 else (h[jx] if d > 0 else l[jx])
+            return h[jx] if d > 0 else l[jx]
+        ref = referencia(jx)
+        fin = min(len(c), k0 + maxb * q)
+        j = None
+        for k in range(k0, fin):
+            if (l[k] < ext) if d > 0 else (h[k] > ext):      # sigue barriendo: el barrido se mueve
+                ext, jx = (l[k] if d > 0 else h[k]), k
+                ref = referencia(jx)
+                if (tp - ext) * d <= 0:
+                    break
+                continue
+            if (c[k] > ref) if d > 0 else (c[k] < ref):
+                j = k
+                break
+        if j is None:
+            continue
+        e = c[j]
+        sl2 = ext - d * off
+        if (e - sl2) * d <= 0:
+            continue
+        resto = max(fin - j, 1)
+        if "2R" in modo:
+            tp2 = e + d * 2.0 * abs(e - sl2)
+            out.append((j, d, sl2, tp2, tp2, resto, "opuesto") if crt else (j, d, sl2, tp2, resto, None, None))
+            continue
+        if (tp - e) * d <= 0:
+            continue
+        out.append((j, d, sl2, tp, x[4], resto, x[6]) if crt else (j, d, sl2, tp, resto, None, None))
+    return out
+
+
 def a2r(M, e):
     """Objetivo FIJO 1:2 desde la entrada (misma temporalidad)."""
     c = M["c"]
@@ -200,6 +271,12 @@ def a2r(M, e):
 
 def aplicar(M, e, modo):
     """Cualquier modo → (entradas, velas donde se simula)."""
+    if modo.startswith("DÍA"):
+        if "LTF" in modo and M.get("LTF") is None:        # sin velas menores (ej. Tortugas diario): no aplica
+            return [], M
+        ee = confirmar_dia(M, M.get("LTF"), e, modo)
+        Mc = M["LTF"] if "LTF" in modo else M
+        return (rr_min(Mc, ee) if TP_FIJO and "2R" not in modo else ee), Mc
     if modo.startswith("LTF"):
         ee = confirmar_ltf(M, M["LTF"], e, modo)
         return (rr_min(M["LTF"], ee) if TP_FIJO and "2R" not in modo else ee), M["LTF"]
@@ -307,6 +384,7 @@ def datos_15m(preparar):
 
 
 def main():
+    global TP_FIJO
     modos = MODOS
     print(f"━━━━━━━━ ✅ {ESTUDIO.upper()} CON CONFIRMACIÓN ━━━━━━━━", flush=True)
     if ESTUDIO == "crt_amd":
@@ -335,12 +413,57 @@ def main():
                    cp.CORTE, [], modo)
     elif ESTUDIO == "dol":                                  # CRT con BIAS + DOL (pedido 12-dic-2026)
         import estudio_crt_dol as cd
-        global TP_FIJO
         TP_FIJO = True
         datos = datos_15m(cd.preparar)
         for modo in MODOS_CRT:
             examen("CRT BIAS + DOL (todos los mercados juntos)", datos, cd.GRID, cd.BASE, cd.senales, e15.correr,
                    cd.CORTE, [], modo)
+    elif ESTUDIO == "rango":                                # CRT con el procedimiento del usuario (12-dic-2026)
+        import estudio_crt_rango as cr
+        TP_FIJO = True
+        datos = datos_15m(cr.preparar)
+        modos_r = ("sin confirmación", "fuerte ≤4", "MSS ≤8", "LTF fuerte ≤4", "LTF MSS ≤8", "DÍA fuerte", "DÍA MSS",
+                   "DÍA LTF fuerte", "DÍA LTF MSS", "LTF MSS ≤8 2R", "DÍA LTF MSS 2R")
+        for modo in modos_r:
+            examen("CRT RANGO (4H·12H·1D·2D) → BIAS → ENTRADA → CONFIRMACIÓN (todos)", datos, cr.GRID, cr.BASE,
+                   cr.senales, e15.correr, cr.CORTE, [], modo)
+        for rg in cr.RANGOS:                               # y cada temporalidad del rango por separado
+            g = [v for v in cr.GRID if v[0] == rg]
+            for modo in modos_r:
+                examen(f"CRT RANGO {rg}", datos, g, (rg,) + cr.BASE[1:], cr.senales, e15.correr, cr.CORTE, [], modo)
+    elif ESTUDIO == "rango_fx":                             # el CRT rango en FOREX (pedido: "también en forex")
+        import datos_fx
+        import estudio_crt_rango as cr
+        TP_FIJO = True
+        datos = {}
+        for par in datos_fx.PARES:
+            lg = []
+            d15 = datos_fx.fx_15m(par, log=lg.append)
+            print("\n".join(lg[-1:]), flush=True)
+            if d15 is None:
+                continue
+            sp = float(d15.close.median()) * 0.0001
+            M = cr.preparar(d15.assign(volume=1.0) if "volume" not in d15 else d15, sp)
+            fuente = lg[-1].split("✅ ")[1].split(" · ")[0].split() if lg and "✅" in lg[-1] else None
+            if LTF and fuente:
+                try:
+                    d5 = datos_fx._bajar(fuente[0], fuente[1], "5m", d15.index[0])
+                    if d5 is not None and len(d5) > 60000:
+                        M["LTF"] = menor(d5, M, sp)
+                        print(f"  {par}: 5m {len(d5)} velas ({fuente[0]})", flush=True)
+                except Exception as ex5:  # noqa: BLE001
+                    print(f"  {par}: sin 5m ({type(ex5).__name__})", flush=True)
+            datos[par] = M
+        print("  pares: " + ", ".join(f"{k}{'' if 'LTF' in v else ' (sin 5m)'}" for k, v in datos.items()), flush=True)
+        ganadora = ("2D", "barrido + tendencia", "regreso al rango", "opuesto (DOL)", "tras el barrido")
+        modos_r = ("sin confirmación", "MSS ≤8", "DÍA MSS", "DÍA MSS 2R", "LTF MSS ≤8", "LTF MSS ≤8 2R", "DÍA LTF MSS",
+                   "DÍA LTF MSS 2R")
+        for rg in cr.RANGOS:
+            g = [v for v in cr.GRID if v[0] == rg]
+            for modo in modos_r:
+                examen(f"FOREX · CRT RANGO {rg} (regla = la ganadora en Oro/BTC/ETH, fijada ANTES de mirar)",
+                       {k: v for k, v in datos.items() if "LTF" in v or "LTF" not in modo}, g,
+                       (rg,) + ganadora[1:], cr.senales, e15.correr, cr.CORTE, [], modo)
     elif ESTUDIO == "zonas":
         import estudio_zonas as ez
         datos = datos_15m(ez.preparar)
