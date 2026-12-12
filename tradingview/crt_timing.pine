@@ -149,7 +149,7 @@ if esApert and tDir == 0 and wAct
     nVent += 1
 if senal
     nSen += 1
-var table pan = table.new(position.top_right, 2, 6, bgcolor = color.new(color.black, 20))
+var table pan = table.new(position.bottom_left, 2, 6, bgcolor = color.new(color.black, 20))
 if verPan and barstate.islast
     hechoHoy = bias > 0 ? hoyH >= T : bias < 0 ? hoyL <= T : false
     tfOk = velaTF == "H1" ? timeframe.in_seconds() <= 300 : timeframe.in_seconds() <= 900
