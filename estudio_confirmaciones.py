@@ -507,6 +507,42 @@ def main():
                         e, Mc = aplicar(M, v2.senales(M, *regla), modo)
                         tot += [(m,) + x for x in e15.correr(Mc, e) if INI_AÑO <= pd.Timestamp(x[0]) < FIN_AÑO]
                     print(f"   ⚖️ {et}: {e15.linea(tot)}")
+    elif ESTUDIO == "timing":                               # CRT "timing" del video de StreetPips (12-dic-2026)
+        import datos_fx
+        import estudio_crt_timing as tm
+        grupos = {"ORO / CRIPTO": {}, "FOREX": {}}
+        import estudio_crt_v2 as v2
+        for m, M in datos_15m(v2.preparar).items():
+            if "LTF" in M:
+                grupos["ORO / CRIPTO"][m] = tm.preparar5(M.pop("LTF"), M)
+        for par in datos_fx.PARES:
+            lg = []
+            d15, d5 = datos_fx.fx_dukas(par, pd.Timestamp("2025-09-01", tz="UTC"), log=lg.append)
+            print("\n".join(lg), flush=True)
+            if d15 is None:
+                continue
+            spr = float(d15.close.median()) * 0.0001
+            M15 = v2.preparar(d15, spr)
+            grupos["FOREX"][par] = tm.preparar5(menor(d5, M15, spr), M15)
+        for gn, datos in grupos.items():
+            if not datos:
+                continue
+            for vela in ("H1", "H4"):
+                g = [v for v in tm.GRID if v[0] == vela]
+                examen(f"{gn} · CRT TIMING (bias diario → apertura en contra → confirmación) · {vela}", datos, g,
+                       (vela,) + tm.BASE[1:], tm.senales, tm.correr, tm.CORTE, [], "sin confirmación")
+            examen(f"{gn} · CRT TIMING · todas juntas", datos, tm.GRID, tm.BASE, tm.senales, tm.correr, tm.CORTE, [],
+                   "sin confirmación")
+            for et, regla in (("VIDEO TAL CUAL", tm.BASE), ("MÁS SEÑALES (color de ayer, todo el día, 1:2)", tm.MAS),
+                              ("UNIDO: CRT 2D de la jefa + timing del video (todo el día, 1:2)", tm.UNIDO),
+                              ("CON LA TENDENCIA (EMA 200 1H y 4H manda la dirección, timing del video)", tm.TENDENCIA),
+                              ("VIDEO + solo a favor de la EMA 200 de 1H y 4H", tm.BASE + (True,)),
+                              ("MÁS SEÑALES + solo a favor de la EMA 200 de 1H y 4H", tm.MAS + (True,)),
+                              ("UNIDO + solo a favor de la EMA 200 de 1H y 4H", tm.UNIDO + (True,))):
+                print(f"   📅 {et} · operaciones por día:")
+                for m, M in datos.items():
+                    o = [x for x in tm.correr(M, tm.senales(M, *regla)) if INI_AÑO <= pd.Timestamp(x[0]) < FIN_AÑO]
+                    print(f"         {m:<10} {tm.por_dia(o, M):.2f}/día · {e15.linea([(m,) + x for x in o])}")
     elif ESTUDIO == "streetpips":                           # CRT estilo StreetPips (killzones, vela 2 cierra dentro, FVG)
         import datos_fx
         import estudio_crt_sp as sp_

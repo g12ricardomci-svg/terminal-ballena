@@ -131,6 +131,19 @@ CRT_GESTION = True
 CRT_BE_R = 1.0
 CRT_BE_PIPS = 10                                       # (ya no se usa: quedó en R)
 CRT_MAX_VELAS_CORRER = 4 * 96
+# ⏱️ CRT TIMING (pedido del usuario, 12-dic-2026: "colócalo en el bot, no hagas ninguna prueba"). Las MISMAS reglas
+# del indicador de TradingView "CRT Timing · la jefa" (tradingview/crt_timing.pine), en velas de 5m:
+#   · BIAS = RANGO CRT: la vela madre es el DÍA anterior (Nueva York, 17:00) → su máximo y su mínimo son el rango. Las
+#     velas de 1H de adentro marcan la dirección: barre el bajo y cierra adentro → compras al alto · barre el alto y
+#     cierra adentro → ventas al bajo · cierra fuera → rompe y sigue esa dirección · si llega al otro extremo, se acabó.
+#   · TIMING (video StreetPips): en la apertura de cada vela de 1H, los primeros 15 min abren EN CONTRA del bias y
+#     luego una vela de 5m cierra sobre el alto antes del mínimo (MSS) → entrada al cierre.
+#   · SL detrás del mínimo (máximo) creado + 0,1 ATR · TP = el otro extremo del rango (o 1:3 si rompió) con R:R ≥ 2
+#     (forex 3) · SL a la entrada al ir 1R a favor · se cierra a las 5:00 p. m. NY.
+#   · Horario: cripto todo el día (menos 16 y 17 h NY) · oro y forex 1:00 a 12:00 NY (Londres + NY, como el video).
+# SIN EXAMEN con precios reales (el usuario pidió no probar): el aviso lo dice y se mide en vivo. Apagar: avisar=False.
+REGLAS["T1"] = dict(nom="⏱️ CRT Timing · rango diario + apertura 1H + MSS 5m (sin examen aún)", tipo="crt_timing",
+                    tf="5m", avisar=True, grupo="crt_timing", mercados=CRT_RANGO_MERCADOS, v=("1D", "1h"))
 PIP = {"EUR/USD": 0.0001, "GBP/USD": 0.0001, "AUD/USD": 0.0001, "NZD/USD": 0.0001, "USD/CAD": 0.0001,
        "USD/CHF": 0.0001, "USD/JPY": 0.01, "Oro (XAU)": 0.1, "Bitcoin": 1.0, "Ethereum": 0.1}
 # ✅ Pedido del usuario (12-dic-2026, "activa los buenos"): F2 y E3 avisan, SOLO para entrar con su confirmación
@@ -611,6 +624,100 @@ def senal_crt_rango(df, v):
                                           afavor=bool(afavor))
 
 
+def senal_crt_timing(df, v, mercado=""):
+    """⏱️ (dir, sl, tp, extra) o None en la última vela de 5m cerrada. Igual que tradingview/crt_timing.pine con
+    'Rango CRT (vela madre)', vela de timing H1, 'Abre en contra (15 min)', MSS, ajustes automáticos y sin EMA."""
+    if len(df) < 400:
+        return None
+    o, h, l, c = (df[k].astype(float).to_numpy() for k in ("open", "high", "low", "close"))
+    n = len(c)
+    ny = df.index.tz_convert("America/New_York")
+    dia = ((ny.tz_localize(None) - pd.Timedelta(hours=17)).floor("D")).to_numpy()
+    hora = ny.hour.to_numpy()
+    minuto = ny.minute.to_numpy()
+    hr = df.index.floor("1h").to_numpy()
+    a = atr_w(df)
+    cripto = mercado in ("Bitcoin", "Ethereum")
+    forex = "/" in mercado
+    rr_min = 3.0 if forex else 2.0
+    # días de Nueva York: máximo / mínimo de cada uno
+    ini_d = np.nonzero(np.r_[True, dia[1:] != dia[:-1]])[0]
+    if len(ini_d) < 3:
+        return None
+    hoy0 = ini_d[-1]
+    p0 = ini_d[-2]
+    if p0 == 0:                                           # el día anterior debe estar completo
+        return None
+    mH, mL = h[p0:hoy0].max(), l[p0:hoy0].min()
+    k5 = ini_d[-6] if len(ini_d) >= 7 else ini_d[1]
+    d5H, d5L = h[k5:hoy0].max(), l[k5:hoy0].min()
+    # BIAS del rango, vela a vela desde que empezó el día (igual que el Pine)
+    bias = np.zeros(n - hoy0, int)
+    tgt = np.full(n - hoy0, np.nan)
+    rd, rt = 0, np.nan
+    for k in range(hoy0, n):
+        if k > hoy0 and hr[k] != hr[k - 1]:               # cerró una vela de 1H de adentro
+            q = np.nonzero(hr[hoy0:k] == hr[k - 1])[0] + hoy0
+            iH, iL, iC = h[q].max(), l[q].min(), c[q[-1]]
+            if iL < mL and iC > mL and iH <= mH:
+                rd, rt = 1, mH
+            elif iH > mH and iC < mH and iL >= mL:
+                rd, rt = -1, mL
+            elif iC > mH:
+                rd, rt = 1, np.nan
+            elif iC < mL:
+                rd, rt = -1, np.nan
+        if rd != 0 and rt == rt and ((h[k] >= rt) if rd > 0 else (l[k] <= rt)):
+            rd = 0
+        bias[k - hoy0] = rd
+        tgt[k - hoy0] = rt if rd != 0 else np.nan
+    # la apertura de 1H vigilada: la última de hoy, si la vela de 1H sigue en curso
+    t0 = n - 1
+    while t0 > hoy0 and not (minuto[t0] == 0):
+        t0 -= 1
+    if minuto[t0] != 0 or hr[t0] != hr[n - 1]:
+        return None
+    hh = hora[t0]
+    if not ((hh not in (16, 17)) if cripto else (1 <= hh <= 12)):
+        return None
+    d = int(bias[t0 - hoy0])
+    if d == 0:
+        return None
+    T = tgt[t0 - hoy0]
+    if T != T:                                            # rompió el rango: el extremo de 5 días si está por delante
+        T = (d5H if d5H > c[t0] else np.nan) if d > 0 else (d5L if d5L < c[t0] else np.nan)
+    wO = o[t0]
+    ext, hmx, ref, ok15 = None, None, None, False
+    for k in range(t0, n):
+        if T == T and ((h[k] >= T) if d > 0 else (l[k] <= T)):
+            return None
+        if not ok15 and k - t0 >= 2:                      # los primeros 15 minutos: EN CONTRA del bias
+            if (c[k] < wO) if d > 0 else (c[k] > wO):
+                ok15 = True
+            else:
+                return None
+        hmx = (h[k] if d > 0 else l[k]) if hmx is None else (max(hmx, h[k]) if d > 0 else min(hmx, l[k]))
+        if ext is None or ((l[k] < ext) if d > 0 else (h[k] > ext)):
+            ext, ref = (l[k] if d > 0 else h[k]), hmx
+        elif ok15 and ((c[k] > ref) if d > 0 else (c[k] < ref)):
+            if k != n - 1:
+                return None                               # ya confirmó antes: la ventana terminó
+            sl = ext - d * 0.1 * a[k]
+            r = abs(c[k] - sl)
+            if not r > 0:
+                return None
+            if T == T and (T - c[k]) * d < rr_min * r:
+                return None                               # no da el R:R mínimo hasta el objetivo
+            tp = T if T == T else c[k] + d * 3 * r
+            cierre = (pd.Timestamp(dia[k]) + pd.Timedelta(days=1, hours=17)).tz_localize(
+                "America/New_York", ambiguous=False, nonexistent="shift_forward").tz_convert("UTC")
+            return d, float(sl), float(tp), dict(H=float(mH), L=float(mL), ext=float(ext), ref=float(ref),
+                                                 apertura=float(wO), hora=int(hh), timing=True, afavor=False,
+                                                 rompio=bool(tgt[t0 - hoy0] != tgt[t0 - hoy0]), rr_min=rr_min,
+                                                 cierre=str(cierre))
+    return None
+
+
 def confirmacion_mss_dia(op, dm, ahora=None):
     """✔️ MSS en 5m con PACIENCIA (estudio_confirmaciones.confirmar_dia 'DÍA LTF MSS 2R'): desde el cierre de la vela
     de la señal hasta el fin de la vela del rango, se espera que una vela de 5m cierre más allá del último máximo
@@ -870,6 +977,26 @@ def _mensaje_entrada(R, op):
                 f"🎯 Puedes afinar la entrada en 15m a favor.\n"
                 f"📊 Gana ~4 de cada 10 y cada acierto paga 3 veces el riesgo. En 2021-2024 salió plana.\n"
                 f"⚠️ Lote mínimo (1% o menos).")
+    if op.get("crt") and op["crt"].get("timing"):
+        x = op["crt"]
+        r_ = abs(op["e"] - op["sl"])
+        col = lambda t: pd.Timestamp(t).tz_convert("America/Bogota").strftime("%H:%M")
+        return (f"⏱️ CRT TIMING · {op['m']} · {lado}\n"
+                f"1️⃣ Rango (vela del día anterior): máximo {_px(x['H'])} · mínimo {_px(x['L'])}\n"
+                f"2️⃣ Bias: " + (f"una vela de 1H cerró {'fuera por arriba' if op['d'] > 0 else 'fuera por abajo'} → "
+                                f"rompió el rango, va {'arriba' if op['d'] > 0 else 'abajo'}" if x.get("rompio") else
+                                f"una vela de 1H barrió el {'mínimo' if op['d'] > 0 else 'máximo'} y cerró adentro → "
+                                f"va al {'máximo' if op['d'] > 0 else 'mínimo'}") + "\n"
+                f"3️⃣ Timing: la vela de 1H de las {x['hora']}:00 NY abrió EN CONTRA en sus primeros 15 min "
+                f"(manipulación) y una vela de 5m rompió la estructura ({_px(x['ref'])})\n"
+                f"📍 Entrada: {_px(op['e'])} (vela de 5m que cerró a las {col(pd.Timestamp(op['t']) + pd.Timedelta('5min'))} Colombia)\n"
+                f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])}) · detrás del {'mínimo' if op['d'] > 0 else 'máximo'} creado "
+                f"({_px(x['ext'])})\n"
+                f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}"
+                + (" (1:3 fijo: no hay nivel por delante)" if x.get("rompio") and abs(rr - 3) < 0.01 else "") + "\n"
+                f"🔒 Al ir 1R a favor ({_px(op['e'] + op['d'] * r_)}) mueve el SL a la entrada · se cierra a las "
+                f"5:00 p. m. NY ({col(x['cierre'])} Colombia)\n"
+                f"⚠️ Estrategia NUEVA, AÚN SIN EXAMEN con precios reales: se mide en vivo. Lote mínimo (1% o menos).")
     if op.get("crt"):
         x = op["crt"]
         return (f"📦 CRT RANGO 2 DÍAS · {op['m']} · {lado}\n"
@@ -920,6 +1047,14 @@ def mensaje_cierre(op, r, marcador_f6):
     ok = r > 0
     if gestion_crt(op) and op.get("conf") == "confirmado":
         m = metricas(marcador_f6) or dict(n=0, gana=0, total=0)
+        if op["crt"].get("timing"):
+            rr_ = abs(op["tp"] - op["e"]) / abs(op["e"] - op["sl"]) if op["e"] != op["sl"] else 0
+            como = ("tocó el TP" if r > rr_ - 0.3 else "se cerró a las 5:00 p. m. NY" if abs(r) > 0.05 and r > -0.9
+                    else "cerró en la entrada (SL asegurado)" if r > -0.5 else "tocó el SL")
+            return (f"{'✅ SE CUMPLIÓ' if r > 0.05 else '❌ FALLÓ' if r <= -0.5 else '🟰 EN CERO'} · ⏱️ CRT Timing · "
+                    f"{op['m']}\n📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {como} · {r:+.2f}R\n"
+                    f"📊 Marcador CRT Timing en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · "
+                    f"total {m['total']:+.1f}R")
         como = ("tocó el TP" if r > 1.5 and gestion_crt(op) == "be" else
                 "cerró en el SL que fuimos subiendo" if r > 0.05 else
                 "cerró en la entrada (SL asegurado)" if r > -0.5 else "tocó el SL")
@@ -973,6 +1108,8 @@ def camino_crt(op, df, coste):
         return 0.0, sl0, None
     g = gestion_crt(op)
     maxv = CRT_MAX_VELAS_CORRER if g == "correr" else MAX_VELAS
+    if op["crt"].get("cierre"):                            # ⏱️ CRT Timing: todo se cierra a las 5:00 p. m. NY
+        maxv = max(1, min(maxv, int((post.index < pd.Timestamp(op["crt"]["cierre"])).sum())))
     hs, ls, cs = (post[k].to_numpy(float)[:maxv] for k in ("high", "low", "close"))
     sl, activo, ev = sl0, False, None
     be = CRT_BE_R * r
@@ -1219,7 +1356,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     op["sl_vivo"] = sl_v
                     if op.get("avisado", True) and REGLAS.get(op["regla"], {}).get("avisar"):
                         lado_ = "COMPRA" if op["d"] > 0 else "VENTA"
-                        enviar((f"🔒 📦 CRT · {op['m']} · {lado_} de {_px(op['e'])}\n"
+                        enviar((f"🔒 {'⏱️ CRT Timing' if op['crt'].get('timing') else '📦 CRT'} · {op['m']} · {lado_} de {_px(op['e'])}\n"
                                 f"Ya va {CRT_BE_R:g}R a favor (1:{CRT_BE_R:g}) → MUEVE EL SL A LA ENTRADA ({_px(sl_v)}). "
                                 f"Así ya no pierdes.") if ev_ == "be" else
                                (f"🏃 📦 CRT · {op['m']} · {lado_} de {_px(op['e'])} · déjala correr\n"
@@ -1377,6 +1514,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     s = senal_velez(df.iloc[-1500:], R["v"])
                 elif R["tipo"] == "crt_rango":
                     s = senal_crt_rango(df.iloc[-8000:], R["v"])
+                elif R["tipo"] == "crt_timing":
+                    s = senal_crt_timing(df.iloc[-4000:], R["v"], nombre)
                 else:
                     s = senal_escaner(df.iloc[-1100:], R["v"], est["epi"].setdefault(kk, {}))
             except Exception as ex:  # noqa: BLE001
@@ -1398,6 +1537,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             if extra:
                 est["abiertas"][-1].update(crt=extra, vl=extra["ext"] if d > 0 else float(df.low.iloc[-1]),
                                            vh=extra["ext"] if d < 0 else float(df.high.iloc[-1]), conf=None)
+                if extra.get("timing"):
+                    est["abiertas"][-1]["conf"] = "confirmado"    # ⏱️ la entrada ya es la confirmación (MSS 5m)
             est["ult"][kk] = t
             nuevas += 1
             if R.get("avisar"):
