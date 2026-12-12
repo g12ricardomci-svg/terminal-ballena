@@ -94,7 +94,7 @@ T = switch biasM
     "CRT 2D + cierre fuera" => bias != 0 ? cT : na
     => bias > 0 ? dH1 : bias < 0 ? dL1 : na
 esCRT = biasM == "CRT 2D de la jefa" or biasM == "CRT 2D + cierre fuera"
-plot(T, "TP", color = color.new(color.orange, 0), style = plot.style_stepline, linewidth = 2)
+plot(T, "Objetivo (CRT o día)", color = color.new(color.orange, 0), style = plot.style_stepline, linewidth = 2)
 
 // máximo / mínimo de HOY (si ya tocó el TP, el día está hecho)
 nuevoDia = timeframe.change("D")
@@ -239,6 +239,6 @@ if verPan and barstate.islast
     table.cell(pan, 0, 4, "Señales (historia)", text_color = color.white)
     table.cell(pan, 1, 4, str.tostring(nSen), text_color = color.white)
     table.cell(pan, 0, 6, "Señales por día", text_color = color.white)
-    table.cell(pan, 1, 6, str.tostring(nSen / math.max(nDias, 1), "#.##") + " · modo: " + biasM, text_color = color.white)
+    table.cell(pan, 1, 6, str.tostring(float(nSen) / math.max(nDias, 1), "#.##") + " · modo: " + biasM, text_color = color.white)
     table.cell(pan, 0, 5, "Temporalidad", text_color = color.white)
     table.cell(pan, 1, 5, tfOk ? "✅ correcta" : "⚠️ usa 5m (H1) o 15m (H4)", text_color = color.white)
