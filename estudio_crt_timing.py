@@ -77,6 +77,8 @@ def _crudas(M, vela, manip, conf):
                 ext, kext = (lb if d > 0 else hb), b
                 barrio = barrio or ((ext < prev) if d > 0 else (ext > prev))
                 continue
+            if b + paso - 1 < t0 + 2:                    # los 15 min aún no cierran: no se confirma antes
+                continue
             if manip == "barre la vela anterior" and not barrio:
                 continue
             if conf == "MSS":
