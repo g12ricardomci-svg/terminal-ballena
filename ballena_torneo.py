@@ -91,7 +91,21 @@ REGLAS = {
                 grupo="delorrio", v=(2.0,)),
     "A1": dict(nom="📈 Oro 1H · ADX a favor de la tendencia (aprobada, pasado lejano plano)", tipo="adx", tf="1h",
                avisar=True, grupo="adx", mercados=("Oro (XAU)",), v=(20.0, 2.0, 3.0)),
+    # 🐘 VÉLEZ · VELA ELEFANTE (estudio_velez + estudio_confirmaciones, pedido del usuario 12-dic-2026: "activa los
+    # buenos"). Tendencia (EMA20 sobre EMA200 subiendo) · retroceso a la EMA20 en las últimas 6 velas · vela elefante a
+    # favor (cuerpo ≥ 1,5× el medio, cierra en su 25 % extremo) · 8:00-10:30 Colombia · SL bajo la elefante · TP 2,5R.
+    # Datos de 2026 (ene → ayer, costes al doble), CON confirmación fuerte (la vela siguiente cierra más allá del
+    # extremo de la elefante): Oro +0,14R por operación (n=114, +15,7R) · Bitcoin +0,09R (n=105, +9,7R) · el 66-83 %
+    # de las 144 hermanas gana. SIN confirmación casi plano (+0,03R) → se avisa, pero se entra con ✔️ CONFIRMADO.
+    "V1": dict(nom="🐘 Vélez · vela elefante 15m (2026 con confirmación)", tipo="velez", tf="15m", avisar=True,
+               grupo="velez", mercados=("Oro (XAU)", "Bitcoin"),
+               v=("8:00-10:30", 1.5, True, True, "bajo la elefante", 2.5)),
 }
+# ✅ Pedido del usuario (12-dic-2026, "activa los buenos"): F2 y E3 avisan, SOLO para entrar con su confirmación
+# (estudio 2026: F2 con la vela siguiente fuerte en 1H +0,60R/op n=52 vs +0,18R sin ella · E3 esperando hasta 4 velas
+# de 15m +0,18R/op n=118 vs −0,10R sin ella).
+for _k in ("F2", "E3"):
+    REGLAS[_k]["avisar"] = True
 # 🕯️ Pedido del usuario (11-dic-2026, "Integra todos los patrones de velas en escáner"): cada aviso de entrada lleva
 # una línea con el patrón de velas japonesas de esa vela (los 15 del libro + 27 del Manual + DB Investing + indecisión),
 # a favor o en contra. Solo información: NINGÚN patrón pasó el examen solo, así que no generan avisos propios.
@@ -104,7 +118,8 @@ VELAS_AVISOS = True
 VELAS_AVISOS_TF = "1h"            # (antes: una sola temporalidad; ahora manda VELAS_AVISOS_TFS)
 VELAS_AVISOS_TFS = ("1h", "15m")  # temporalidades con aviso de patrón de velas (para quitar una, se saca de aquí)
 VELAS_PRECIO_BROKER = True        # 💱 oro: patrones con el precio del bróker (XAUUSD al contado), no PAXG
-CONFIRMA_REGLAS = {"F6": 1, "F4": ("5m", 4)}  # F4 (12-dic-2026, pedido "Si"): se confirma en velas de 5m, hasta 4
+CONFIRMA_REGLAS = {"F6": 1, "F4": ("5m", 4), "V1": 1, "F2": 1, "E3": 4}
+CONFIRMA_OBLIGATORIA = {"V1", "F2", "E3"}   # sin confirmación NO ganan en 2026: el aviso dice "entra solo con ✔️"  # F4 (12-dic-2026, pedido "Si"): se confirma en velas de 5m, hasta 4
                                  # velas de 15m (12 de 5m). Estudio: F4 −0,10 / +0,37 / −0,01R → +0,02 / +0,21 / +0,42R.
                                  # ✔️ (11-dic-2026, pedido del usuario "Integra el f6") regla → velas de espera: mensaje
                                  # aparte si la vela siguiente cierra más allá del extremo de la vela de la señal.
@@ -412,6 +427,44 @@ def senal_adx(df, h1, v):
     return d, e - d * slm * a, e + d * slm * tpr * a
 
 
+def senal_velez(df, v):
+    """(dir, sl, tp) o None en la última vela cerrada de 15m. Las mismas reglas que estudio_velez.senales."""
+    ventana, mult, retroceso, pendiente, stop, tpr = v
+    if len(df) < 260:
+        return None
+    o, h, l, c = (df[k].astype(float).to_numpy() for k in ("open", "high", "low", "close"))
+    cs = df.close.astype(float)
+    e20 = cs.ewm(span=20, adjust=False).mean().to_numpy()
+    e200s = cs.ewm(span=200, adjust=False).mean()
+    e200, pend = e200s.to_numpy(), (e200s - e200s.shift(16)).to_numpy()
+    cm = (df.close.astype(float) - df.open.astype(float)).abs().rolling(20).mean().shift(1).to_numpy()
+    tco = df.index[-1].tz_convert("America/Bogota")
+    hm = tco.hour * 60 + tco.minute
+    ok_v = {"8:00-10:30": 8 * 60 <= hm < 10 * 60 + 30, "Londres+NY": 2 * 60 <= hm < 10 * 60 + 30}.get(ventana, True)
+    i = len(c) - 1
+    if not ok_v or not cm[i] > 0:
+        return None
+    cu, rg = c[i] - o[i], h[i] - l[i]
+    if rg <= 0 or abs(cu) < mult * cm[i]:
+        return None
+    d = 1 if cu > 0 else -1
+    if d > 0 and not (c[i] > e200[i] and e20[i] > e200[i] and c[i] > e20[i] and (c[i] - l[i]) >= 0.75 * rg):
+        return None
+    if d < 0 and not (c[i] < e200[i] and e20[i] < e200[i] and c[i] < e20[i] and (h[i] - c[i]) >= 0.75 * rg):
+        return None
+    if pendiente and not (pend[i] * d > 0):
+        return None
+    if retroceso:
+        k = slice(i - 6, i)
+        if not ((l[k] <= e20[k]).any() if d > 0 else (h[k] >= e20[k]).any()):
+            return None
+    a = float(atr_w(df)[-1])
+    sl = (l[i] - 0.1 * a) if d > 0 else (h[i] + 0.1 * a)
+    if stop == "2 ATR":
+        sl = c[i] - d * 2 * a
+    return d, sl, c[i] + d * tpr * abs(c[i] - sl)
+
+
 def tend_triple(df, h1):
     """+1/−1/0: tendencia "triple" en la última vela de df (precio vs EMA200 y su pendiente de 48 velas) + la vela
     ANTERIOR del 4H y del diario vs su EMA50. La misma que el Ballena Escáner (oTri)."""
@@ -475,6 +528,9 @@ CONFIRMA_TXT = {
     "F6": "con esta confirmación F6 ganó +0,44R por operación en el examen ciego (sin ella +0,27R), acierto 44 % en vez de 39 %",
     "F4": "con esta confirmación en 5m F4 ganó en los 3 periodos (+0,02 / +0,21 / +0,42R por operación); sin ella "
           "−0,10 / +0,37 / −0,01R",
+    "V1": "en 2026 con esta confirmación Vélez ganó +0,14R por operación en Oro y +0,09R en Bitcoin; sin ella casi plano",
+    "F2": "en 2026 con esta confirmación F2 ganó +0,60R por operación (52 operaciones); sin ella +0,18R",
+    "E3": "en 2026 con esta confirmación E3 ganó +0,18R por operación (118 operaciones); sin ella perdía −0,10R",
 }
 
 
@@ -536,6 +592,11 @@ def _espera_conf(op):
         return ""
     esp = CONFIRMA_REGLAS[op["regla"]]
     lado = 'por encima del máximo' if op['d'] > 0 else 'por debajo del mínimo'
+    if op["regla"] in CONFIRMA_OBLIGATORIA:
+        n_ = esp[1] if isinstance(esp, tuple) else esp
+        return (f"⏳ NO entres todavía: entra SOLO si llega el mensaje ✔️ CONFIRMADO (una vela de {op.get('tf', '15m')} "
+                f"cierra {lado} de esta vela{'' if n_ == 1 else f', se espera hasta {n_} velas'}). Sin confirmación "
+                f"esta regla no gana.\n")
     if isinstance(esp, tuple):
         return (f"⏳ Si prefieres más seguridad, espera el mensaje ✔️ CONFIRMADO: llega si una vela de {esp[0]} cierra "
                 f"{lado} de esta vela (se espera hasta {esp[1]} velas de {op.get('tf', '15m')}).\n")
@@ -589,6 +650,20 @@ def _mensaje_entrada(R, op):
                 f"🎯 Puedes afinar la entrada en 15m a favor.\n"
                 f"📊 Gana ~4 de cada 10 y cada acierto paga 3 veces el riesgo. En 2021-2024 salió plana.\n"
                 f"⚠️ Lote mínimo (1% o menos).")
+    if op.get("regla") in ("V1", "F2", "E3"):
+        cab = {"V1": f"🐘 VÉLEZ · {op['m']} · 15m · VELA ELEFANTE A FAVOR",
+               "F2": f"🧭 F2 · {op['m']} · 1H · FRACTAL CON TENDENCIA",
+               "E3": f"🐋 E3 · {op['m']} · 15m · ESCÁNER (tendencia 4/4)"}[op["regla"]]
+        por = {"V1": "📈 Tendencia (EMA20 sobre EMA200) · retrocedió a la EMA20 · vela elefante a favor en la apertura de NY",
+               "F2": "📈 Tendencia y clima a favor · vela fuerte o envolvente de 1H",
+               "E3": "📈 Tendencia a favor en las 4 escalas · señal del escáner"}[op["regla"]]
+        return (f"{cab}\n{por}\n"
+                f"📍 {lado} · vela de la señal cerró en {_px(op['e'])}\n"
+                f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])})\n"
+                f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
+                f"📊 {CONFIRMA_TXT[op['regla']]}.\n"
+                f"{_espera_conf(op)}"
+                f"⚠️ Lote mínimo (1% o menos).")
     if op.get("regla") == "F4":
         return (f"🧭 F4 · {op['m']} · 15m · FRACTAL (2026: +0,49R por operación)\n"
                 f"📈 Tendencia fuerte del 1H (índice ≥ 40) · clima D/2D no en contra · vela de giro a favor en 15m\n"
@@ -631,8 +706,9 @@ def mensaje_cierre(op, r, marcador_f6):
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
                 f"{r:+.2f}R\n"
                 f"📊 Marcador ADX en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
-    k = op.get("regla", "F6") if op.get("regla") in ("F4", "F6") else "F6"
-    return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · {k} · {op['m']} · 15m\n"
+    k = op.get("regla", "F6") if op.get("regla") in ("F4", "F6", "V1", "F2", "E3") else "F6"
+    k = "🐘 VÉLEZ" if k == "V1" else k
+    return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · {k} · {op['m']} · {op.get('tf', '15m')}\n"
             f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
             f"{r:+.2f}R\n"
             f"📊 Marcador {k} en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
@@ -980,6 +1056,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                         s = None                           # pedido: solo cuando va acorde a la tendencia
                 elif R["tipo"] == "adx":
                     s = senal_adx(df.iloc[-3000:], h1, R["v"])
+                elif R["tipo"] == "velez":
+                    s = senal_velez(df.iloc[-1500:], R["v"])
                 else:
                     s = senal_escaner(df.iloc[-1100:], R["v"], est["epi"].setdefault(kk, {}))
             except Exception as ex:  # noqa: BLE001
