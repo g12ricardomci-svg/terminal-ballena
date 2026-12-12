@@ -6,12 +6,16 @@
 // 3) CONFIRMACIÓN: cierre por encima del alto antes del mínimo (MSS) o de vuelta sobre la apertura.
 //    Entrada al cierre, SL debajo del mínimo creado, solo si el TP del día da al menos 1:3.
 // Gestión: SL a la entrada al ir 1R a favor · todo se cierra a las 5:00 p. m. NY.
+// UNIDO (pedido del usuario): la dirección y el TP pueden salir del CRT 2D de la jefa (barrido del rango de 2 días +
+// cierre de vuelta + estructura 4H/1H) y el timing del video pone la entrada. "Color de ayer" + "Todo el día" = más señales.
 indicator("CRT Timing · la jefa", overlay = true, max_labels_count = 300, max_lines_count = 300)
 
 velaTF  = input.string("H1", "Vela de timing", options = ["H1", "H4"])
+biasM   = input.string("CRT 2D de la jefa", "Dirección y TP", options = ["Cierre fuera (video)", "Color de ayer (más señales)", "CRT 2D de la jefa", "CRT 2D + cierre fuera"])
+horario = input.string("Todo el día", "Horario", options = ["Londres + NY (video)", "Todo el día"])
 manip   = input.string("Abre en contra (15 min)", "Manipulación", options = ["Abre en contra (15 min)", "Barre la vela anterior"])
 confM   = input.string("MSS", "Confirmación", options = ["MSS", "Vuelve sobre la apertura"])
-rrMin   = input.float(3.0, "R:R mínimo hasta el TP del día", minval = 0.5, step = 0.5)
+rrMin   = input.float(2.0, "R:R mínimo hasta el TP (el video usa 3)", minval = 0.5, step = 0.5)
 tpModo  = input.string("Máximo / mínimo de ayer", "TP", options = ["Máximo / mínimo de ayer", "1:3 fijo"])
 usarBE  = input.bool(true, "SL a la entrada al ir 1R a favor")
 slATR   = input.float(0.1, "Colchón del SL (× ATR)", minval = 0, step = 0.05)
@@ -21,9 +25,76 @@ tz      = "America/New_York"
 
 // ── 1) BIAS DIARIO (velas ya cerradas)
 [dH1, dL1, dC1, dH2, dL2] = request.security(syminfo.tickerid, "D", [high[1], low[1], close[1], high[2], low[2]], lookahead = barmerge.lookahead_on)
-bias = dC1 > dH2 ? 1 : dC1 < dL2 ? -1 : 0
-T    = bias > 0 ? dH1 : bias < 0 ? dL1 : na
-plot(T, "TP del día", color = color.new(color.orange, 0), style = plot.style_stepline, linewidth = 2)
+dC2 = request.security(syminfo.tickerid, "D", close[2], lookahead = barmerge.lookahead_on)
+biasV = dC1 > dH2 ? 1 : dC1 < dL2 ? -1 : 0
+biasC = biasV != 0 ? biasV : dC1 > dC2 ? 1 : dC1 < dC2 ? -1 : 0
+
+// ── CRT 2D de la jefa: barrido de UN lado del rango de 2 días + cierre de vuelta dentro + estructura 4H/1H
+estructura(int n) =>
+    ph = ta.pivothigh(high, n, n)
+    pl = ta.pivotlow(low, n, n)
+    var float ultH = na
+    var float ultL = na
+    var float zH   = na
+    var float zL   = na
+    var int   est  = 0
+    if not na(ph)
+        ultH := ph
+        zH   := ph
+    if not na(pl)
+        ultL := pl
+        zL   := pl
+    if not na(ultH) and close > ultH
+        est  := 1
+        ultH := na
+    if not na(ultL) and close < ultL
+        est  := -1
+        ultL := na
+    [est[1], zL[1], zH[1]]
+[e4, z4L, z4H] = request.security(syminfo.tickerid, "240", estructura(3), lookahead = barmerge.lookahead_on)
+[e1, z1L, z1H] = request.security(syminfo.tickerid, "60", estructura(3), lookahead = barmerge.lookahead_on)
+[rH, rL] = request.security(syminfo.tickerid, "2D", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+nuevo2D = timeframe.change("2D")
+var int   cSw  = 0
+var float cExt = na
+var int   cDir = 0
+var float cT   = na
+if nuevo2D
+    cSw  := 0
+    cExt := na
+    cDir := 0
+if cDir != 0 and (cDir > 0 ? high >= cT : low <= cT)
+    cDir := 0                                           // el CRT ya llegó a su TP
+if cSw == 0 and not na(rH)
+    if low < rL and high <= rH
+        cSw  := 1
+        cExt := low
+    else if high > rH and low >= rL
+        cSw  := -1
+        cExt := high
+else if cSw == 1 or cSw == -1
+    if cSw == 1 ? high > rH : low < rL
+        cSw := 9                                        // barrió los dos lados: no es CRT limpio
+    else
+        cExt := cSw == 1 ? math.min(cExt, low) : math.max(cExt, high)
+        if cSw == 1 ? close > rL : close < rH
+            okE = e4 == cSw or (e1 == cSw and (cSw == 1 ? cExt <= z4L : cExt >= z4H))
+            if okE
+                cDir := cSw
+                cT   := cSw == 1 ? rH : rL
+            cSw := 9
+
+bias = switch biasM
+    "Cierre fuera (video)" => biasV
+    "Color de ayer (más señales)" => biasC
+    "CRT 2D de la jefa" => cDir
+    => cDir == biasV ? cDir : 0
+T = switch biasM
+    "CRT 2D de la jefa" => bias != 0 ? cT : na
+    "CRT 2D + cierre fuera" => bias != 0 ? cT : na
+    => bias > 0 ? dH1 : bias < 0 ? dL1 : na
+esCRT = biasM == "CRT 2D de la jefa" or biasM == "CRT 2D + cierre fuera"
+plot(T, "TP", color = color.new(color.orange, 0), style = plot.style_stepline, linewidth = 2)
 
 // máximo / mínimo de HOY (si ya tocó el TP, el día está hecho)
 nuevoDia = timeframe.change("D")
@@ -36,7 +107,8 @@ hoyL := nuevoDia ? low : math.min(nz(hoyL, low), low)
 hNY = hour(time, tz)
 mNY = minute(time, tz)
 largo   = velaTF == "H1" ? 60 : 240
-esApert = mNY == 0 and (velaTF == "H1" ? hNY >= 1 and hNY <= 12 : hNY == 1 or hNY == 5 or hNY == 9)
+todo    = horario == "Todo el día"
+esApert = mNY == 0 and (velaTF == "H1" ? (todo ? hNY != 16 and hNY != 17 : hNY >= 1 and hNY <= 12) : (hNY == 1 or hNY == 5 or hNY == 9 or (todo and (hNY == 21 or hNY == 13))))
 barrasV = math.max(1, int(largo * 60 / timeframe.in_seconds()))
 atr     = ta.atr(14)
 prevL   = ta.lowest(low, barrasV)[1]
@@ -64,8 +136,8 @@ var bool  tBE  = false
 
 senal = false
 if esApert and tDir == 0
-    hecho = bias > 0 ? hoyH[1] >= T : bias < 0 ? hoyL[1] <= T : true
-    wAct  := bias != 0 and not hecho and not nuevoDia
+    hecho = esCRT ? false : bias > 0 ? hoyH[1] >= T : bias < 0 ? hoyL[1] <= T : true
+    wAct  := bias != 0 and not na(T) and not hecho and not (nuevoDia and not todo)
     wDir  := bias
     wO    := open
     wT    := T
@@ -145,17 +217,20 @@ bgcolor(wAct ? color.new(wDir > 0 ? color.green : color.red, 92) : na, title = "
 // ── panel de estado (para saber POR QUÉ no hay señal)
 var int nVent = 0
 var int nSen  = 0
+var int nDias = 0
+if nuevoDia
+    nDias += 1
 if esApert and tDir == 0 and wAct
     nVent += 1
 if senal
     nSen += 1
-var table pan = table.new(position.bottom_left, 2, 6, bgcolor = color.new(color.black, 20))
+var table pan = table.new(position.bottom_left, 2, 7, bgcolor = color.new(color.black, 20))
 if verPan and barstate.islast
     hechoHoy = bias > 0 ? hoyH >= T : bias < 0 ? hoyL <= T : false
     tfOk = velaTF == "H1" ? timeframe.in_seconds() <= 300 : timeframe.in_seconds() <= 900
     table.cell(pan, 0, 0, "Bias hoy", text_color = color.white)
     table.cell(pan, 1, 0, bias > 0 ? "🟢 compras" : bias < 0 ? "🔴 ventas" : "⚪ sin bias (no se opera)", text_color = color.white)
-    table.cell(pan, 0, 1, "TP del día", text_color = color.white)
+    table.cell(pan, 0, 1, "TP", text_color = color.white)
     table.cell(pan, 1, 1, na(T) ? "—" : str.tostring(T, format.mintick) + (hechoHoy ? " ✅ ya tocado" : ""), text_color = color.white)
     table.cell(pan, 0, 2, "Vela vigilada", text_color = color.white)
     table.cell(pan, 1, 2, wAct ? (w15ok ? "sí · esperando confirmación" : "sí · esperando los 15 min") : "no", text_color = color.white)
@@ -163,5 +238,7 @@ if verPan and barstate.islast
     table.cell(pan, 1, 3, str.tostring(nVent), text_color = color.white)
     table.cell(pan, 0, 4, "Señales (historia)", text_color = color.white)
     table.cell(pan, 1, 4, str.tostring(nSen), text_color = color.white)
+    table.cell(pan, 0, 6, "Señales por día", text_color = color.white)
+    table.cell(pan, 1, 6, str.tostring(nSen / math.max(nDias, 1), "#.##") + " · modo: " + biasM, text_color = color.white)
     table.cell(pan, 0, 5, "Temporalidad", text_color = color.white)
     table.cell(pan, 1, 5, tfOk ? "✅ correcta" : "⚠️ usa 5m (H1) o 15m (H4)", text_color = color.white)
