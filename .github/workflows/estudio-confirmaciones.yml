@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        estudio: [profe, zonas, familias15]
+        estudio: [crt_amd, profe, zonas, velez, dennis, tortugas, familias15, validadas, escaner]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

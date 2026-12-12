@@ -18,32 +18,49 @@ import pandas as pd
 import estudio_15m as e15
 
 ESTUDIO = os.environ.get("ESTUDIO", "velez")
+# 2ª vuelta (pedido del usuario: "la confirmación a veces no es inmediata, a veces dura varias velas"): se ESPERA
+MODOS = ("sin confirmación", "fuerte", "fuerte ≤4", "fuerte ≤12")
+MODOS_CRT = MODOS + ("MSS ≤8", "MSS ≤16")
 
 
 def confirmar(M, ent, modo):
+    """modo: 'suave' · 'fuerte' (la vela siguiente) · 'fuerte ≤N' (ESPERA hasta N velas a que una cierre más allá del
+    extremo de la vela de la señal; si antes toca el stop, se cancela) · 'MSS ≤N' (CRT: espera hasta N velas a que el
+    precio ROMPA LA ESTRUCTURA: cierre más allá del último mínimo/máximo que dejó antes de barrer)."""
     h, l, c = M["h"], M["l"], M["c"]
+    espera = int(modo.split("≤")[1]) if "≤" in modo else 1
     out = []
     for x in ent:
         i, d, sl = x[0], x[1], x[2]
-        j = i + 1
-        if j >= len(c):
-            continue
-        ref = c[i] if modo == "suave" else (h[i] if d > 0 else l[i])
-        if not ((c[j] > ref) if d > 0 else (c[j] < ref)):
-            continue
-        if (l[j] <= sl) if d > 0 else (h[j] >= sl):
+        if modo.startswith("suave"):
+            ref = c[i]
+        elif modo.startswith("MSS"):
+            j0 = max(0, i - 16)                       # el barrido: el extremo de las 16 velas previas
+            js = j0 + (int(np.argmax(h[j0:i + 1])) if d < 0 else int(np.argmin(l[j0:i + 1])))
+            a0 = max(0, js - 12)
+            ref = (l[a0:js].min() if d < 0 else h[a0:js].max()) if js > a0 else (l[i] if d < 0 else h[i])
+        else:
+            ref = h[i] if d > 0 else l[i]
+        j = None
+        for k in range(i + 1, min(i + 1 + espera, len(c))):
+            if (l[k] <= sl) if d > 0 else (h[k] >= sl):
+                break
+            if (c[k] > ref) if d > 0 else (c[k] < ref):
+                j = k
+                break
+        if j is None:
             continue
         if isinstance(x[-1], str):                                     # CRT AMD: (k, d, sl, mitad, opuesto, maxb, salida)
             _, _, _, mid, lejos, maxb, tpm = x
             if (mid - c[j]) * d <= 0:
                 continue
-            out.append((j, d, sl, mid, lejos, max(maxb - 1, 1), tpm))
+            out.append((j, d, sl, mid, lejos, max(maxb - (j - i), 1), tpm))
         else:                                                          # (i, d, sl, tp, maxb, salida_l, salida_c)
             _, _, _, tp, maxb, sL, sC = x
             r0, r1 = abs(c[i] - sl), abs(c[j] - sl)
             if r0 <= 0 or r1 <= 0:
                 continue
-            out.append((j, d, sl, c[j] + d * abs(tp - c[i]) / r0 * r1, max(maxb - 1, 1), sL, sC))
+            out.append((j, d, sl, c[j] + d * abs(tp - c[i]) / r0 * r1, max(maxb - (j - i), 1), sL, sC))
     return out
 
 
@@ -104,12 +121,12 @@ def datos_15m(preparar):
 
 
 def main():
-    modos = ("sin confirmación", "suave", "fuerte")
+    modos = MODOS
     print(f"━━━━━━━━ ✅ {ESTUDIO.upper()} CON CONFIRMACIÓN ━━━━━━━━", flush=True)
     if ESTUDIO == "crt_amd":
         import estudio_crt_amd as ca
         datos = datos_15m(ca.preparar)
-        for modo in modos:                              # el estudio original lo junta todo
+        for modo in MODOS_CRT:                              # el estudio original lo junta todo
             examen("CRT AMD (todos los mercados juntos)", datos, ca.GRID, ca.BASE, ca.senales, ca.correr, ca.CORTE,
                    ca.PIEZAS, modo)
     elif ESTUDIO in ("velez", "dennis"):
@@ -128,7 +145,7 @@ def main():
     elif ESTUDIO == "profe":
         import estudio_crt_profe as cp
         datos = datos_15m(cp.preparar)
-        for modo in modos:
+        for modo in MODOS_CRT:
             examen("CRT DEL PROFESOR (todos los mercados juntos)", datos, cp.GRID, cp.BASE, cp.senales, e15.correr,
                    cp.CORTE, [], modo)
     elif ESTUDIO == "zonas":
@@ -141,7 +158,7 @@ def main():
             if k not in zz:
                 zz[k] = ez.zonas(M, v[2])
             return ez.senales(M, zz[k], *v[:2], *v[3:])
-        for modo in modos:
+        for modo in MODOS_CRT:
             examen("ZONAS 4H + LIQUIDEZ (todos los mercados juntos)", datos, ez.GRID, ez.BASE, fsen, e15.correr,
                    ez.CORTE, [], modo)
     elif ESTUDIO == "familias15":                          # las 8 familias clásicas de 15m (ORB, Asia, PDH/PDL, VWAP...)
@@ -151,6 +168,12 @@ def main():
             fsen = (lambda M, *v, fn=fn: fn(M, *v, ses[id(M)])) if fam.startswith("8") else fn
             for modo in modos:
                 examen(f"{fam} (todos los mercados juntos)", datos, grid, None, fsen, e15.correr, e15.CORTE, [], modo)
+    elif ESTUDIO == "validadas":
+        import estudio_f4 as f4
+        CARGA_F4.update(f4.cargar())
+        validadas()
+    elif ESTUDIO == "escaner":
+        escaner()
     elif ESTUDIO == "tortugas":
         import ballena_dorada as bd
         import estudio_dennis as ed
@@ -170,6 +193,170 @@ def main():
                 for modo in modos:
                     examen(f"TORTUGAS · {m}", {m: dd[m]}, ed.GRID_T, ed.BASE_T, ed.senales_t, e15.correr, ed.CORTE_T, [],
                            modo, minimo=15)
+
+
+# ─────────── las reglas que YA usa el bot (pedido: "¿las demás estrategias?"): misma regla, con y sin confirmación
+def tramos_linea(etq, o, tramos):
+    print(f"   {etq}")
+    for nom, a, b in tramos:
+        sel = [x for x in o if (a is None or x[1] >= a) and (b is None or x[1] < b)]
+        print(f"      {nom:<26} {e15.linea(sel)}")
+
+
+def validadas():
+    import ballena_torneo as bt
+    import estudio_retroceso as er
+    import estudio_oro2 as o2
+    modos = MODOS
+    T3 = [("PASADO LEJANO 2021-abr24", er.LEJOS, er.INICIO_VIEJO), ("VIEJO may24-abr26", er.INICIO_VIEJO, er.CORTE),
+          ("CIEGO abr26-hoy", er.CORTE, None)]
+
+    def ent_cansancio(M, fam, p, tn, rg):
+        D = np.nan_to_num(er.señal(M, fam, p)).astype(int)
+        T, c, a = M["T_" + tn], M["c"], M["atr"]
+        return [(i, int(D[i]), c[i] - D[i] * rg[0] * a[i], c[i] + D[i] * rg[0] * rg[1] * a[i], 96, None, None)
+                for i in np.nonzero((D != 0) & (D == T))[0]]
+
+    # 🥇 O1 / O2 / O3 · Oro cansancio (15m, historia larga)
+    df = o2.oro_largo(pd.Timestamp("2020-10-01", tz="UTC"), log=lambda t: None)
+    if df is not None and len(df) > 50000:
+        M = er.preparar(df, 0.3)
+        print(f"\n━━━━━━━━ 🥇 ORO CANSANCIO (O1 · O2 · O3) · {len(df)} velas desde {df.index[0]:%Y-%m-%d} ━━━━━━━━", flush=True)
+        for et, (fam, p) in (("O1 RSI2<5", ("RSI", (2, 5))), ("O2 Williams %R", ("Williams %R(10)", 10)),
+                             ("O3 Bollinger", ("Fuera de la Bollinger", None))):
+            e = ent_cansancio(M, fam, p, "triple", (2.0, 3.0))
+            for modo in modos:
+                ee = e if modo == "sin confirmación" else confirmar(M, e, modo)
+                tramos_linea(f"{et} · {modo.upper()}", [("Oro",) + x for x in e15.correr(M, ee)], T3)
+    # 💱 X1 · Forex IBS diario (velas diarias de Yahoo, pares vistos + nuevos)
+    import estudio_forex2 as f2
+    pares = {}
+    for m, t in {**f2.VISTOS, **f2.NUEVOS}.items():
+        d = f2.diario(t)
+        if d is not None:
+            pares[m] = er.preparar(d, 0.00025 * float(d.close.iloc[-1]))
+    print(f"\n━━━━━━━━ 💱 X1 FOREX IBS DIARIO · {len(pares)} pares ━━━━━━━━", flush=True)
+    TF = [(n, pd.Timestamp(a, tz="UTC"), pd.Timestamp(b, tz="UTC")) for n, a, b in f2.PERIODOS]
+    for modo in modos:
+        o = []
+        for m, M in pares.items():
+            e = ent_cansancio(M, "IBS", 0.1, "triple", (2.0, 3.0))
+            o += [(m,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+        o.sort(key=lambda x: x[1])
+        tramos_linea(f"X1 · {modo.upper()}", o, TF)
+    # 🧭 F1…F6 · todos los fractales del torneo (F1-F3 en 1H, F4-F6 en 15m)
+    import estudio_f4 as f4
+    T2 = [("antes de abr-26", None, f4.LAB), ("abr26-sep26", f4.LAB, f4.CIEGO), ("CIEGO sep26-hoy", f4.CIEGO, None)]
+    for et, R in bt.REGLAS.items():
+        if R["tipo"] != "fractal":
+            continue
+        res = {m: [] for m in modos}
+        for n, (m15, h1, sp) in CARGA_F4.items():
+            db = m15 if R["esc"] == "A" else h1
+            try:
+                T = bt.tabla(db, h1, R["esc"], None).dropna(subset=["p_ix", "z_atr"])
+                T = T[T.index >= db.index[0] + pd.Timedelta(days=120)]
+                pos, d, sl, tp, _ = bt.senales_fractal(T, R["v"])
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! {et} {n}: {ex}", flush=True)
+                continue
+            M = e15.preparar(db.assign(volume=1.0) if "volume" not in db else db, sp)
+            ii = db.index.get_indexer(T.index)
+            e = [(int(ii[k]), int(d[k]), float(sl[k]), float(tp[k]), 96, None, None) for k in pos
+                 if np.isfinite(sl[k]) and np.isfinite(tp[k])]
+            for modo in modos:
+                res[modo] += [(n,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+        print(f"\n━━━━━━━━ 🧭 {et} · {R['nom']} ━━━━━━━━", flush=True)
+        for modo in modos:
+            tramos_linea(f"{et} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T2)
+    # 📈 A1 · Oro 1H ADX (la regla del bot YA espera una vela a favor: aquí se compara con más confirmación)
+    oro = CARGA_F4.get("Oro (XAU)")
+    if oro is not None:
+        h1, sp = oro[1], oro[2]
+        M = e15.preparar(h1.assign(volume=1.0), sp)
+        c_ = h1.close
+        e = []
+        for i in range(400, len(h1)):
+            s_ = bt.senal_adx(h1.iloc[max(0, i - 2999):i + 1], h1.iloc[:i + 1], bt.REGLAS["A1"]["v"])
+            if s_:
+                e.append((i, int(s_[0]), float(s_[1]), float(s_[2]), 96, None, None))
+        print(f"\n━━━━━━━━ 📈 A1 ORO 1H ADX · {len(e)} señales ━━━━━━━━", flush=True)
+        for modo in modos:
+            tramos_linea(f"A1 · {'TAL CUAL (ya confirma con 1 vela)' if modo == 'sin confirmación' else modo.upper() + ' (una vela más)'}",
+                         [("Oro",) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))], T3)
+    # ⚡ D5 / D15 · Delorrio 3er toque (a favor de la tendencia triple, TP 2R)
+    import ballena_dorada as bd
+    import delorrio as dl
+    for tf, desde in (("5m", pd.Timestamp("2023-06-01", tz="UTC")), ("15m", pd.Timestamp("2021-01-01", tz="UTC"))):
+        res = {m: [] for m in modos}
+        for m, sym in (("Bitcoin", "BTC/USDT"), ("Ethereum", "ETH/USDT"), ("Solana", "SOL/USDT"), ("Oro", "PAXG/USDT")):
+            try:
+                df = bd.velas_ccxt(sym, tf, desde=desde)
+            except Exception:  # noqa: BLE001
+                df = None
+            if df is None or len(df) < 50000:
+                continue
+            sp = 0.3 if m == "Oro" else 0.0004 * float(df.close.iloc[-1])
+            M = er.preparar(df, sp)
+            e = [(i, d, sl, tp, 96, None, None) for i, d, sl, tp in dl.senales(df.open, df.high, df.low, df.close, 2.0)
+                 if M["T_triple"][i] == d]
+            for modo in modos:
+                res[modo] += [(m,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+        print(f"\n━━━━━━━━ ⚡ DELORRIO {tf} (D{tf[:-1]}) ━━━━━━━━", flush=True)
+        for modo in modos:
+            tramos_linea(f"D{tf[:-1]} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T3)
+
+
+def escaner():
+    """🐋 E1…E4: el escáner medido vela a vela como el bot (igual que estudio_torneo), con y sin confirmación."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    import ballena_torneo as bt
+    import estudio_aviso as ea
+    import estudio_torneo as et
+    modos = MODOS
+    datos = et.cargar()
+    with ProcessPoolExecutor() as px:
+        for nombre, tf, F in px.map(et._medir, [(k[0], k[1], v["df"]) for k, v in datos.items()]):
+            datos[(nombre, tf)]["F"] = F
+            print(f"  medido {nombre} {tf}: {len(F)} velas", flush=True)
+    cap = {}
+    plan0, epi0 = ea.plan, ea.episodios
+
+    def plan_(F, ld, tpm, slm):
+        cap["plan"] = plan0(F, ld, tpm, slm)
+        return cap["plan"]
+
+    def epi_(*a, **k):
+        cap["ent"] = epi0(*a, **k)
+        return cap["ent"]
+    ea.plan, ea.episodios = plan_, epi_
+    T = [("antes jul-26", None, pd.Timestamp("2026-07-01", tz="UTC")), ("CIEGO jul26-hoy", pd.Timestamp("2026-07-01", tz="UTC"), None)]
+    for k_, R in bt.REGLAS.items():
+        if R["tipo"] != "escaner":
+            continue
+        res = {m: [] for m in modos}
+        for (nombre, tf), D in datos.items():
+            if tf != R["tf"] or D.get("F") is None or D["F"].empty:
+                continue
+            try:
+                ea.operaciones(D["F"], D["df"], D["sp"], R["v"])
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! {k_} {nombre}: {ex}", flush=True)
+                continue
+            d, sl, tp = cap["plan"]
+            ii = D["F"].i.to_numpy()
+            e = [(int(ii[k]), int(d[k]), float(sl[k]), float(tp[k]), 96, None, None) for k in cap["ent"]
+                 if np.isfinite(sl[k]) and np.isfinite(tp[k]) and d[k] != 0]
+            M = e15.preparar(D["df"].assign(volume=1.0), D["sp"])
+            for modo in modos:
+                res[modo] += [(nombre,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+        print(f"\n━━━━━━━━ 🐋 {k_} · {R['nom']} ━━━━━━━━", flush=True)
+        for modo in modos:
+            tramos_linea(f"{k_} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T)
+    ea.plan, ea.episodios = plan0, epi0
+
+CARGA_F4 = {}
 
 
 if __name__ == "__main__":
