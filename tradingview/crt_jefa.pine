@@ -1,0 +1,184 @@
+//@version=6
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 📦 CRT DE LA JEFA · rango + barrido + cierre dentro + MSS (misma lógica que el bot de Telegram)
+//  1 · RANGO     : máximo y mínimo de la vela madre ANTERIOR (4H, 12H, 1D o 2D).
+//  2 · BIAS      : la vela actual barre UN extremo (saca la liquidez) → se va hacia el lado contrario.
+//                  Opcional: a favor de la tendencia diaria (cierre de ayer vs EMA 20 diaria).
+//  3 · ENTRADA   : vuelve a cerrar DENTRO del rango (una vela del gráfico, o la vela madre completa).
+//                  Aviso "⏳ NO entres todavía".
+//  4 · CONFIRMAR : MSS = una vela cierra más allá del último máximo/mínimo antes del extremo del barrido.
+//                  Se espera con PACIENCIA hasta que termine la vela madre; si barre más, el extremo se corre.
+//  SL tras la mecha del barrido · TP 1:2, 50 % del rango o extremo opuesto (DOL).
+//  Úsalo en 15m (MSS = 12 velas) o en 5m (MSS = 36 velas). No repinta: las señales valen al CIERRE de la vela.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+indicator("CRT de la jefa · rango + barrido + MSS", "CRT jefa", overlay = true, max_lines_count = 500, max_labels_count = 500)
+
+// ── Entradas ────────────────────────────────────────────────────────────────────────────────────────────────
+grpR     = "1 · Rango"
+rangoTF  = input.timeframe("2D", "Vela madre (rango)", options = ["240", "720", "D", "2D"], group = grpR)
+gatillo  = input.string("Vela del gráfico cierra dentro", "Cierre dentro del rango",
+     options = ["Vela del gráfico cierra dentro", "Vela madre cierra dentro"], group = grpR)
+grpB     = "2 · Bias y filtros"
+usarTend = input.bool(true, "A favor de la tendencia diaria (EMA 20 del día anterior)", group = grpB)
+usarKZ   = input.bool(false, "Solo si el barrido es en killzone (Londres 2-5 · NY 7-11, hora NY)", group = grpB)
+usarFVG  = input.bool(false, "Exigir FVG después del barrido", group = grpB)
+grpC     = "3 · Confirmación"
+usarMSS  = input.bool(true, "Esperar MSS antes de entrar", group = grpC)
+mssN     = input.int(12, "MSS: velas antes del extremo", minval = 2, tooltip = "15m → 12 · 5m → 36", group = grpC)
+grpG     = "4 · Gestión"
+tpModo   = input.string("1:2", "Objetivo", options = ["1:2", "50 % del rango", "Extremo opuesto (DOL)"], group = grpG)
+slATR    = input.float(0.1, "SL: ATR más allá de la mecha", minval = 0, step = 0.05, group = grpG)
+largo    = input.int(30, "Largo de las líneas de la operación (velas)", minval = 5, group = grpG)
+verKZ    = input.bool(true, "Pintar las killzones", group = grpG)
+
+// ── Datos (sin mirar el futuro) ─────────────────────────────────────────────────────────────────────────────
+[h1, l1] = request.security(syminfo.tickerid, rangoTF, [high[1], low[1]], lookahead = barmerge.lookahead_on)
+[cD, eD] = request.security(syminfo.tickerid, "D", [close[1], ta.ema(close, 20)[1]], lookahead = barmerge.lookahead_on)
+tend     = cD > eD ? 1 : cD < eD ? -1 : 0
+nuevo    = timeframe.change(rangoTF)
+atr      = ta.atr(14)
+hNY      = hour(time, "America/New_York")
+enKZ     = (hNY >= 2 and hNY < 5) or (hNY >= 7 and hNY < 11)
+hh       = ta.highest(high, mssN)[1]
+ll       = ta.lowest(low, mssN)[1]
+madre    = gatillo == "Vela madre cierra dentro"
+
+// ── Estado: barrido de la vela madre ACTUAL ──────────────────────────────────────────────────────────────────
+var float H     = na
+var float L     = na
+var int   sw    = 0          // 0 sin barrido · 1 barrió abajo (compra) · -1 barrió arriba (venta) · 9 usado/sucio
+var float ext   = na
+var float ref   = na
+var bool  kzOk  = false
+var bool  fvgOk = false
+var int   barSw = 0
+// ── Estado: CRT armado esperando confirmación ────────────────────────────────────────────────────────────────
+var int   aDir  = 0
+var float aH    = na
+var float aL    = na
+var float aExt  = na
+var float aRef  = na
+var int   aBar  = 0
+
+armadoAhora     = false
+confirmadoAhora = false
+float entrada   = na
+float sl        = na
+float tp        = na
+
+pasaFiltros(int d, bool kz, bool fv) =>
+    (not usarTend or tend == d) and (not usarKZ or kz) and (not usarFVG or fv)
+
+if nuevo
+    aDir := 0                                         // se acabó la paciencia del CRT anterior
+    if madre and (sw == 1 or sw == -1)                // la vela madre que terminó barrió UN lado...
+        cerroDentro = sw == 1 ? close[1] > L : close[1] < H
+        if cerroDentro and pasaFiltros(sw, kzOk, fvgOk)
+            aDir := sw
+            aH   := H
+            aL   := L
+            aExt := ext
+            aRef := ref
+            aBar := bar_index - 1
+            armadoAhora := true
+    H     := h1
+    L     := l1
+    sw    := 0
+    ext   := na
+    ref   := na
+    kzOk  := false
+    fvgOk := false
+
+// 2 · barrido
+if sw == 0 and not na(H)
+    if low < L and high <= H
+        sw    := 1
+        ext   := low
+        ref   := hh
+        kzOk  := enKZ
+        barSw := bar_index
+    else if high > H and low >= L
+        sw    := -1
+        ext   := high
+        ref   := ll
+        kzOk  := enKZ
+        barSw := bar_index
+else if sw == 1
+    if high > H
+        sw := 9                                       // barrió los dos lados: no es CRT limpio
+    else if low < ext
+        ext := low
+        ref := hh
+else if sw == -1
+    if low < L
+        sw := 9
+    else if high > ext
+        ext := high
+        ref := ll
+if (sw == 1 or sw == -1) and bar_index >= barSw + 2
+    if sw == 1 ? low > high[2] : high < low[2]
+        fvgOk := true
+
+// 3 · vuelve a cerrar dentro (vela del gráfico)
+if not madre and (sw == 1 or sw == -1)
+    if sw == 1 ? close > L : close < H
+        if pasaFiltros(sw, kzOk, fvgOk)
+            aDir := sw
+            aH   := H
+            aL   := L
+            aExt := ext
+            aRef := ref
+            aBar := bar_index
+            armadoAhora := true
+        sw := 9
+
+// 4 · confirmación MSS (con paciencia hasta el fin de la vela madre)
+if aDir != 0
+    if bar_index > aBar
+        if aDir == 1 and low < aExt
+            aExt := low
+            aRef := hh
+        else if aDir == -1 and high > aExt
+            aExt := high
+            aRef := ll
+    listo = not usarMSS or (bar_index > aBar and (aDir == 1 ? close > aRef : close < aRef))
+    if listo
+        entrada := close
+        sl      := aExt - aDir * slATR * atr
+        riesgo  = math.abs(entrada - sl)
+        tp      := tpModo == "1:2" ? entrada + aDir * 2 * riesgo : tpModo == "50 % del rango" ? (aH + aL) / 2 : aDir == 1 ? aH : aL
+        if (tp - entrada) * aDir > 0 and (entrada - sl) * aDir > 0
+            confirmadoAhora := true
+        aDir := 0                                     // una sola entrada por CRT (o se descarta si el TP ya no queda por delante)
+
+dirOp = confirmadoAhora ? (tp > entrada ? 1 : -1) : 0
+
+// ── Dibujo ──────────────────────────────────────────────────────────────────────────────────────────────────
+plot(nuevo ? na : H, "Máximo del rango", color.new(color.blue, 0), 2, plot.style_linebr)
+plot(nuevo ? na : L, "Mínimo del rango", color.new(color.blue, 0), 2, plot.style_linebr)
+plot(nuevo ? na : (H + L) / 2, "50 % del rango", color.new(color.gray, 40), 1, plot.style_linebr)
+bgcolor(verKZ and enKZ ? color.new(color.yellow, 92) : na, title = "Killzones")
+plotshape(sw[1] == 0 and sw == 1, "Barrido abajo", shape.triangleup, location.belowbar, color.new(color.purple, 0), size = size.tiny)
+plotshape(sw[1] == 0 and sw == -1, "Barrido arriba", shape.triangledown, location.abovebar, color.new(color.purple, 0), size = size.tiny)
+
+if armadoAhora and usarMSS
+    label.new(bar_index, aDir == 1 ? low : high, "⏳ CRT armado\nNO entres todavía", color = color.new(color.orange, 10),
+         textcolor = color.white, style = aDir == 1 ? label.style_label_up : label.style_label_down, size = size.small)
+    alert(str.format("⏳ CRT {0} armado en {1} · NO entres todavía: espera la confirmación (MSS)",
+         aDir == 1 ? "COMPRA" : "VENTA", syminfo.ticker), alert.freq_once_per_bar_close)
+
+if confirmadoAhora
+    col = dirOp == 1 ? color.green : color.red
+    label.new(bar_index, dirOp == 1 ? low : high,
+         str.format("✔️ CRT CONFIRMADO · {0}\nEntrada {1}\nSL {2}\nTP {3}", dirOp == 1 ? "COMPRA" : "VENTA",
+         str.tostring(entrada, format.mintick), str.tostring(sl, format.mintick), str.tostring(tp, format.mintick)),
+         color = col, textcolor = color.white, style = dirOp == 1 ? label.style_label_up : label.style_label_down)
+    line.new(bar_index, entrada, bar_index + largo, entrada, color = color.white, width = 2)
+    line.new(bar_index, sl, bar_index + largo, sl, color = color.red, width = 2)
+    line.new(bar_index, tp, bar_index + largo, tp, color = color.green, width = 2)
+    alert(str.format("✔️ CRT CONFIRMADO {0} en {1} · entrada {2} · SL {3} · TP {4}", dirOp == 1 ? "COMPRA" : "VENTA",
+         syminfo.ticker, str.tostring(entrada, format.mintick), str.tostring(sl, format.mintick),
+         str.tostring(tp, format.mintick)), alert.freq_once_per_bar_close)
+
+alertcondition(confirmadoAhora and dirOp == 1, "CRT confirmado · COMPRA", "✔️ CRT CONFIRMADO · COMPRA en {{ticker}} ({{close}})")
+alertcondition(confirmadoAhora and dirOp == -1, "CRT confirmado · VENTA", "✔️ CRT CONFIRMADO · VENTA en {{ticker}} ({{close}})")
