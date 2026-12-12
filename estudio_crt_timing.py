@@ -73,6 +73,7 @@ def preparar5(M, M15=None):
     g = pd.DataFrame({"h": M["h"], "l": M["l"]}).groupby(dia.asi8)
     M["dh"], M["dl"] = g.h.cummax().to_numpy(), g.l.cummin().to_numpy()   # máximo/mínimo de HOY hasta cada vela
     M["_crudas"] = {}
+    M["ema200"] = pd.Series(M["c"]).ewm(span=200, adjust=False).mean().to_numpy()   # EMA 200 de 5m
     return M
 
 
@@ -135,12 +136,15 @@ def _crudas(M, vela, manip, conf, bias="cierre fuera (video)", horario="Londres 
     return out
 
 
-def senales(M, vela, manip, conf, rr, tp, gest, bias="cierre fuera (video)", horario="Londres + NY (video)"):
+def senales(M, vela, manip, conf, rr, tp, gest, bias="cierre fuera (video)", horario="Londres + NY (video)",
+            ema=False):
     c, a = M["c"], M["atr"]
     ent = []
     for j, d, ext, T, dk in _crudas(M, vela, manip, conf, bias, horario):
         sl = ext - d * 0.1 * a[j]
         r = (c[j] - sl) * d
+        if ema and (c[j] - M["ema200"][j]) * d <= 0:   # pedido del usuario: solo a favor de la EMA 200
+            continue
         if r <= 0 or (T - c[j]) * d < rr * r:
             continue
         obj = T if tp == "máximo de ayer" else c[j] + d * 3 * r
