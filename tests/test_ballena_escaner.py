@@ -232,6 +232,7 @@ def test_torneo_en_papel(monkeypatch):
     monkeypatch.setattr(bt, "senal_rsi2", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_cansancio", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
     monkeypatch.setattr(bt, "senal_adx", lambda df, h1, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.01))
+    monkeypatch.setattr(bt, "senal_velez", lambda df, v: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.025))
     import delorrio as dl
     monkeypatch.setattr(dl, "senal_ultima", lambda df, tpr=2.0: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.02))
     monkeypatch.setattr(bt, "VELAS_AVISOS", False)
@@ -289,6 +290,11 @@ def test_torneo_senales_reales_sin_error():
         elif R["tipo"] == "delorrio":
             import delorrio as dl
             s = dl.senal_ultima(h1, R["v"][0])
+        elif R["tipo"] == "velez":
+            m15 = velas(g.normal(0, 0.001, 3000))
+            s = bt.senal_velez(m15, R["v"])
+            assert s is None or (s[0] in (1, -1) and (s[2] - m15.close.iloc[-1]) * s[0] > 0)
+            continue
         elif R["tipo"] == "ibs_diario":
             s = bt.senal_ibs_diario(h1.resample("1D").agg({"open": "first", "high": "max", "low": "min",
                                                           "close": "last"}).dropna(), R["v"])
@@ -689,3 +695,16 @@ def test_f4_confirmacion_5m():
     assert est == "confirmado" and "velas de 5m" in msg and "2,992.00" in msg and "13:25 a 13:30" in msg
     assert bt.confirmacion_op(op, None, ("5m", 4), ahora=t0, dm=dm.iloc[:2])[0] == "esperando"
     assert "vela de 5m" in bt.mensaje_entrada(bt.REGLAS["F4"], dict(op, vela=""))
+
+
+def test_velez_y_confirmacion_obligatoria():
+    """🐘 V1 (Vélez) avisa con 'entra SOLO con ✔️ CONFIRMADO'; F2 y E3 también avisan con confirmación obligatoria."""
+    import ballena_torneo as bt
+    assert bt.REGLAS["V1"]["avisar"] and bt.REGLAS["F2"]["avisar"] and bt.REGLAS["E3"]["avisar"]
+    assert bt.CONFIRMA_REGLAS["V1"] == 1 and bt.CONFIRMA_REGLAS["E3"] == 4
+    op = dict(regla="V1", m="Oro (XAU)", tf="15m", d=1, e=2000.0, sl=1990.0, tp=2025.0, vh=2001.0, vl=1989.0)
+    txt = bt.mensaje_entrada(bt.REGLAS["V1"], op)
+    assert "VÉLEZ" in txt and "SOLO si llega el mensaje ✔️ CONFIRMADO" in txt and "1:2.5" in txt
+    op3 = dict(op, regla="E3")
+    assert "hasta 4 velas" in bt.mensaje_entrada(bt.REGLAS["E3"], op3)
+    assert "VÉLEZ" in bt.mensaje_cierre(dict(op, regla="V1"), 2.4, [2.4])

@@ -24,12 +24,25 @@ MODOS_CRT = MODOS + ("MSS ≤8", "MSS ≤16")
 # 3ª vuelta (pedido del usuario: "con confirmación tiene que ser positivo, algo estás haciendo mal"): tras confirmar, el
 # STOP va DETRÁS de las velas de confirmación (no el de la señal) y el objetivo es el MISMO → riesgo menor, más R por acierto
 LTF = os.environ.get("LTF") == "1"
+# 6ª vuelta (pedido del usuario, 12-dic-2026: "hazlo con datos de este año, todos; no me interesan los viejos porque el
+# mercado cambió"): SOLO 2026. Las hermanas se juzgan en ENE-JUN 2026 y el examen ciego es JUL-HOY 2026.
+SOLO_AÑO = os.environ.get("SOLO_2026") == "1"
+INI_AÑO, MITAD_AÑO = pd.Timestamp("2026-01-01", tz="UTC"), pd.Timestamp("2026-07-01", tz="UTC")
+FIN_AÑO = pd.Timestamp.now(tz="UTC").normalize()      # "de enero hasta AYER": se corta a las 00:00 UTC de hoy
+T_AÑO = [("2026 (1-ENE a AYER)", INI_AÑO, FIN_AÑO)]   # sin examen ciego (pedido: "quita examen a ciegas")
 if LTF:                                               # 4ª vuelta: confirmación en 5m (señal 15m) / 15m (señal 1H)
     MODOS = ("sin confirmación", "LTF fuerte ≤4", "LTF fuerte ≤4 SL corto", "LTF MSS ≤4", "LTF MSS ≤4 SL corto")
     MODOS_CRT = MODOS
     if os.environ.get("R2") == "1":                   # 5ª vuelta (pedido: "el CRT con confirmación en temporalidad
         MODOS_CRT = ("sin confirmación", "sin confirmación 2R", "LTF fuerte ≤4 2R", "LTF MSS ≤4 2R",  # menor 1:2")
                      "LTF MSS ≤8 2R", "LTF MSS ≤4 SL corto 2R", "LTF MSS ≤8 SL corto 2R")
+if os.environ.get("SOLO_2026") == "1":                 # 7ª vuelta (pedido: "todo tipo de confirmación de cada
+    _B = (("LTF suave ≤1", "LTF fuerte ≤1", "LTF fuerte ≤4", "LTF fuerte ≤12", "LTF fuerte ≤1 SL corto",   # estrategia,
+           "LTF fuerte ≤4 SL corto", "LTF fuerte ≤12 SL corto", "LTF MSS ≤4", "LTF MSS ≤8",              # de todas las
+           "LTF MSS ≤4 SL corto", "LTF MSS ≤8 SL corto") if LTF else                                     # formas")
+          ("suave", "fuerte", "fuerte ≤4", "fuerte ≤12", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto",
+           "fuerte ≤12 SL corto", "MSS ≤8", "MSS ≤16", "MSS ≤8 SL corto", "MSS ≤16 SL corto"))
+    MODOS = MODOS_CRT = tuple(m + r for m in ("sin confirmación",) + _B for r in ("", " 2R"))
 elif os.environ.get("SL_CORTO") == "1":
     MODOS = ("sin confirmación", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto", "fuerte ≤12 SL corto")
     MODOS_CRT = MODOS + ("MSS ≤8 SL corto", "MSS ≤16 SL corto")
@@ -88,7 +101,10 @@ def confirmar(M, ent, modo):
             r0, r1 = abs(c[i] - sl), abs(c[j] - sl)
             if r0 <= 0 or r1 <= 0:
                 continue
-            out.append((j, d, sl, c[j] + d * abs(tp - c[i]) / r0 * r1, max(maxb - (j - i), 1), sL, sC))
+            tpj = tp if TP_FIJO else c[j] + d * abs(tp - c[i]) / r0 * r1   # DOL: el objetivo es un NIVEL fijo
+            if (tpj - c[j]) * d <= 0:
+                continue
+            out.append((j, d, sl, tpj, max(maxb - (j - i), 1), sL, sC))
     return out
 
 
@@ -125,6 +141,9 @@ def confirmar_ltf(MH, ML, ent, modo):
                 continue
             ref = lL[a0:js].min() if d < 0 else hL[a0:js].max()
             desde = js
+        elif "suave" in modo:                         # una vela menor cierra más allá del CIERRE de la vela de la señal
+            ref = MH["c"][i]
+            desde = max(0, k0 - q)
         else:
             ref = hH[i] if d > 0 else lH[i]
             desde = max(0, k0 - q)
@@ -153,7 +172,7 @@ def confirmar_ltf(MH, ML, ent, modo):
             out.append((j, d, sl2, mid, lejos, max(maxb * q - (j - k0), 1), tpm))
         else:
             _, _, _, tp, maxb, _, _ = x
-            if corto:
+            if corto or TP_FIJO:
                 tp2 = tp
             else:
                 r0, r1 = abs(MH["c"][i] - sl), abs(e - sl)
@@ -164,6 +183,43 @@ def confirmar_ltf(MH, ML, ent, modo):
                 continue
             out.append((j, d, sl2, tp2, max(maxb * q - (j - k0), 1), None, None))
     return out
+
+
+TP_FIJO = False          # True (estudio DOL): el objetivo es la liquidez (un nivel), no un múltiplo de R
+RR_MIN = 1.0             # con TP_FIJO: tras confirmar, el DOL debe quedar al menos a 1:1
+
+
+def a2r(M, e):
+    """Objetivo FIJO 1:2 desde la entrada (misma temporalidad)."""
+    c = M["c"]
+    return [(x[0], x[1], x[2], c[x[0]] + x[1] * 2.0 * abs(c[x[0]] - x[2]), c[x[0]] + x[1] * 2.0 * abs(c[x[0]] - x[2]),
+             max(x[5], 24), "opuesto") if isinstance(x[-1], str) else
+            (x[0], x[1], x[2], c[x[0]] + x[1] * 2.0 * abs(c[x[0]] - x[2]), max(x[4], 24), None, None)
+            for x in e if abs(c[x[0]] - x[2]) > 0]
+
+
+def aplicar(M, e, modo):
+    """Cualquier modo → (entradas, velas donde se simula)."""
+    if modo.startswith("LTF"):
+        ee = confirmar_ltf(M, M["LTF"], e, modo)
+        return (rr_min(M["LTF"], ee) if TP_FIJO and "2R" not in modo else ee), M["LTF"]
+    if not modo.startswith("sin confirmación"):
+        e = confirmar(M, e, modo)
+    if "2R" in modo:
+        e = a2r(M, e)
+    elif TP_FIJO:
+        e = rr_min(M, e)
+    return e, M
+
+
+def rr_min(M, e):
+    c = M["c"]
+    return [x for x in e if abs(x[3] - c[x[0]]) >= RR_MIN * abs(c[x[0]] - x[2]) > 0]
+
+
+def correr_conf(M, e, modo, fc=e15.correr):
+    ee, Mc = aplicar(M, e, modo)
+    return fc(Mc, ee)
 
 
 def menor(df_l, MH, sp):
@@ -178,34 +234,36 @@ def menor(df_l, MH, sp):
 def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo=30):
     viejo = lambda o: [x for x in o if pd.Timestamp(x[1]) < corte]
     nuevo = lambda o: [x for x in o if pd.Timestamp(x[1]) >= corte]
+    if SOLO_AÑO:                                       # solo 2026, de enero a ayer, todo junto, sin examen ciego
+        minimo = min(minimo, 15)
+        viejo = lambda o: [x for x in o if INI_AÑO <= pd.Timestamp(x[1]) < FIN_AÑO]
+        nuevo = lambda o: []
     res = {}
     for v in grid:
         res[v] = []
         for m, M in datos.items():
-            e = fsen(M, *v)
-            Mc = M
-            if modo.startswith("LTF"):
-                e, Mc = confirmar_ltf(M, M["LTF"], e, modo), M["LTF"]
-            elif modo == "sin confirmación 2R":         # la misma señal, objetivo fijo 1:2 (para comparar)
-                e = [(x[0], x[1], x[2], M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]),
-                      M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]), max(x[5], 24), "opuesto")
-                     if isinstance(x[-1], str) else
-                     (x[0], x[1], x[2], M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]), max(x[4], 24), None, None)
-                     for x in e]
-            elif modo != "sin confirmación":
-                e = confirmar(M, e, modo)
+            e, Mc = aplicar(M, fsen(M, *v), modo)
             res[v] += [(m,) + x for x in fcorrer(Mc, e)]
     tabla = [(np.mean([x[2] for x in viejo(o)]) if len(viejo(o)) >= minimo else np.nan, len(viejo(o)), v) for v, o in res.items()]
     exps = np.array([x[0] for x in tabla])
     gana = np.nanmean(exps > 0) * 100 if np.isfinite(exps).any() else 0.0
     print(f"\n▶ {nombre} · {modo.upper()}")
     if base is not None:
-        print(f"   📘 viejo · regla tal cual: {e15.linea(viejo(res[base]))}")
+        print(f"   📘 {'2026 (enero-ayer)' if SOLO_AÑO else 'viejo'} · regla tal cual: {e15.linea(viejo(res[base]))}")
     print(f"   🏔️ {len(grid)} hermanas: {np.isfinite(exps).sum()} con ≥{minimo} operaciones · ganan {gana:.0f}% · "
           f"mediana {np.nanmedian(exps):+.3f}R")
     tabla.sort(key=lambda x: -np.nan_to_num(x[0], nan=-9))
     for e, nn, v in tabla[:3]:
         print(f"      {str(v):<90} n={nn:<5} {e:+.3f}R")
+    if SOLO_AÑO:                                       # sin examen ciego: veredicto y detalle por mercado
+        print(f"   {'✅ PASA' if gana >= 60 else '❌ NO PASA'} (≥ 60 % de hermanas deben ganar en 2026)")
+        for et, v in ((("regla tal cual", base),) if base is not None else ()) + ((f"mejor hermana {tabla[0][2]}",
+                                                                                   tabla[0][2]),):
+            if len(datos) > 1:
+                print(f"   · {et}:")
+                for m in datos:
+                    print(f"         {m:<10} {e15.linea([x for x in viejo(res[v]) if x[0] == m])}")
+        return gana
     if gana < 60:
         print(f"   ❌ DESCARTADA (menos del 60 % de hermanas gana) · sin valor de examen, tal cual en lo nuevo → "
               f"{e15.linea(nuevo(res[base if base is not None else tabla[0][2]]))}")
@@ -266,8 +324,7 @@ def main():
             for modo in modos:
                 examen(m, {m: M}, mod.GRID, base, mod.senales, e15.correr, mod.CORTE, [], modo)
                 if bases_extra:
-                    viejo = [x for x in e15.correr(M, mod.senales(M, *bases_extra[0]) if modo == "sin confirmación"
-                                                   else confirmar(M, mod.senales(M, *bases_extra[0]), modo))]
+                    viejo = [x for x in correr_conf(M, mod.senales(M, *bases_extra[0]), modo)]
                     vv = [("x",) + x for x in viejo]
                     print(f"   (opción B · trampa tal cual, todo el periodo: {e15.linea(vv)})")
     elif ESTUDIO == "profe":
@@ -276,6 +333,14 @@ def main():
         for modo in MODOS_CRT:
             examen("CRT DEL PROFESOR (todos los mercados juntos)", datos, cp.GRID, cp.BASE, cp.senales, e15.correr,
                    cp.CORTE, [], modo)
+    elif ESTUDIO == "dol":                                  # CRT con BIAS + DOL (pedido 12-dic-2026)
+        import estudio_crt_dol as cd
+        global TP_FIJO
+        TP_FIJO = True
+        datos = datos_15m(cd.preparar)
+        for modo in MODOS_CRT:
+            examen("CRT BIAS + DOL (todos los mercados juntos)", datos, cd.GRID, cd.BASE, cd.senales, e15.correr,
+                   cd.CORTE, [], modo)
     elif ESTUDIO == "zonas":
         import estudio_zonas as ez
         datos = datos_15m(ez.preparar)
@@ -338,6 +403,8 @@ def validadas():
     modos = MODOS
     T3 = [("PASADO LEJANO 2021-abr24", er.LEJOS, er.INICIO_VIEJO), ("VIEJO may24-abr26", er.INICIO_VIEJO, er.CORTE),
           ("CIEGO abr26-hoy", er.CORTE, None)]
+    if SOLO_AÑO:
+        T3 = T_AÑO
 
     def ent_cansancio(M, fam, p, tn, rg):
         D = np.nan_to_num(er.señal(M, fam, p)).astype(int)
@@ -354,8 +421,7 @@ def validadas():
                              ("O3 Bollinger", ("Fuera de la Bollinger", None))):
             e = ent_cansancio(M, fam, p, "triple", (2.0, 3.0))
             for modo in modos:
-                ee = e if modo == "sin confirmación" else confirmar(M, e, modo)
-                tramos_linea(f"{et} · {modo.upper()}", [("Oro",) + x for x in e15.correr(M, ee)], T3)
+                tramos_linea(f"{et} · {modo.upper()}", [("Oro",) + x for x in correr_conf(M, e, modo)], T3)
     # 💱 X1 · Forex IBS diario (velas diarias de Yahoo, pares vistos + nuevos)
     import estudio_forex2 as f2
     pares = {}
@@ -365,16 +431,20 @@ def validadas():
             pares[m] = er.preparar(d, 0.00025 * float(d.close.iloc[-1]))
     print(f"\n━━━━━━━━ 💱 X1 FOREX IBS DIARIO · {len(pares)} pares ━━━━━━━━", flush=True)
     TF = [(n, pd.Timestamp(a, tz="UTC"), pd.Timestamp(b, tz="UTC")) for n, a, b in f2.PERIODOS]
+    if SOLO_AÑO:
+        TF = T_AÑO
     for modo in modos:
         o = []
         for m, M in pares.items():
             e = ent_cansancio(M, "IBS", 0.1, "triple", (2.0, 3.0))
-            o += [(m,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+            o += [(m,) + x for x in correr_conf(M, e, modo)]
         o.sort(key=lambda x: x[1])
         tramos_linea(f"X1 · {modo.upper()}", o, TF)
     # 🧭 F1…F6 · todos los fractales del torneo (F1-F3 en 1H, F4-F6 en 15m)
     import estudio_f4 as f4
     T2 = [("antes de abr-26", None, f4.LAB), ("abr26-sep26", f4.LAB, f4.CIEGO), ("CIEGO sep26-hoy", f4.CIEGO, None)]
+    if SOLO_AÑO:
+        T2 = T_AÑO
     for et, R in bt.REGLAS.items():
         if R["tipo"] != "fractal":
             continue
@@ -393,7 +463,7 @@ def validadas():
             e = [(int(ii[k]), int(d[k]), float(sl[k]), float(tp[k]), 96, None, None) for k in pos
                  if np.isfinite(sl[k]) and np.isfinite(tp[k])]
             for modo in modos:
-                res[modo] += [(n,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+                res[modo] += [(n,) + x for x in correr_conf(M, e, modo)]
         print(f"\n━━━━━━━━ 🧭 {et} · {R['nom']} ━━━━━━━━", flush=True)
         for modo in modos:
             tramos_linea(f"{et} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T2)
@@ -411,7 +481,7 @@ def validadas():
         print(f"\n━━━━━━━━ 📈 A1 ORO 1H ADX · {len(e)} señales ━━━━━━━━", flush=True)
         for modo in modos:
             tramos_linea(f"A1 · {'TAL CUAL (ya confirma con 1 vela)' if modo == 'sin confirmación' else modo.upper() + ' (una vela más)'}",
-                         [("Oro",) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))], T3)
+                         [("Oro",) + x for x in correr_conf(M, e, modo)], T3)
     # ⚡ D5 / D15 · Delorrio 3er toque (a favor de la tendencia triple, TP 2R)
     import ballena_dorada as bd
     import delorrio as dl
@@ -429,7 +499,7 @@ def validadas():
             e = [(i, d, sl, tp, 96, None, None) for i, d, sl, tp in dl.senales(df.open, df.high, df.low, df.close, 2.0)
                  if M["T_triple"][i] == d]
             for modo in modos:
-                res[modo] += [(m,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+                res[modo] += [(m,) + x for x in correr_conf(M, e, modo)]
         print(f"\n━━━━━━━━ ⚡ DELORRIO {tf} (D{tf[:-1]}) ━━━━━━━━", flush=True)
         for modo in modos:
             tramos_linea(f"D{tf[:-1]} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T3)
@@ -460,6 +530,8 @@ def escaner():
         return cap["ent"]
     ea.plan, ea.episodios = plan_, epi_
     T = [("antes jul-26", None, pd.Timestamp("2026-07-01", tz="UTC")), ("CIEGO jul26-hoy", pd.Timestamp("2026-07-01", tz="UTC"), None)]
+    if SOLO_AÑO:
+        T = T_AÑO
     for k_, R in bt.REGLAS.items():
         if R["tipo"] != "escaner":
             continue
@@ -478,7 +550,7 @@ def escaner():
                  if np.isfinite(sl[k]) and np.isfinite(tp[k]) and d[k] != 0]
             M = e15.preparar(D["df"].assign(volume=1.0), D["sp"])
             for modo in modos:
-                res[modo] += [(nombre,) + x for x in e15.correr(M, e if modo == "sin confirmación" else confirmar(M, e, modo))]
+                res[modo] += [(nombre,) + x for x in correr_conf(M, e, modo)]
         print(f"\n━━━━━━━━ 🐋 {k_} · {R['nom']} ━━━━━━━━", flush=True)
         for modo in modos:
             tramos_linea(f"{k_} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T)
@@ -495,11 +567,11 @@ def validadas_ltf():
     merc = {**ba.MERCADOS, **ba.COMBO_EXTRA, **ba.BRUJULA_EXTRA}
     T3 = [("VIEJO may24-abr26", er.INICIO_VIEJO, er.CORTE), ("CIEGO abr26-hoy", er.CORTE, None)]
     T2 = [("antes de abr-26", None, f4.LAB), ("abr26-sep26", f4.LAB, f4.CIEGO), ("CIEGO sep26-hoy", f4.CIEGO, None)]
+    if SOLO_AÑO:
+        T3 = T2 = T_AÑO
 
     def correr_modo(M, e, modo, fc=e15.correr):
-        if modo == "sin confirmación":
-            return fc(M, e)
-        return fc(M["LTF"], confirmar_ltf(M, M["LTF"], e, modo))
+        return correr_conf(M, e, modo, fc)
 
     cinco = {}
     for n, (m15, h1, sp) in CARGA_F4.items():
