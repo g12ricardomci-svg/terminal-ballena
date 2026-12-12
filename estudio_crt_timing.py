@@ -73,7 +73,13 @@ def preparar5(M, M15=None):
     g = pd.DataFrame({"h": M["h"], "l": M["l"]}).groupby(dia.asi8)
     M["dh"], M["dl"] = g.h.cummax().to_numpy(), g.l.cummin().to_numpy()   # máximo/mínimo de HOY hasta cada vela
     M["_crudas"] = {}
-    M["ema200"] = pd.Series(M["c"]).ewm(span=200, adjust=False).mean().to_numpy()   # EMA 200 de 5m
+    # EMA 200 de 1H y de 4H con velas YA cerradas (pedido: "la tendencia la manda la temporalidad mayor")
+    cs = pd.Series(M["c"], index=t)
+    for nom, regla in (("ema1h", "1h"), ("ema4h", "4h")):
+        cc = cs.resample(regla, label="left", closed="left").last().dropna()
+        e = cc.ewm(span=200, adjust=False).mean()
+        e.index = e.index + pd.Timedelta(regla)        # se conoce al CIERRE de esa vela
+        M[nom] = e.reindex(t, method="ffill").to_numpy()
     return M
 
 
@@ -143,7 +149,7 @@ def senales(M, vela, manip, conf, rr, tp, gest, bias="cierre fuera (video)", hor
     for j, d, ext, T, dk in _crudas(M, vela, manip, conf, bias, horario):
         sl = ext - d * 0.1 * a[j]
         r = (c[j] - sl) * d
-        if ema and (c[j] - M["ema200"][j]) * d <= 0:   # pedido del usuario: solo a favor de la EMA 200
+        if ema and ((c[j] - M["ema1h"][j]) * d <= 0 or (c[j] - M["ema4h"][j]) * d <= 0):   # a favor de EMA 200 1H y 4H
             continue
         if r <= 0 or (T - c[j]) * d < rr * r:
             continue

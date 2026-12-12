@@ -20,7 +20,7 @@ tpModo  = input.string("Máximo / mínimo de ayer", "TP", options = ["Máximo / 
 usarBE  = input.bool(true, "SL a la entrada al ir 1R a favor")
 slATR   = input.float(0.1, "Colchón del SL (× ATR)", minval = 0, step = 0.05)
 usarEMA = input.bool(true, "Solo a favor de la EMA 200 (compras arriba, ventas abajo)")
-emaTF   = input.timeframe("", "Temporalidad de la EMA 200 (vacío = la del gráfico)")
+emaM    = input.string("1H y 4H (manda la mayor)", "EMA 200 de", options = ["1H y 4H (manda la mayor)", "4H", "1H", "Diario", "1H, 4H y diario", "Gráfico"])
 verDesc = input.bool(true, "Mostrar confirmaciones descartadas por R:R (gris)")
 verPan  = input.bool(true, "Mostrar panel de estado")
 ajustes = input.string("Automático (según el mercado)", "Ajustes", options = ["Automático (según el mercado)", "Manual (los de arriba)"])
@@ -125,10 +125,20 @@ todo    = horarioE == "Todo el día"
 esApert = mNY == 0 and (velaTF == "H1" ? (todo ? hNY != 16 and hNY != 17 : hNY >= 1 and hNY <= 12) : (hNY == 1 or hNY == 5 or hNY == 9 or (todo and (hNY == 21 or hNY == 13))))
 barrasV = math.max(1, int(largo * 60 / timeframe.in_seconds()))
 atr     = ta.atr(14)
+// EMA 200 de las temporalidades MAYORES (velas ya cerradas): la tendencia grande manda
 emaG    = ta.ema(close, 200)
-emaH    = request.security(syminfo.tickerid, emaTF, ta.ema(close, 200)[1], lookahead = barmerge.lookahead_on)
-ema200  = emaTF == "" ? emaG : emaH
+ema1H   = request.security(syminfo.tickerid, "60", ta.ema(close, 200)[1], lookahead = barmerge.lookahead_on)
+ema4H   = request.security(syminfo.tickerid, "240", ta.ema(close, 200)[1], lookahead = barmerge.lookahead_on)
+emaD    = request.security(syminfo.tickerid, "D", ta.ema(close, 200)[1], lookahead = barmerge.lookahead_on)
+usa1H   = emaM == "1H y 4H (manda la mayor)" or emaM == "1H" or emaM == "1H, 4H y diario"
+usa4H   = emaM == "1H y 4H (manda la mayor)" or emaM == "4H" or emaM == "1H, 4H y diario"
+usaD    = emaM == "Diario" or emaM == "1H, 4H y diario"
+usaG    = emaM == "Gráfico"
+arribaEMA = (not usa1H or close > ema1H) and (not usa4H or close > ema4H) and (not usaD or close > emaD) and (not usaG or close > emaG)
+abajoEMA  = (not usa1H or close < ema1H) and (not usa4H or close < ema4H) and (not usaD or close < emaD) and (not usaG or close < emaG)
+ema200  = usaG ? emaG : usa4H ? ema4H : usaD ? emaD : ema1H
 plot(usarEMA ? ema200 : na, "EMA 200", color = color.new(color.purple, 0), linewidth = 2)
+plot(usarEMA and usa1H and usa4H ? ema1H : na, "EMA 200 de 1H", color = color.new(color.purple, 60), linewidth = 1)
 prevL   = ta.lowest(low, barrasV)[1]
 prevH   = ta.highest(high, barrasV)[1]
 
@@ -191,7 +201,7 @@ if wAct
                     sl = wExt - d * slATR * atr
                     r  = math.abs(close - sl)
                     wAct := false
-                    aFavor = not usarEMA or (d > 0 ? close > ema200 : close < ema200)
+                    aFavor = not usarEMA or (d > 0 ? arribaEMA : abajoEMA)
                     if r > 0 and (wT - close) * d < rrE * r and verDesc and aFavor
                         label.new(bar_index, d > 0 ? low : high, "conf. sin R:R (1:" + str.tostring((wT - close) * d / r, "#.#") + ")", color = color.new(color.gray, 30), textcolor = color.white, style = d > 0 ? label.style_label_up : label.style_label_down, size = size.tiny)
                     if r > 0 and (wT - close) * d >= rrE * r and aFavor
@@ -252,7 +262,7 @@ if verPan and barstate.islast
     table.cell(pan, 0, 1, "TP", text_color = color.white)
     table.cell(pan, 1, 1, na(T) ? "—" : str.tostring(T, format.mintick) + (hechoHoy ? " ✅ ya tocado" : ""), text_color = color.white)
     table.cell(pan, 0, 2, "EMA 200", text_color = color.white)
-    table.cell(pan, 1, 2, not usarEMA ? "apagada" : close > ema200 ? "🟢 precio arriba → solo compras" : "🔴 precio abajo → solo ventas", text_color = color.white)
+    table.cell(pan, 1, 2, not usarEMA ? "apagada" : arribaEMA ? "🟢 arriba (" + emaM + ") → solo compras" : abajoEMA ? "🔴 abajo (" + emaM + ") → solo ventas" : "⚪ mezclada → no se opera", text_color = color.white)
     table.cell(pan, 0, 3, "Vela vigilada", text_color = color.white)
     table.cell(pan, 1, 3, wAct ? (w15ok ? "sí · esperando confirmación" : "sí · esperando los 15 min") : "no", text_color = color.white)
     table.cell(pan, 0, 4, "Velas vigiladas (historia)", text_color = color.white)
