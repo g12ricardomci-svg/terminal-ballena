@@ -113,6 +113,11 @@ REGLAS = {
 CRT_RANGO_MERCADOS = ("Oro (XAU)", "Bitcoin", "Ethereum", "EUR/USD")
 REGLAS["C2"] = dict(nom="📦 CRT rango 2 días · barrido + tendencia + MSS 5m (2026)", tipo="crt_rango", tf="15m",
                     avisar=True, grupo="crt", mercados=CRT_RANGO_MERCADOS, v=("2D",))
+# ✏️ Cambios del usuario (12-dic-2026): "el Stop loss por encima del último alto, para darle respeto al precio por si va
+# ahí, me toma la liquidez y luego se da el movimiento" y "si la tendencia en 4 horas está bajista sólo búscame ventas,
+# pero si la estructura llega a cambiar en 1 hora alcista me puede buscar compras, sólo si está en una buena zona de
+# rechazo" → v = (rango, dirección, stop). Para volver a lo de antes: v=("2D",).
+REGLAS["C2"]["v"] = ("2D", "estructura 4H + 1H en zona", "último alto 10")
 # ✅ Pedido del usuario (12-dic-2026, "activa los buenos"): F2 y E3 avisan, SOLO para entrar con su confirmación
 # (estudio 2026: F2 con la vela siguiente fuerte en 1H +0,60R/op n=52 vs +0,18R sin ella · E3 esperando hasta 4 velas
 # de 15m +0,18R/op n=118 vs −0,10R sin ella).
@@ -484,6 +489,43 @@ def _bloques_ny(idx, rango):
     return {"4H": dias * 6 + hrs // 4, "12H": dias * 2 + hrs // 12, "1D": dias, "2D": dias // 2}[rango], dias
 
 
+def estructura_htf(df, regla, n=3):
+    """(estado, último bajo, último alto) de la estructura en 4H / 1H con velas YA cerradas al cierre de la última vela
+    de df. Estado 1 alcista / −1 bajista: cambia cuando una vela CIERRA más allá del último alto (bajo) confirmado
+    (n velas a cada lado). Igual que estudio_crt_v2._estructura."""
+    fin_df = df.index[-1] + (df.index[-1] - df.index[-2])
+    o = df.resample(regla, label="left", closed="left").agg({"high": "max", "low": "min", "close": "last"}).dropna()
+    o = o[o.index + pd.Timedelta(regla) <= fin_df]
+    h, l, c = o.high.to_numpy(float), o.low.to_numpy(float), o.close.to_numpy(float)
+    e, uH, uL, zl, zh = 0, np.nan, np.nan, np.nan, np.nan
+    for i in range(len(o)):
+        k = i - n
+        if k >= n:
+            if h[k] == h[k - n:i + 1].max():
+                uH, zh = h[k], h[k]
+            if l[k] == l[k - n:i + 1].min():
+                uL, zl = l[k], l[k]
+        if uH == uH and c[i] > uH:
+            e, uH = 1, np.nan
+        if uL == uL and c[i] < uL:
+            e, uL = -1, np.nan
+    return e, zl, zh
+
+
+def stop_respeto(h, l, j, d, ext, alto, n=10):
+    """El nivel del SL con RESPETO: el último alto (venta) / bajo (compra) de 15m confirmado (n velas a cada lado) que
+    quedó más allá del barrido; si está a más de medio rango, la mecha del barrido."""
+    for k in range(j - n, n - 1, -1):
+        ventana = slice(k - n, k + n + 1)
+        if d < 0 and h[k] == h[ventana].max() and h[k] > ext:
+            return float(h[k]) if h[k] - ext <= 0.5 * alto else float(ext)
+        if d > 0 and l[k] == l[ventana].min() and l[k] < ext:
+            return float(l[k]) if ext - l[k] <= 0.5 * alto else float(ext)
+        if j - k > 2000:
+            break
+    return float(ext)
+
+
 def senal_crt_rango(df, v):
     """📦 (dir, sl, tp, extra) o None en la última vela de 15m cerrada. Las mismas reglas que estudio_crt_rango.senales
     con ('2D', 'barrido + tendencia', 'regreso al rango', 'opuesto (DOL)', 'tras el barrido'). extra = rango y fin."""
@@ -518,10 +560,29 @@ def senal_crt_rango(df, v):
         if (c[k] > L) if d > 0 else (c[k] < H):
             j = k
             break
-    if j is None or j != n - 1 or tend[j] != d:
+    if j is None or j != n - 1:
         return None
+    sentido = v[1] if len(v) > 1 else "tendencia diaria"
+    info_dir = ""
+    if sentido == "tendencia diaria":
+        if tend[j] != d:
+            return None
+        info_dir = "con la tendencia diaria a favor"
+    else:
+        e4, z4l, z4h = estructura_htf(df, "4h")
+        if e4 == d:
+            info_dir = f"con la estructura de 4H {'alcista' if d > 0 else 'bajista'}"
+        else:
+            e1 = estructura_htf(df, "1h")[0]
+            z = z4l if d > 0 else z4h
+            if not (sentido == "estructura 4H + 1H en zona" and e1 == d and z == z and ((ext <= z) if d > 0 else (ext >= z))):
+                return None
+            info_dir = (f"contra el 4H, pero la estructura de 1H ya cambió a {'alcista' if d > 0 else 'bajista'} y el "
+                        f"barrido llegó a la zona de rechazo del último {'bajo' if d > 0 else 'alto'} de 4H ({_px(z)})")
     obj = H if d > 0 else L
-    sl = ext - d * 0.1 * a[j]
+    respeto = len(v) > 2 and v[2].startswith("último alto")
+    base = stop_respeto(h, l, j, d, ext, H - L) if respeto else float(ext)
+    sl = base - d * 0.1 * a[j]
     if (obj - c[j]) * d <= 0 or (c[j] - sl) * d <= 0:
         return None
     larg = {"4H": pd.Timedelta(hours=4), "12H": pd.Timedelta(hours=12), "1D": pd.Timedelta(days=1),
@@ -529,7 +590,7 @@ def senal_crt_rango(df, v):
     ini_ny = pd.Timestamp("2000-01-01") + int(b[s_]) * larg + pd.Timedelta(hours=17)
     fin_bloque = ini_ny.tz_localize("America/New_York", ambiguous=False, nonexistent="shift_forward").tz_convert("UTC") + larg
     return d, float(sl), float(obj), dict(H=float(H), L=float(L), ext=float(ext), fin=str(fin_bloque),
-                                          off=float(0.1 * a[j]))
+                                          off=float(0.1 * a[j]), slb=float(base), dir=info_dir)
 
 
 def confirmacion_mss_dia(op, dm, ahora=None):
@@ -572,7 +633,9 @@ def confirmacion_mss_dia(op, dm, ahora=None):
             if ahora_ - (tt[k] + pd.Timedelta("5min")) > pd.Timedelta(minutes=7):
                 return "tarde", "", None
             e = float(c[k])
-            sl = float(ext - d * op["crt"]["off"])
+            slb = op["crt"].get("slb", ext)                # SL con respeto: el último alto/bajo, o el barrido si lo pasó
+            base = min(slb, ext) if d > 0 else max(slb, ext)
+            sl = float(base - d * op["crt"]["off"])
             if (e - sl) * d <= 0:
                 return "no", "", None
             tp = e + d * 2.0 * abs(e - sl)
@@ -584,7 +647,8 @@ def confirmacion_mss_dia(op, dm, ahora=None):
                    f"Vantage) cerró en {_px(e)}, {'por encima del último máximo' if d > 0 else 'por debajo del último mínimo'}"
                    f" antes del barrido ({_px(ref)})\n"
                    f"📍 Entrada: {_px(e)}\n"
-                   f"🛑 SL {_px(sl)} ({pct(sl)}) · detrás del barrido ({_px(ext)})\n"
+                   f"🛑 SL {_px(sl)} ({pct(sl)}) · "
+                   f"{'detrás del barrido (' + _px(ext) + ')' if base == ext else 'con respeto, ' + ('debajo del último bajo' if d > 0 else 'encima del último alto') + ' (' + _px(base) + ') más allá del barrido (' + _px(ext) + ')'}\n"
                    f"✅ TP {_px(tp)} ({pct(tp)}) · R:R 1:2\n"
                    f"🎯 DOL del rango: {_px(op['crt']['H' if d > 0 else 'L'])}\n"
                    f"📊 Estudio 2026: +0,25R por operación (97 operaciones), ganó en Oro, Bitcoin y Ethereum.\n"
@@ -782,8 +846,9 @@ def _mensaje_entrada(R, op):
         x = op["crt"]
         return (f"📦 CRT RANGO 2 DÍAS · {op['m']} · {lado}\n"
                 f"1️⃣ Rango (vela de 2 días): máximo {_px(x['H'])} · mínimo {_px(x['L'])}\n"
-                f"2️⃣ Bias: barrió el {'mínimo' if op['d'] > 0 else 'máximo'} ({_px(x['ext'])}) con la tendencia diaria "
-                f"a favor → va hacia el {'máximo' if op['d'] > 0 else 'mínimo'} (DOL {_px(op['tp'])})\n"
+                f"2️⃣ Bias: barrió el {'mínimo' if op['d'] > 0 else 'máximo'} ({_px(x['ext'])}) "
+                f"{x.get('dir') or 'con la tendencia diaria a favor'} → va hacia el {'máximo' if op['d'] > 0 else 'mínimo'}"
+                f" (DOL {_px(op['tp'])})\n"
                 f"3️⃣ Entrada: la vela de 15m volvió a cerrar DENTRO del rango ({_px(op['e'])})\n"
                 f"4️⃣ ⏳ NO entres todavía: espera el mensaje ✔️ CRT CONFIRMADO (ruptura de estructura en 5m). Se espera "
                 f"con paciencia hasta que termine la vela de 2 días; si no confirma, no hay operación.\n"

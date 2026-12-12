@@ -5,13 +5,35 @@ on:
   workflow_dispatch: {}
   push:
     branches: [claude/great-hypatia-6e7y8a]
-    paths: [estudio_confirmaciones.py, estudio_crt_rango.py, estudio_crt_dol.py, .github/workflows/estudio-confirmaciones.yml]
+    paths: [estudio_confirmaciones.py, datos_fx.py, bajar_dukas.py, estudio_crt_rango.py, estudio_crt_dol.py, estudio_crt_sp.py, estudio_crt_v2.py, .github/workflows/estudio-confirmaciones.yml]
 
 permissions:
   contents: read
 
 jobs:
+  bajar:                       # Dukascopy limita las descargas: cada par se baja en su propia máquina, a la vez
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        par: ["EUR/USD", "GBP/USD", "AUD/USD", "USD/JPY", "USD/CAD", "USD/CHF", "NZD/USD"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests yfinance ccxt
+      - run: PYTHONPATH=. python bajar_dukas.py "${{ matrix.par }}" fx_cache
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fx-${{ strategy.job-index }}
+          path: fx_cache/
+          if-no-files-found: ignore
+
   laboratorio:
+    needs: bajar
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -20,11 +42,16 @@ jobs:
         # 8ª vuelta (12-dic-2026): el CRT esperando la confirmación durante TODO el día (DIA=1). Las vueltas
         # anteriores (todas las estrategias, 2026, LTF 0/1) quedaron en los registros de las corridas previas.
         include:                     # 10ª vuelta: CRT con el procedimiento del usuario (rango 4H/12H/1D/2D)
-          - {estudio: rango_fx, ltf: "1", dia: "0"}
+          - {estudio: crt_v2, ltf: "1", dia: "0"}  # 14ª: SL con respeto + estructura 4H/1H (la 13ª, forex 2D, en su corrida)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
-      - run: DIA=${{ matrix.dia }} SOLO_2026=1 LTF=${{ matrix.ltf }} R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fx-*
+          path: fx_cache
+          merge-multiple: true
+      - run: FX_CACHE=fx_cache RANGOS=2D FX_DUKAS=1 DIA=${{ matrix.dia }} SOLO_2026=1 LTF=${{ matrix.ltf }} R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py

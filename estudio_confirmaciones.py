@@ -438,6 +438,17 @@ def main():
         datos = {}
         for par in datos_fx.PARES:
             lg = []
+            if os.environ.get("FX_DUKAS") == "1":       # los 7 pares con velas reales de Dukascopy
+                d15, d5 = datos_fx.fx_dukas(par, pd.Timestamp("2025-09-01", tz="UTC"), log=lg.append)
+                print("\n".join(lg), flush=True)
+                if d15 is None:
+                    continue
+                sp = float(d15.close.median()) * 0.0001
+                M = cr.preparar(d15, sp)
+                if LTF:
+                    M["LTF"] = menor(d5, M, sp)
+                datos[par] = M
+                continue
             d15 = datos_fx.fx_15m(par, log=lg.append)
             print("\n".join(lg[-1:]), flush=True)
             if d15 is None:
@@ -458,12 +469,72 @@ def main():
         ganadora = ("2D", "barrido + tendencia", "regreso al rango", "opuesto (DOL)", "tras el barrido")
         modos_r = ("sin confirmación", "MSS ≤8", "DÍA MSS", "DÍA MSS 2R", "LTF MSS ≤8", "LTF MSS ≤8 2R", "DÍA LTF MSS",
                    "DÍA LTF MSS 2R")
-        for rg in cr.RANGOS:
+        for rg in [r for r in cr.RANGOS if r in os.environ.get("RANGOS", ",".join(cr.RANGOS)).split(",")]:
             g = [v for v in cr.GRID if v[0] == rg]
             for modo in modos_r:
                 examen(f"FOREX · CRT RANGO {rg} (regla = la ganadora en Oro/BTC/ETH, fijada ANTES de mirar)",
                        {k: v for k, v in datos.items() if "LTF" in v or "LTF" not in modo}, g,
                        (rg,) + ganadora[1:], cr.senales, e15.correr, cr.CORTE, [], modo)
+    elif ESTUDIO == "crt_v2":                               # cambios del usuario: SL con respeto + estructura 4H/1H
+        import datos_fx
+        import estudio_crt_v2 as v2
+        TP_FIJO = True
+        grupos = {"ORO / CRIPTO": datos_15m(v2.preparar), "FOREX": {}}
+        for par in datos_fx.PARES:
+            lg = []
+            d15, d5 = datos_fx.fx_dukas(par, pd.Timestamp("2025-09-01", tz="UTC"), log=lg.append)
+            print("\n".join(lg), flush=True)
+            if d15 is None:
+                continue
+            spr = float(d15.close.median()) * 0.0001
+            M = v2.preparar(d15, spr)
+            if LTF:
+                M["LTF"] = menor(d5, M, spr)
+            grupos["FOREX"][par] = M
+        for gn, datos in grupos.items():
+            if not datos:
+                continue
+            for modo in ("sin confirmación", "DÍA MSS 2R", "LTF MSS ≤8 2R", "DÍA LTF MSS 2R", "DÍA LTF MSS"):
+                dd = {k: v for k, v in datos.items() if "LTF" in v or "LTF" not in modo}
+                examen(f"{gn} · CRT v2 (SL con respeto + estructura 4H/1H)", dd, v2.GRID, v2.BASE, v2.senales,
+                       e15.correr, v2.CORTE, [], modo)
+                for et, regla in (("LO QUE CORRE HOY (C2)", v2.ACTUAL),
+                                  ("solo SL con respeto", ("2D", "tendencia diaria", "opuesto (DOL)", "último alto 10")),
+                                  ("solo estructura 4H + 1H", ("2D", "estructura 4H + 1H en zona", "opuesto (DOL)",
+                                                               "tras el barrido"))):
+                    tot = []
+                    for m, M in dd.items():
+                        e, Mc = aplicar(M, v2.senales(M, *regla), modo)
+                        tot += [(m,) + x for x in e15.correr(Mc, e) if INI_AÑO <= pd.Timestamp(x[0]) < FIN_AÑO]
+                    print(f"   ⚖️ {et}: {e15.linea(tot)}")
+    elif ESTUDIO == "streetpips":                           # CRT estilo StreetPips (killzones, vela 2 cierra dentro, FVG)
+        import datos_fx
+        import estudio_crt_sp as sp_
+        TP_FIJO = True
+        grupos = {"ORO / CRIPTO": datos_15m(sp_.preparar), "FOREX (7 pares)": {}}
+        for par in datos_fx.PARES:
+            lg = []
+            d15, d5 = datos_fx.fx_dukas(par, pd.Timestamp("2025-09-01", tz="UTC"), log=lg.append)
+            print("\n".join(lg), flush=True)
+            if d15 is None:
+                continue
+            spr = float(d15.close.median()) * 0.0001
+            M = sp_.preparar(d15, spr)
+            if LTF:
+                M["LTF"] = menor(d5, M, spr)
+            grupos["FOREX (7 pares)"][par] = M
+        modos_r = ("sin confirmación", "MSS ≤8", "DÍA MSS 2R", "LTF MSS ≤8", "LTF MSS ≤8 2R", "DÍA LTF MSS",
+                   "DÍA LTF MSS 2R")
+        for gn, datos in grupos.items():
+            if not datos:
+                continue
+            for rg in sp_.RANGOS:
+                g = [v for v in sp_.GRID if v[0] == rg]
+                base = (rg,) + sp_.BASE[1:] if rg != "Asia" else (rg, "15m cierra dentro") + sp_.BASE[2:]
+                for modo in modos_r:
+                    examen(f"{gn} · CRT STREETPIPS · rango {rg}", {k: v for k, v in datos.items()
+                                                                  if "LTF" in v or "LTF" not in modo},
+                           g, base, sp_.senales, e15.correr, sp_.CORTE, [], modo)
     elif ESTUDIO == "zonas":
         import estudio_zonas as ez
         datos = datos_15m(ez.preparar)
