@@ -15,6 +15,8 @@ rrMin   = input.float(3.0, "R:R mínimo hasta el TP del día", minval = 0.5, ste
 tpModo  = input.string("Máximo / mínimo de ayer", "TP", options = ["Máximo / mínimo de ayer", "1:3 fijo"])
 usarBE  = input.bool(true, "SL a la entrada al ir 1R a favor")
 slATR   = input.float(0.1, "Colchón del SL (× ATR)", minval = 0, step = 0.05)
+verDesc = input.bool(true, "Mostrar confirmaciones descartadas por R:R (gris)")
+verPan  = input.bool(true, "Mostrar panel de estado")
 tz      = "America/New_York"
 
 // ── 1) BIAS DIARIO (velas ya cerradas)
@@ -99,6 +101,8 @@ if wAct
                     sl = wExt - d * slATR * atr
                     r  = math.abs(close - sl)
                     wAct := false
+                    if r > 0 and (wT - close) * d < rrMin * r and verDesc
+                        label.new(bar_index, d > 0 ? low : high, "conf. sin R:R (1:" + str.tostring((wT - close) * d / r, "#.#") + ")", color = color.new(color.gray, 30), textcolor = color.white, style = d > 0 ? label.style_label_up : label.style_label_down, size = size.tiny)
                     if r > 0 and (wT - close) * d >= rrMin * r
                         tDir := d
                         tE   := close
@@ -137,3 +141,27 @@ plot(tDir != 0 ? tSL : na, "SL vivo", color = color.red, style = plot.style_line
 plot(tDir != 0 ? tTP : na, "TP", color = color.green, style = plot.style_linebr, linewidth = 2)
 plot(tDir != 0 ? tE : na, "Entrada", color = color.gray, style = plot.style_linebr)
 bgcolor(wAct ? color.new(wDir > 0 ? color.green : color.red, 92) : na, title = "Vela de timing vigilada")
+
+// ── panel de estado (para saber POR QUÉ no hay señal)
+var int nVent = 0
+var int nSen  = 0
+if esApert and tDir == 0 and wAct
+    nVent += 1
+if senal
+    nSen += 1
+var table pan = table.new(position.top_right, 2, 6, bgcolor = color.new(color.black, 20))
+if verPan and barstate.islast
+    hechoHoy = bias > 0 ? hoyH >= T : bias < 0 ? hoyL <= T : false
+    tfOk = velaTF == "H1" ? timeframe.in_seconds() <= 300 : timeframe.in_seconds() <= 900
+    table.cell(pan, 0, 0, "Bias hoy", text_color = color.white)
+    table.cell(pan, 1, 0, bias > 0 ? "🟢 compras" : bias < 0 ? "🔴 ventas" : "⚪ sin bias (no se opera)", text_color = color.white)
+    table.cell(pan, 0, 1, "TP del día", text_color = color.white)
+    table.cell(pan, 1, 1, na(T) ? "—" : str.tostring(T, format.mintick) + (hechoHoy ? " ✅ ya tocado" : ""), text_color = color.white)
+    table.cell(pan, 0, 2, "Vela vigilada", text_color = color.white)
+    table.cell(pan, 1, 2, wAct ? (w15ok ? "sí · esperando confirmación" : "sí · esperando los 15 min") : "no", text_color = color.white)
+    table.cell(pan, 0, 3, "Velas vigiladas (historia)", text_color = color.white)
+    table.cell(pan, 1, 3, str.tostring(nVent), text_color = color.white)
+    table.cell(pan, 0, 4, "Señales (historia)", text_color = color.white)
+    table.cell(pan, 1, 4, str.tostring(nSen), text_color = color.white)
+    table.cell(pan, 0, 5, "Temporalidad", text_color = color.white)
+    table.cell(pan, 1, 5, tfOk ? "✅ correcta" : "⚠️ usa 5m (H1) o 15m (H4)", text_color = color.white)
