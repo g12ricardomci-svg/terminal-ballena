@@ -123,8 +123,10 @@ REGLAS["C2"]["v"] = ("2D", "estructura 4H + 1H en zona", "último alto 10")
 #   · A FAVOR del 4H → sin TP fijo: al ir +1R el SL se sube detrás de cada bajo (alto) de 15m confirmado (3 velas a cada
 #     lado); se cierra cuando lo toca, o a los 4 días.
 #   · CONTRA el 4H → TP 1:2 y, al ir 10 pips a favor, el SL pasa al precio de entrada.
+#   Ajuste del usuario: "el tema del SL léelo con riesgo-beneficio" → se asegura al ir CRT_BE_R veces el riesgo (1R).
 CRT_GESTION = True
-CRT_BE_PIPS = 10
+CRT_BE_R = 1.0
+CRT_BE_PIPS = 10                                       # (ya no se usa: quedó en R)
 CRT_MAX_VELAS_CORRER = 4 * 96
 PIP = {"EUR/USD": 0.0001, "GBP/USD": 0.0001, "AUD/USD": 0.0001, "NZD/USD": 0.0001, "USD/CAD": 0.0001,
        "USD/CHF": 0.0001, "USD/JPY": 0.01, "Oro (XAU)": 0.1, "Bitcoin": 1.0, "Ethereum": 0.1}
@@ -670,8 +672,8 @@ def confirmacion_mss_dia(op, dm, ahora=None):
                       f"({_px(e + d * abs(e - sl))}) te aviso para subir el SL detrás de cada "
                       f"{'bajo' if d > 0 else 'alto'} de 15m. Referencia: {_px(tp)} ({pct(tp)})\n" if gest == "correr" else
                       f"✅ TP {_px(tp)} ({pct(tp)}) · R:R 1:2\n"
-                      + (f"🔒 CONTRA la tendencia de 4H: cuando vaya {CRT_BE_PIPS} pips a favor "
-                         f"({_px(e + d * CRT_BE_PIPS * PIP.get(op['m'], 0.0001))}) mueve el SL a la entrada ({_px(e)})\n"
+                      + (f"🔒 CONTRA la tendencia de 4H: cuando vaya {CRT_BE_R:g}R a favor "
+                         f"({_px(e + d * CRT_BE_R * abs(e - sl))}) mueve el SL a la entrada ({_px(e)})\n"
                          if gest == "be" else "")) +
                    f"🎯 DOL del rango: {_px(op['crt']['H' if d > 0 else 'L'])}\n"
                    f"📊 Estudio 2026: +0,25R por operación (97 operaciones), ganó en Oro, Bitcoin y Ethereum.\n"
@@ -970,7 +972,7 @@ def camino_crt(op, df, coste):
     maxv = CRT_MAX_VELAS_CORRER if g == "correr" else MAX_VELAS
     hs, ls, cs = (post[k].to_numpy(float)[:maxv] for k in ("high", "low", "close"))
     sl, activo, ev = sl0, False, None
-    be = CRT_BE_PIPS * PIP.get(op.get("m"), 0.0001)
+    be = CRT_BE_R * r
     for i in range(len(hs)):
         h, l = hs[i], ls[i]
         if (l <= sl) if d > 0 else (h >= sl):
@@ -1215,7 +1217,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     if op.get("avisado", True) and REGLAS.get(op["regla"], {}).get("avisar"):
                         lado_ = "COMPRA" if op["d"] > 0 else "VENTA"
                         enviar((f"🔒 📦 CRT · {op['m']} · {lado_} de {_px(op['e'])}\n"
-                                f"Ya va {CRT_BE_PIPS} pips a favor → MUEVE EL SL A LA ENTRADA ({_px(sl_v)}). "
+                                f"Ya va {CRT_BE_R:g}R a favor (1:{CRT_BE_R:g}) → MUEVE EL SL A LA ENTRADA ({_px(sl_v)}). "
                                 f"Así ya no pierdes.") if ev_ == "be" else
                                (f"🏃 📦 CRT · {op['m']} · {lado_} de {_px(op['e'])} · déjala correr\n"
                                 f"⬆️ SUBE EL SL a {_px(sl_v)} (detrás del último {'bajo' if op['d'] > 0 else 'alto'}"

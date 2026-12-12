@@ -766,7 +766,7 @@ def test_crt_v2_stop_respeto_y_estructura():
 
 
 def test_crt_gestion_correr_y_be():
-    """A favor del 4H: sin TP, el SL sube tras los bajos de 15m. Contra: SL a la entrada tras 10 pips."""
+    """A favor del 4H: sin TP, el SL sube tras los bajos de 15m. Contra: SL a la entrada al ir 1R."""
     import numpy as np
     import pandas as pd
     import ballena_torneo as bt
