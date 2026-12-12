@@ -118,6 +118,16 @@ REGLAS["C2"] = dict(nom="📦 CRT rango 2 días · barrido + tendencia + MSS 5m 
 # pero si la estructura llega a cambiar en 1 hora alcista me puede buscar compras, sólo si está en una buena zona de
 # rechazo" → v = (rango, dirección, stop). Para volver a lo de antes: v=("2D",).
 REGLAS["C2"]["v"] = ("2D", "estructura 4H + 1H en zona", "último alto 10")
+# ✏️ Gestión (pedido 12-dic-2026: "las operaciones que sean en tendencia dejarlas correr, las que sean contra tendencia
+# después de 10 pips asegurar stop loss en precio de entrada"):
+#   · A FAVOR del 4H → sin TP fijo: al ir +1R el SL se sube detrás de cada bajo (alto) de 15m confirmado (3 velas a cada
+#     lado); se cierra cuando lo toca, o a los 4 días.
+#   · CONTRA el 4H → TP 1:2 y, al ir 10 pips a favor, el SL pasa al precio de entrada.
+CRT_GESTION = True
+CRT_BE_PIPS = 10
+CRT_MAX_VELAS_CORRER = 4 * 96
+PIP = {"EUR/USD": 0.0001, "GBP/USD": 0.0001, "AUD/USD": 0.0001, "NZD/USD": 0.0001, "USD/CAD": 0.0001,
+       "USD/CHF": 0.0001, "USD/JPY": 0.01, "Oro (XAU)": 0.1, "Bitcoin": 1.0, "Ethereum": 0.1}
 # ✅ Pedido del usuario (12-dic-2026, "activa los buenos"): F2 y E3 avisan, SOLO para entrar con su confirmación
 # (estudio 2026: F2 con la vela siguiente fuerte en 1H +0,60R/op n=52 vs +0,18R sin ella · E3 esperando hasta 4 velas
 # de 15m +0,18R/op n=118 vs −0,10R sin ella).
@@ -564,6 +574,7 @@ def senal_crt_rango(df, v):
         return None
     sentido = v[1] if len(v) > 1 else "tendencia diaria"
     info_dir = ""
+    afavor = True
     if sentido == "tendencia diaria":
         if tend[j] != d:
             return None
@@ -577,6 +588,7 @@ def senal_crt_rango(df, v):
             z = z4l if d > 0 else z4h
             if not (sentido == "estructura 4H + 1H en zona" and e1 == d and z == z and ((ext <= z) if d > 0 else (ext >= z))):
                 return None
+            afavor = False
             info_dir = (f"contra el 4H, pero la estructura de 1H ya cambió a {'alcista' if d > 0 else 'bajista'} y el "
                         f"barrido llegó a la zona de rechazo del último {'bajo' if d > 0 else 'alto'} de 4H ({_px(z)})")
     obj = H if d > 0 else L
@@ -590,7 +602,8 @@ def senal_crt_rango(df, v):
     ini_ny = pd.Timestamp("2000-01-01") + int(b[s_]) * larg + pd.Timedelta(hours=17)
     fin_bloque = ini_ny.tz_localize("America/New_York", ambiguous=False, nonexistent="shift_forward").tz_convert("UTC") + larg
     return d, float(sl), float(obj), dict(H=float(H), L=float(L), ext=float(ext), fin=str(fin_bloque),
-                                          off=float(0.1 * a[j]), slb=float(base), dir=info_dir)
+                                          off=float(0.1 * a[j]), slb=float(base), dir=info_dir,
+                                          afavor=bool(afavor))
 
 
 def confirmacion_mss_dia(op, dm, ahora=None):
@@ -639,6 +652,10 @@ def confirmacion_mss_dia(op, dm, ahora=None):
             if (e - sl) * d <= 0:
                 return "no", "", None
             tp = e + d * 2.0 * abs(e - sl)
+            gest = gestion_crt(op)
+            if gest == "correr":                           # a favor: sin TP fijo; el DOL queda como referencia
+                dol = op["crt"]["H" if d > 0 else "L"]
+                tp = dol if (dol - e) * d > 2.0 * abs(e - sl) else tp
             pct = lambda x: f"{(x / e - 1) * 100:+.2f}%"
             col = lambda x: x.tz_convert("America/Bogota").strftime("%H:%M")
             van = lambda x: (x.tz_convert("America/New_York") + pd.Timedelta(hours=7)).strftime("%H:%M")
@@ -649,7 +666,13 @@ def confirmacion_mss_dia(op, dm, ahora=None):
                    f"📍 Entrada: {_px(e)}\n"
                    f"🛑 SL {_px(sl)} ({pct(sl)}) · "
                    f"{'detrás del barrido (' + _px(ext) + ')' if base == ext else 'con respeto, ' + ('debajo del último bajo' if d > 0 else 'encima del último alto') + ' (' + _px(base) + ') más allá del barrido (' + _px(ext) + ')'}\n"
-                   f"✅ TP {_px(tp)} ({pct(tp)}) · R:R 1:2\n"
+                   + (f"🏃 A FAVOR de la tendencia de 4H → DÉJALA CORRER: sin TP fijo. Cuando vaya +1R "
+                      f"({_px(e + d * abs(e - sl))}) te aviso para subir el SL detrás de cada "
+                      f"{'bajo' if d > 0 else 'alto'} de 15m. Referencia: {_px(tp)} ({pct(tp)})\n" if gest == "correr" else
+                      f"✅ TP {_px(tp)} ({pct(tp)}) · R:R 1:2\n"
+                      + (f"🔒 CONTRA la tendencia de 4H: cuando vaya {CRT_BE_PIPS} pips a favor "
+                         f"({_px(e + d * CRT_BE_PIPS * PIP.get(op['m'], 0.0001))}) mueve el SL a la entrada ({_px(e)})\n"
+                         if gest == "be" else "")) +
                    f"🎯 DOL del rango: {_px(op['crt']['H' if d > 0 else 'L'])}\n"
                    f"📊 Estudio 2026: +0,25R por operación (97 operaciones), ganó en Oro, Bitcoin y Ethereum.\n"
                    f"⚠️ Lote mínimo (1% o menos).")
@@ -890,6 +913,14 @@ def _mensaje_entrada(R, op):
 
 def mensaje_cierre(op, r, marcador_f6):
     ok = r > 0
+    if gestion_crt(op) and op.get("conf") == "confirmado":
+        m = metricas(marcador_f6) or dict(n=0, gana=0, total=0)
+        como = ("tocó el TP" if r > 1.5 and gestion_crt(op) == "be" else
+                "cerró en el SL que fuimos subiendo" if r > 0.05 else
+                "cerró en la entrada (SL asegurado)" if r > -0.5 else "tocó el SL")
+        return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ' if r <= -0.5 else '🟰 EN CERO'} · 📦 CRT rango 2 días · {op['m']}"
+                f"\n📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {como} · {r:+.2f}R\n"
+                f"📊 Marcador CRT en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
     m = metricas(marcador_f6) or dict(n=0, gana=0, total=0)
     if REGLAS.get(op.get("regla"), {}).get("grupo") == "forex":
         return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 💱 FOREX IBS diario · {op['m']}\n"
@@ -920,6 +951,48 @@ def mensaje_cierre(op, r, marcador_f6):
 
 
 # ─────────── 📒 operaciones de papel
+def gestion_crt(op):
+    """'correr' (a favor del 4H) · 'be' (contra el 4H: SL a la entrada tras 10 pips) · None (gestión de siempre)."""
+    if not CRT_GESTION or not op.get("crt") or "afavor" not in op["crt"]:
+        return None
+    return "correr" if op["crt"]["afavor"] else "be"
+
+
+def camino_crt(op, df, coste):
+    """📦 Vela a vela desde la entrada con la gestión del CRT → (R o None si sigue abierta, SL vigente, evento).
+    Vela que toca el SL = SL (primero). El SL se mueve con la vela YA cerrada, y vale desde la siguiente."""
+    post = df[df.index > pd.Timestamp(op["t"])]
+    e, d, sl0, tp = op["e"], op["d"], op["sl"], op["tp"]
+    r = abs(e - sl0)
+    if not r > 0:
+        return 0.0, sl0, None
+    g = gestion_crt(op)
+    maxv = CRT_MAX_VELAS_CORRER if g == "correr" else MAX_VELAS
+    hs, ls, cs = (post[k].to_numpy(float)[:maxv] for k in ("high", "low", "close"))
+    sl, activo, ev = sl0, False, None
+    be = CRT_BE_PIPS * PIP.get(op.get("m"), 0.0001)
+    for i in range(len(hs)):
+        h, l = hs[i], ls[i]
+        if (l <= sl) if d > 0 else (h >= sl):
+            return d * (sl - e) / r - coste / r, sl, ev
+        if g != "correr" and ((h >= tp) if d > 0 else (l <= tp)):
+            return abs(tp - e) / r - coste / r, sl, ev
+        fav = (h - e) if d > 0 else (e - l)
+        if g == "be" and not activo and fav >= be:
+            activo, sl, ev = True, e, "be"
+        if g == "correr":
+            activo = activo or fav >= r
+            k = i - 3
+            if activo and k >= 3:
+                if d > 0 and ls[k] == ls[k - 3:i + 1].min() and ls[k] > sl:
+                    sl, ev = float(ls[k]), "sube"
+                elif d < 0 and hs[k] == hs[k - 3:i + 1].max() and hs[k] < sl:
+                    sl, ev = float(hs[k]), "sube"
+    if len(hs) >= maxv:
+        return d * (float(cs[maxv - 1]) - e) / r - coste / r, sl, ev
+    return None, sl, ev
+
+
 def resolver(op, df, coste):
     """R de una operación de papel (o None si sigue abierta). Primero SL o TP; vela con los dos = SL."""
     post = df[df.index > pd.Timestamp(op["t"])]
@@ -1135,7 +1208,21 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 except Exception as exc:  # noqa: BLE001
                     print(f"  ! ✔️ {op['regla']} {nombre}: {exc}", flush=True)
             coste = sp + SLIP * op["atr"] * (3.0 if op.get("vol", 1.0) > 1.5 else 1.0)
-            r = resolver(op, df, coste)
+            if gestion_crt(op) and op.get("conf") == "confirmado":       # 📦 CRT: dejar correr / SL a la entrada
+                r, sl_v, ev_ = camino_crt(op, df, coste)
+                if r is None and abs(sl_v - op.get("sl_vivo", op["sl"])) > 1e-12:
+                    op["sl_vivo"] = sl_v
+                    if op.get("avisado", True) and REGLAS.get(op["regla"], {}).get("avisar"):
+                        lado_ = "COMPRA" if op["d"] > 0 else "VENTA"
+                        enviar((f"🔒 📦 CRT · {op['m']} · {lado_} de {_px(op['e'])}\n"
+                                f"Ya va {CRT_BE_PIPS} pips a favor → MUEVE EL SL A LA ENTRADA ({_px(sl_v)}). "
+                                f"Así ya no pierdes.") if ev_ == "be" else
+                               (f"🏃 📦 CRT · {op['m']} · {lado_} de {_px(op['e'])} · déjala correr\n"
+                                f"⬆️ SUBE EL SL a {_px(sl_v)} (detrás del último {'bajo' if op['d'] > 0 else 'alto'}"
+                                f" de 15m). Ganancia asegurada: {op['d'] * (sl_v - op['e']) / abs(op['e'] - op['sl']):+.2f}R"),
+                               mandar)
+            else:
+                r = resolver(op, df, coste)
             if op.get("r_azar") is None:
                 op["r_azar"] = resolver(dict(op, d=op["da"], sl=op["e"] - op["da"] * abs(op["e"] - op["sl"]),
                                              tp=op["e"] + op["da"] * abs(op["tp"] - op["e"])), df, coste)
