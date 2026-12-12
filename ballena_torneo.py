@@ -110,7 +110,10 @@ REGLAS = {
 # Oro, Bitcoin y Ethereum; 75 % de las hermanas de 2D ganan. Pedido del usuario: "Si" → avisa, lote mínimo.
 # 💱 FOREX (pedido "también en forex"): la MISMA regla, fijada antes de mirar, en EUR/USD (único par con 15m y 5m largos
 # validados): 2026 +0,10R por operación (n=41) y el 100 % de sus hermanas de 2D gana. Los demás pares: sin datos largos.
-CRT_RANGO_MERCADOS = ("Oro (XAU)", "Bitcoin", "Ethereum", "EUR/USD")
+# 💱 Con los 7 pares completos (Dukascopy, 2026 ene → ayer) la misma regla en 'DÍA LTF MSS 2R': GBP/USD +0,34R/op (n=44),
+# AUD/USD +0,26R (n=39), EUR/USD +0,12R (n=39); USD/JPY y USD/CHF pierden, USD/CAD en cero → pedido del usuario "Si":
+# se agregan GBP/USD y AUD/USD.
+CRT_RANGO_MERCADOS = ("Oro (XAU)", "Bitcoin", "Ethereum", "EUR/USD", "GBP/USD", "AUD/USD")
 REGLAS["C2"] = dict(nom="📦 CRT rango 2 días · barrido + tendencia + MSS 5m (2026)", tipo="crt_rango", tf="15m",
                     avisar=True, grupo="crt", mercados=CRT_RANGO_MERCADOS, v=("2D",))
 # ✏️ Cambios del usuario (12-dic-2026): "el Stop loss por encima del último alto, para darle respeto al precio por si va
@@ -878,7 +881,7 @@ def _mensaje_entrada(R, op):
                 f"4️⃣ ⏳ NO entres todavía: espera el mensaje ✔️ CRT CONFIRMADO (ruptura de estructura en 5m). Se espera "
                 f"con paciencia hasta que termine la vela de 2 días; si no confirma, no hay operación.\n"
                 f"📊 Estudio 2026: +0,25R por operación con la confirmación (97 operaciones, Oro, Bitcoin y Ethereum) · "
-                f"EUR/USD +0,10R (41 operaciones).\n"
+                f"Forex 2026: GBP/USD +0,34R · AUD/USD +0,26R · EUR/USD +0,12R por operación.\n"
                 f"⚠️ Lote mínimo (1% o menos).")
     if op.get("regla") in ("V1", "F2", "E3"):
         cab = {"V1": f"🐘 VÉLEZ · {op['m']} · 15m · VELA ELEFANTE A FAVOR",
