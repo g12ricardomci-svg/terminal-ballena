@@ -27,6 +27,9 @@ LTF = os.environ.get("LTF") == "1"
 if LTF:                                               # 4ª vuelta: confirmación en 5m (señal 15m) / 15m (señal 1H)
     MODOS = ("sin confirmación", "LTF fuerte ≤4", "LTF fuerte ≤4 SL corto", "LTF MSS ≤4", "LTF MSS ≤4 SL corto")
     MODOS_CRT = MODOS
+    if os.environ.get("R2") == "1":                   # 5ª vuelta (pedido: "el CRT con confirmación en temporalidad
+        MODOS_CRT = ("sin confirmación", "sin confirmación 2R", "LTF fuerte ≤4 2R", "LTF MSS ≤4 2R",  # menor 1:2")
+                     "LTF MSS ≤8 2R", "LTF MSS ≤4 SL corto 2R", "LTF MSS ≤8 SL corto 2R")
 elif os.environ.get("SL_CORTO") == "1":
     MODOS = ("sin confirmación", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto", "fuerte ≤12 SL corto")
     MODOS_CRT = MODOS + ("MSS ≤8 SL corto", "MSS ≤16 SL corto")
@@ -138,6 +141,11 @@ def confirmar_ltf(MH, ML, ent, modo):
         sl2 = ((lL[desde:j + 1].min() - 0.1 * aH[i]) if d > 0 else (hL[desde:j + 1].max() + 0.1 * aH[i])) if corto else sl
         if (e - sl2) * d <= 0.2 * aH[i] * (0.5 if corto else 0):
             continue
+        if "2R" in modo:                              # objetivo FIJO 1:2 desde la entrada confirmada
+            tp2 = e + d * 2.0 * abs(e - sl2)
+            mb = max(x[5] if isinstance(x[-1], str) else x[4], 24) * q
+            out.append((j, d, sl2, tp2, tp2, mb, "opuesto") if isinstance(x[-1], str) else (j, d, sl2, tp2, mb, None, None))
+            continue
         if isinstance(x[-1], str):                                     # CRT AMD
             _, _, _, mid, lejos, maxb, tpm = x
             if (mid - e) * d <= 0:
@@ -178,6 +186,12 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
             Mc = M
             if modo.startswith("LTF"):
                 e, Mc = confirmar_ltf(M, M["LTF"], e, modo), M["LTF"]
+            elif modo == "sin confirmación 2R":         # la misma señal, objetivo fijo 1:2 (para comparar)
+                e = [(x[0], x[1], x[2], M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]),
+                      M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]), max(x[5], 24), "opuesto")
+                     if isinstance(x[-1], str) else
+                     (x[0], x[1], x[2], M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]), max(x[4], 24), None, None)
+                     for x in e]
             elif modo != "sin confirmación":
                 e = confirmar(M, e, modo)
             res[v] += [(m,) + x for x in fcorrer(Mc, e)]
