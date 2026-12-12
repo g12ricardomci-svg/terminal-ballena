@@ -80,6 +80,17 @@ def preparar5(M, M15=None):
         e = cc.ewm(span=200, adjust=False).mean()
         e.index = e.index + pd.Timedelta(regla)        # se conoce al CIERRE de esa vela
         M[nom] = e.reindex(t, method="ffill").to_numpy()
+    # dirección = TENDENCIA (pedido: "que busque entradas con la tendencia"): precio arriba de la EMA 200 de 1H Y de 4H
+    # → compras; abajo de las dos → ventas. TP = máximo/mínimo de ayer si queda por delante; si no, el de 5 días; si
+    # tampoco, 1:3 fijo.
+    c = M["c"]
+    bt = np.where((c > M["ema1h"]) & (c > M["ema4h"]), 1, np.where((c < M["ema1h"]) & (c < M["ema4h"]), -1, 0))
+    D5h = D.h.shift(1).rolling(5).max().reindex(dia).to_numpy()
+    D5l = D.l.shift(1).rolling(5).min().reindex(dia).to_numpy()
+    yh, yl = D.h.shift(1).reindex(dia).to_numpy(), D.l.shift(1).reindex(dia).to_numpy()
+    ot = np.where(bt > 0, np.where(yh > c, yh, np.where(D5h > c, D5h, np.nan)),
+                  np.where(bt < 0, np.where(yl < c, yl, np.where(D5l < c, D5l, np.nan)), np.nan))
+    M["bias_t"], M["obj_t"] = bt.astype(int), ot
     return M
 
 
@@ -93,7 +104,8 @@ def _crudas(M, vela, manip, conf, bias="cierre fuera (video)", horario="Londres 
     if horario == "todo el día":                       # mercados 24 h (cripto, oro): también Asia y la tarde
         horas = [x for x in range(24) if x not in (16, 17)] if vela == "H1" else [21, 1, 5, 9, 13]
     BI, OB = {"cierre fuera (video)": ("bias", "obj"), "color de ayer": ("bias_c", "obj_c"),
-              "CRT 2D (jefa)": ("bias_j", "obj_j"), "CRT 2D + cierre fuera": ("bias_jv", "obj_jv")}[bias]
+              "CRT 2D (jefa)": ("bias_j", "obj_j"), "CRT 2D + cierre fuera": ("bias_jv", "obj_jv"),
+              "tendencia EMA 200 1H/4H": ("bias_t", "obj_t")}[bias]
     if BI not in M:
         M["_crudas"][k] = []
         return []
@@ -102,7 +114,8 @@ def _crudas(M, vela, manip, conf, bias="cierre fuera (video)", horario="Londres 
     out, hecho = [], {}
     for t0 in ini:
         d, T = BI[t0], OB[t0]
-        if d == 0 or not T == T or t0 < P or t0 + P > len(c):
+        libre_T = bias == "tendencia EMA 200 1H/4H"     # en tendencia el TP puede faltar → 1:3 fijo
+        if d == 0 or (not T == T and not libre_T) or t0 < P or t0 + P > len(c):
             continue
         dk = M["fin_dia"][t0]
         if hecho.get(dk):                               # el TP del día ya se cumplió: no hay más que buscar
@@ -118,7 +131,7 @@ def _crudas(M, vela, manip, conf, bias="cierre fuera (video)", horario="Londres 
         ext, kext, barrio = None, t0, False
         for b in range(t0, t0 + P - paso, paso):         # velas de confirmación (M5 o M15) dentro de la vela H1/H4
             hb, lb, cb = h[b:b + paso].max(), l[b:b + paso].min(), c[b + paso - 1]
-            if (hb >= T) if d > 0 else (lb <= T):
+            if T == T and ((hb >= T) if d > 0 else (lb <= T)):
                 break
             nuevo = ext is None or ((lb < ext) if d > 0 else (hb > ext))
             if nuevo:
@@ -151,9 +164,9 @@ def senales(M, vela, manip, conf, rr, tp, gest, bias="cierre fuera (video)", hor
         r = (c[j] - sl) * d
         if ema and ((c[j] - M["ema1h"][j]) * d <= 0 or (c[j] - M["ema4h"][j]) * d <= 0):   # a favor de EMA 200 1H y 4H
             continue
-        if r <= 0 or (T - c[j]) * d < rr * r:
+        if r <= 0 or (T == T and (T - c[j]) * d < rr * r):
             continue
-        obj = T if tp == "máximo de ayer" else c[j] + d * 3 * r
+        obj = T if tp == "máximo de ayer" and T == T else c[j] + d * 3 * r
         ent.append((j, d, sl, obj, max(int(dk - j - 1), 1), gest, None))
     return ent
 
@@ -195,11 +208,13 @@ def correr(M, ent):
 GRID = list(itertools.product(["H1", "H4"], ["abre en contra (15 min)", "barre la vela anterior"],
                               ["MSS", "vuelve sobre la apertura"], [3, 2, 1], ["máximo de ayer", "1:3 fijo"],
                               ["aguantar", "BE 1R"], ["cierre fuera (video)", "color de ayer", "CRT 2D (jefa)",
-                                                                 "CRT 2D + cierre fuera"],
+                                                                 "CRT 2D + cierre fuera", "tendencia EMA 200 1H/4H"],
                               ["Londres + NY (video)", "todo el día"]))
 BASE = ("H1", "abre en contra (15 min)", "MSS", 3, "máximo de ayer", "BE 1R", "cierre fuera (video)",
         "Londres + NY (video)")                                                  # lo que hace en el video
 MAS = ("H1", "abre en contra (15 min)", "MSS", 2, "máximo de ayer", "BE 1R", "color de ayer", "todo el día")
+TENDENCIA = ("H1", "abre en contra (15 min)", "MSS", 2, "máximo de ayer", "BE 1R", "tendencia EMA 200 1H/4H",
+             "todo el día")
 UNIDO = ("H1", "abre en contra (15 min)", "MSS", 2, "máximo de ayer", "BE 1R", "CRT 2D (jefa)", "todo el día")
 
 

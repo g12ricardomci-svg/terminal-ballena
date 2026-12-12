@@ -535,6 +535,7 @@ def main():
                    "sin confirmación")
             for et, regla in (("VIDEO TAL CUAL", tm.BASE), ("MÁS SEÑALES (color de ayer, todo el día, 1:2)", tm.MAS),
                               ("UNIDO: CRT 2D de la jefa + timing del video (todo el día, 1:2)", tm.UNIDO),
+                              ("CON LA TENDENCIA (EMA 200 1H y 4H manda la dirección, timing del video)", tm.TENDENCIA),
                               ("VIDEO + solo a favor de la EMA 200 de 1H y 4H", tm.BASE + (True,)),
                               ("MÁS SEÑALES + solo a favor de la EMA 200 de 1H y 4H", tm.MAS + (True,)),
                               ("UNIDO + solo a favor de la EMA 200 de 1H y 4H", tm.UNIDO + (True,))):
