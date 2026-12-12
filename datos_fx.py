@@ -129,7 +129,7 @@ def dukas_1m(par, desde, hasta=None, log=print):
     sim, punto = DUKAS[par]
     hasta = hasta or pd.Timestamp.now(tz="UTC").normalize() - pd.Timedelta(days=1)
     dias = [x for x in pd.date_range(desde.normalize(), hasta, freq="D") if x.weekday() != 5]   # sábado no hay
-    with ThreadPoolExecutor(3) as ex:
+    with ThreadPoolExecutor(4) as ex:
         todas = list(ex.map(lambda x: _dukas_dia(sim, punto, x), dias))
     falta = [x for x, p in zip(dias, todas) if (p is None or not len(p)) and x.weekday() < 5
              and not (x.month == 1 and x.day == 1) and not (x.month == 12 and x.day == 25)]
@@ -149,7 +149,14 @@ def _rs(d, tf):
 
 def fx_dukas(par, desde, log=print):
     """(15m, 5m) REALES de Dukascopy validados contra Yahoo 1H, o (None, None)."""
+    import os
     import ballena_dorada as bd
+    cache = os.environ.get("FX_CACHE")
+    arch = os.path.join(cache, DUKAS[par][0] + ".pkl") if cache else None
+    if arch and os.path.exists(arch):                 # ya bajado por el trabajo de descarga (un par por máquina)
+        d15, d5 = pd.read_pickle(arch)
+        log(f"  {par}: ✅ dukascopy (bajado aparte) · {len(d15)} velas 15m / {len(d5)} 5m")
+        return d15, d5
     try:
         m1 = dukas_1m(par, desde, log=log)
     except Exception as e:  # noqa: BLE001
