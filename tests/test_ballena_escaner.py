@@ -741,6 +741,10 @@ def test_crt_rango_confirmacion_mss_5m():
     assert bt.confirmacion_mss_dia(op2, dm, ahora=t[-1])[0] == "no"
     txt = bt.mensaje_entrada(bt.REGLAS["C2"], op)
     assert "CRT RANGO 2 DÍAS" in txt and "NO entres todavía" in txt
+    for af, palabra in ((True, "DÉJALA CORRER"), (False, "mueve el SL a la entrada")):
+        op3 = dict(op, crt=dict(op["crt"], afavor=af))
+        st, msg, _ = bt.confirmacion_mss_dia(op3, dm.iloc[:k + 1], ahora=t[k] + pd.Timedelta("6min"))
+        assert st == "confirmado" and palabra in msg
 
 
 def test_crt_v2_stop_respeto_y_estructura():
@@ -759,3 +763,22 @@ def test_crt_v2_stop_respeto_y_estructura():
     sube["low"] = sube.close - 2
     assert bt.estructura_htf(sube, "1h")[0] == 1
     assert bt.REGLAS["C2"]["v"] == ("2D", "estructura 4H + 1H en zona", "último alto 10")
+
+
+def test_crt_gestion_correr_y_be():
+    """A favor del 4H: sin TP, el SL sube tras los bajos de 15m. Contra: SL a la entrada tras 10 pips."""
+    import numpy as np
+    import pandas as pd
+    import ballena_torneo as bt
+    idx = pd.date_range("2026-03-02", periods=40, freq="15min", tz="UTC")
+    # compra en 1.1000, SL 1.0980 (R = 20 pips): sube a 1.1060, hace un bajo en 1.1030 y luego cae a 1.1000
+    sube = list(np.linspace(1.1000, 1.1060, 12)) + [1.1045, 1.1030, 1.1040, 1.1050, 1.1055, 1.1058] + [1.1000] * 22
+    c = np.array(sube)
+    df = pd.DataFrame({"open": c, "high": c + 0.0002, "low": c - 0.0002, "close": c}, index=idx)
+    base = dict(m="EUR/USD", d=1, e=1.1000, sl=1.0980, tp=1.1040, t=str(idx[0] - pd.Timedelta("15min")),
+                conf="confirmado", regla="C2")
+    r, sl, ev = bt.camino_crt(dict(base, crt=dict(afavor=True, H=1.11, L=1.09)), df, 0.0)
+    assert ev == "sube" and sl > 1.1000 and r > 0.5            # cerró en el SL subido, con ganancia
+    r2, sl2, ev2 = bt.camino_crt(dict(base, tp=1.1100, crt=dict(afavor=False, H=1.11, L=1.09)), df, 0.0)
+    assert ev2 == "be" and abs(sl2 - 1.1000) < 1e-12 and abs(r2) < 1e-9   # SL en la entrada → 0R
+    assert bt.gestion_crt(dict(base, crt=dict(H=1.11, L=1.09))) is None   # operaciones viejas: gestión de siempre
