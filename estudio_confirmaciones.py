@@ -28,7 +28,9 @@ LTF = os.environ.get("LTF") == "1"
 # mercado cambió"): SOLO 2026. Las hermanas se juzgan en ENE-JUN 2026 y el examen ciego es JUL-HOY 2026.
 SOLO_AÑO = os.environ.get("SOLO_2026") == "1"
 INI_AÑO, MITAD_AÑO = pd.Timestamp("2026-01-01", tz="UTC"), pd.Timestamp("2026-07-01", tz="UTC")
-T_AÑO = [("ENE-JUN 2026", INI_AÑO, MITAD_AÑO), ("CIEGO JUL 2026-HOY", MITAD_AÑO, None), ("TODO 2026", INI_AÑO, None)]
+FIN_AÑO = pd.Timestamp.now(tz="UTC").normalize()      # "de enero hasta AYER": se corta a las 00:00 UTC de hoy
+T_AÑO = [("ENE-JUN 2026", INI_AÑO, MITAD_AÑO), ("CIEGO JUL 2026-AYER", MITAD_AÑO, FIN_AÑO),
+         ("TODO 2026 (ENE-AYER)", INI_AÑO, FIN_AÑO)]
 if LTF:                                               # 4ª vuelta: confirmación en 5m (señal 15m) / 15m (señal 1H)
     MODOS = ("sin confirmación", "LTF fuerte ≤4", "LTF fuerte ≤4 SL corto", "LTF MSS ≤4", "LTF MSS ≤4 SL corto")
     MODOS_CRT = MODOS
@@ -186,7 +188,7 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
     if SOLO_AÑO:                                       # solo 2026: hermanas en ene-jun, examen ciego jul-hoy
         corte, minimo = MITAD_AÑO, min(minimo, 15)
         viejo = lambda o: [x for x in o if INI_AÑO <= pd.Timestamp(x[1]) < MITAD_AÑO]
-        nuevo = lambda o: [x for x in o if pd.Timestamp(x[1]) >= MITAD_AÑO]
+        nuevo = lambda o: [x for x in o if MITAD_AÑO <= pd.Timestamp(x[1]) < FIN_AÑO]
     res = {}
     for v in grid:
         res[v] = []
@@ -211,7 +213,7 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
     if base is not None:
         print(f"   📘 {'ene-jun 2026' if SOLO_AÑO else 'viejo'} · regla tal cual: {e15.linea(viejo(res[base]))}")
         if SOLO_AÑO:
-            print(f"   📅 TODO 2026 · regla tal cual: {e15.linea(viejo(res[base]) + nuevo(res[base]))}")
+            print(f"   📅 TODO 2026 (enero-ayer) · regla tal cual: {e15.linea(viejo(res[base]) + nuevo(res[base]))}")
     print(f"   🏔️ {len(grid)} hermanas: {np.isfinite(exps).sum()} con ≥{minimo} operaciones · ganan {gana:.0f}% · "
           f"mediana {np.nanmedian(exps):+.3f}R")
     tabla.sort(key=lambda x: -np.nan_to_num(x[0], nan=-9))
