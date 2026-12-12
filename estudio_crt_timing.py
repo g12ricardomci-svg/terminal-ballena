@@ -24,7 +24,29 @@ DESDE = pd.Timestamp("2025-12-01", tz="UTC")           # solo se juzga 2026: no 
 VELA = {"H1": (12, list(range(1, 13)), 1), "H4": (48, [1, 5, 9], 3)}   # (velas de 5m, horas de apertura NY, paso conf.)
 
 
-def preparar5(M):
+def bias_jefa(M5, M15):
+    """Pedido del usuario: "une el CRT que ya teníamos con este". La dirección y el TP salen del CRT 2D de la jefa
+    (barrido del rango de 2 días + cierre de vuelta + estructura 4H/1H en zona, regla C2 actual); el timing del video
+    pone la entrada. Vale desde el cierre de la vela de 15m que confirma el CRT hasta que toca el TP o acaba el bloque."""
+    import estudio_crt_v2 as v2
+    b, o = np.zeros(len(M5["t"]), int), np.full(len(M5["t"]), np.nan)
+    t5 = pd.DatetimeIndex(M5["t"]).asi8
+    t15 = pd.DatetimeIndex(M15["t"]).asi8
+    h, l = M15["h"], M15["l"]
+    for j, d, sl, obj, maxb, _, _ in v2.senales(M15, "2D", "estructura 4H + 1H en zona", "opuesto (DOL)",
+                                                 "último alto 10"):
+        fin = min(j + maxb + 1, len(t15))
+        for k in range(j + 1, fin):                     # se apaga al tocar el TP
+            if (h[k] >= obj) if d > 0 else (l[k] <= obj):
+                fin = k
+                break
+        a_ = np.searchsorted(t5, t15[j] + 15 * 60 * 10 ** 9)
+        z_ = np.searchsorted(t5, t15[fin - 1] + 15 * 60 * 10 ** 9) if fin < len(t15) else len(t5)
+        b[a_:z_], o[a_:z_] = d, obj
+    return b, o
+
+
+def preparar5(M, M15=None):
     """M = velas de 5m ya preparadas (e15.preparar / menor). Añade hora NY, día de forex y el bias diario."""
     t = pd.DatetimeIndex(M["t"])
     ny = t.tz_convert("America/New_York").tz_localize(None)
@@ -33,9 +55,19 @@ def preparar5(M):
     D = df.groupby(level=0).agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
     bias = np.where(D.c.shift(1) > D.h.shift(2), 1, np.where(D.c.shift(1) < D.l.shift(2), -1, 0))
     obj = np.where(bias > 0, D.h.shift(1), np.where(bias < 0, D.l.shift(1), np.nan))
-    sD = pd.DataFrame({"b": bias, "o": obj}, index=D.index).reindex(dia)
-    M["ny_h"], M["ny_m"] = ny.hour.to_numpy(), ny.minute.to_numpy()
+    # variante "color de ayer" (pedido del usuario: "que dé una diaria o dos"): si no hay cierre fuera, manda el color
+    # de la vela de ayer (verde → compras hacia el máximo de ayer · roja → ventas hacia el mínimo de ayer)
+    col = np.sign(D.c.shift(1) - D.c.shift(2)).fillna(0).to_numpy()
+    b2 = np.where(bias != 0, bias, col)
+    o2 = np.where(b2 > 0, D.h.shift(1), np.where(b2 < 0, D.l.shift(1), np.nan))
+    sD = pd.DataFrame({"b": bias, "o": obj, "b2": b2, "o2": o2}, index=D.index).reindex(dia)
     M["bias"], M["obj"] = sD.b.fillna(0).to_numpy().astype(int), sD.o.to_numpy()
+    M["bias_c"], M["obj_c"] = sD.b2.fillna(0).to_numpy().astype(int), sD.o2.to_numpy()
+    if M15 is not None:
+        M["bias_j"], M["obj_j"] = bias_jefa(M, M15)
+        ok = (M["bias_j"] == M["bias"]) & (M["bias_j"] != 0)          # los dos de acuerdo (TP = el del CRT)
+        M["bias_jv"], M["obj_jv"] = np.where(ok, M["bias_j"], 0), np.where(ok, M["obj_j"], np.nan)
+    M["ny_h"], M["ny_m"] = ny.hour.to_numpy(), ny.minute.to_numpy()
     nd = np.r_[np.flatnonzero(np.diff(dia.asi8)) + 1, len(t)]            # primera vela del día siguiente
     M["fin_dia"] = nd[np.searchsorted(nd, np.arange(len(t)), side="right")]
     g = pd.DataFrame({"h": M["h"], "l": M["l"]}).groupby(dia.asi8)
@@ -44,23 +76,32 @@ def preparar5(M):
     return M
 
 
-def _crudas(M, vela, manip, conf):
+def _crudas(M, vela, manip, conf, bias="cierre fuera (video)", horario="Londres + NY (video)"):
     """Señales sin filtro de R:R → [(j, d, ext, obj, fin_dia)]. Se calculan UNA vez por (vela, manip, conf)."""
-    k = (vela, manip, conf)
+    k = (vela, manip, conf, bias, horario)
     if k in M["_crudas"]:
         return M["_crudas"][k]
     h, l, c, o = M["h"], M["l"], M["c"], M["o"]
     P, horas, paso = VELA[vela]
+    if horario == "todo el día":                       # mercados 24 h (cripto, oro): también Asia y la tarde
+        horas = [x for x in range(24) if x not in (16, 17)] if vela == "H1" else [21, 1, 5, 9, 13]
+    BI, OB = {"cierre fuera (video)": ("bias", "obj"), "color de ayer": ("bias_c", "obj_c"),
+              "CRT 2D (jefa)": ("bias_j", "obj_j"), "CRT 2D + cierre fuera": ("bias_jv", "obj_jv")}[bias]
+    if BI not in M:
+        M["_crudas"][k] = []
+        return []
+    BI, OB = M[BI], M[OB]
     ini = np.flatnonzero(np.isin(M["ny_h"], horas) & (M["ny_m"] == 0) & (M["t"] >= DESDE))
     out, hecho = [], {}
     for t0 in ini:
-        d, T = M["bias"][t0], M["obj"][t0]
+        d, T = BI[t0], OB[t0]
         if d == 0 or not T == T or t0 < P or t0 + P > len(c):
             continue
         dk = M["fin_dia"][t0]
         if hecho.get(dk):                               # el TP del día ya se cumplió: no hay más que buscar
             continue
-        if (M["dh"][t0 - 1] >= T) if d > 0 else (M["dl"][t0 - 1] <= T):
+        mismo = M["fin_dia"][t0 - 1] == dk               # la vela anterior es de HOY
+        if mismo and ((M["dh"][t0 - 1] >= T) if d > 0 else (M["dl"][t0 - 1] <= T)):
             hecho[dk] = True
             continue
         O = o[t0]
@@ -94,10 +135,10 @@ def _crudas(M, vela, manip, conf):
     return out
 
 
-def senales(M, vela, manip, conf, rr, tp, gest):
+def senales(M, vela, manip, conf, rr, tp, gest, bias="cierre fuera (video)", horario="Londres + NY (video)"):
     c, a = M["c"], M["atr"]
     ent = []
-    for j, d, ext, T, dk in _crudas(M, vela, manip, conf):
+    for j, d, ext, T, dk in _crudas(M, vela, manip, conf, bias, horario):
         sl = ext - d * 0.1 * a[j]
         r = (c[j] - sl) * d
         if r <= 0 or (T - c[j]) * d < rr * r:
@@ -143,5 +184,16 @@ def correr(M, ent):
 
 GRID = list(itertools.product(["H1", "H4"], ["abre en contra (15 min)", "barre la vela anterior"],
                               ["MSS", "vuelve sobre la apertura"], [3, 2, 1], ["máximo de ayer", "1:3 fijo"],
-                              ["aguantar", "BE 1R"]))
-BASE = ("H1", "abre en contra (15 min)", "MSS", 3, "máximo de ayer", "BE 1R")      # lo que hace en el video
+                              ["aguantar", "BE 1R"], ["cierre fuera (video)", "color de ayer", "CRT 2D (jefa)",
+                                                                 "CRT 2D + cierre fuera"],
+                              ["Londres + NY (video)", "todo el día"]))
+BASE = ("H1", "abre en contra (15 min)", "MSS", 3, "máximo de ayer", "BE 1R", "cierre fuera (video)",
+        "Londres + NY (video)")                                                  # lo que hace en el video
+MAS = ("H1", "abre en contra (15 min)", "MSS", 2, "máximo de ayer", "BE 1R", "color de ayer", "todo el día")
+UNIDO = ("H1", "abre en contra (15 min)", "MSS", 2, "máximo de ayer", "BE 1R", "CRT 2D (jefa)", "todo el día")
+
+
+def por_dia(ops, M):
+    """Operaciones por día de mercado (2026)."""
+    dias = len(set(pd.DatetimeIndex(M["t"][M["t"] >= pd.Timestamp("2026-01-01", tz="UTC")]).normalize()))
+    return len(ops) / max(dias, 1)

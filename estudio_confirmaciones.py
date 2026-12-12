@@ -511,9 +511,10 @@ def main():
         import datos_fx
         import estudio_crt_timing as tm
         grupos = {"ORO / CRIPTO": {}, "FOREX": {}}
-        for m, M in datos_15m(e15.preparar).items():
+        import estudio_crt_v2 as v2
+        for m, M in datos_15m(v2.preparar).items():
             if "LTF" in M:
-                grupos["ORO / CRIPTO"][m] = tm.preparar5(M["LTF"])
+                grupos["ORO / CRIPTO"][m] = tm.preparar5(M.pop("LTF"), M)
         for par in datos_fx.PARES:
             lg = []
             d15, d5 = datos_fx.fx_dukas(par, pd.Timestamp("2025-09-01", tz="UTC"), log=lg.append)
@@ -521,7 +522,8 @@ def main():
             if d15 is None:
                 continue
             spr = float(d15.close.median()) * 0.0001
-            grupos["FOREX"][par] = tm.preparar5(menor(d5, e15.preparar(d15, spr), spr))
+            M15 = v2.preparar(d15, spr)
+            grupos["FOREX"][par] = tm.preparar5(menor(d5, M15, spr), M15)
         for gn, datos in grupos.items():
             if not datos:
                 continue
@@ -531,6 +533,12 @@ def main():
                        (vela,) + tm.BASE[1:], tm.senales, tm.correr, tm.CORTE, [], "sin confirmación")
             examen(f"{gn} · CRT TIMING · todas juntas", datos, tm.GRID, tm.BASE, tm.senales, tm.correr, tm.CORTE, [],
                    "sin confirmación")
+            for et, regla in (("VIDEO TAL CUAL", tm.BASE), ("MÁS SEÑALES (color de ayer, todo el día, 1:2)", tm.MAS),
+                              ("UNIDO: CRT 2D de la jefa + timing del video (todo el día, 1:2)", tm.UNIDO)):
+                print(f"   📅 {et} · operaciones por día:")
+                for m, M in datos.items():
+                    o = [x for x in tm.correr(M, tm.senales(M, *regla)) if INI_AÑO <= pd.Timestamp(x[0]) < FIN_AÑO]
+                    print(f"         {m:<10} {tm.por_dia(o, M):.2f}/día · {e15.linea([(m,) + x for x in o])}")
     elif ESTUDIO == "streetpips":                           # CRT estilo StreetPips (killzones, vela 2 cierra dentro, FVG)
         import datos_fx
         import estudio_crt_sp as sp_
