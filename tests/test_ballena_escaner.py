@@ -741,3 +741,21 @@ def test_crt_rango_confirmacion_mss_5m():
     assert bt.confirmacion_mss_dia(op2, dm, ahora=t[-1])[0] == "no"
     txt = bt.mensaje_entrada(bt.REGLAS["C2"], op)
     assert "CRT RANGO 2 DÍAS" in txt and "NO entres todavía" in txt
+
+
+def test_crt_v2_stop_respeto_y_estructura():
+    """Cambios del usuario: SL más allá del último alto/bajo (con tope de medio rango) y estructura de 4H/1H."""
+    import numpy as np
+    import pandas as pd
+    import ballena_torneo as bt
+    h = np.array([10, 11, 12, 15, 12, 11, 10, 11, 12, 13, 12, 11, 10, 11, 12.0] + [11.0] * 15)
+    l = h - 1
+    j = len(h) - 1
+    assert bt.stop_respeto(h, l, j, -1, 13.5, 10, n=3) == 15.0     # venta: encima del último alto (15)
+    assert bt.stop_respeto(h, l, j, -1, 13.5, 2, n=3) == 13.5      # demasiado lejos: tras la mecha
+    idx = pd.date_range("2026-01-01", periods=400, freq="15min", tz="UTC")
+    sube = pd.DataFrame({"high": np.linspace(100, 140, 400) + np.sin(np.arange(400) / 3) * 2,
+                         "close": np.linspace(100, 140, 400) + np.sin(np.arange(400) / 3)}, index=idx)
+    sube["low"] = sube.close - 2
+    assert bt.estructura_htf(sube, "1h")[0] == 1
+    assert bt.REGLAS["C2"]["v"] == ("2D", "estructura 4H + 1H en zona", "último alto 10")
