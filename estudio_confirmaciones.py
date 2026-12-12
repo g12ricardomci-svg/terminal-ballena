@@ -384,6 +384,7 @@ def datos_15m(preparar):
 
 
 def main():
+    global TP_FIJO
     modos = MODOS
     print(f"━━━━━━━━ ✅ {ESTUDIO.upper()} CON CONFIRMACIÓN ━━━━━━━━", flush=True)
     if ESTUDIO == "crt_amd":
@@ -412,12 +413,24 @@ def main():
                    cp.CORTE, [], modo)
     elif ESTUDIO == "dol":                                  # CRT con BIAS + DOL (pedido 12-dic-2026)
         import estudio_crt_dol as cd
-        global TP_FIJO
         TP_FIJO = True
         datos = datos_15m(cd.preparar)
         for modo in MODOS_CRT:
             examen("CRT BIAS + DOL (todos los mercados juntos)", datos, cd.GRID, cd.BASE, cd.senales, e15.correr,
                    cd.CORTE, [], modo)
+    elif ESTUDIO == "rango":                                # CRT con el procedimiento del usuario (12-dic-2026)
+        import estudio_crt_rango as cr
+        TP_FIJO = True
+        datos = datos_15m(cr.preparar)
+        modos_r = ("sin confirmación", "fuerte ≤4", "MSS ≤8", "LTF fuerte ≤4", "LTF MSS ≤8", "DÍA fuerte", "DÍA MSS",
+                   "DÍA LTF fuerte", "DÍA LTF MSS", "LTF MSS ≤8 2R", "DÍA LTF MSS 2R")
+        for modo in modos_r:
+            examen("CRT RANGO (4H·12H·1D·2D) → BIAS → ENTRADA → CONFIRMACIÓN (todos)", datos, cr.GRID, cr.BASE,
+                   cr.senales, e15.correr, cr.CORTE, [], modo)
+        for rg in cr.RANGOS:                               # y cada temporalidad del rango por separado
+            g = [v for v in cr.GRID if v[0] == rg]
+            for modo in modos_r:
+                examen(f"CRT RANGO {rg}", datos, g, (rg,) + cr.BASE[1:], cr.senales, e15.correr, cr.CORTE, [], modo)
     elif ESTUDIO == "zonas":
         import estudio_zonas as ez
         datos = datos_15m(ez.preparar)
