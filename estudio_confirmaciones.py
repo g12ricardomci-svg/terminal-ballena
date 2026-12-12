@@ -21,6 +21,18 @@ ESTUDIO = os.environ.get("ESTUDIO", "velez")
 # 2ª vuelta (pedido del usuario: "la confirmación a veces no es inmediata, a veces dura varias velas"): se ESPERA
 MODOS = ("sin confirmación", "fuerte", "fuerte ≤4", "fuerte ≤12")
 MODOS_CRT = MODOS + ("MSS ≤8", "MSS ≤16")
+# 3ª vuelta (pedido del usuario: "con confirmación tiene que ser positivo, algo estás haciendo mal"): tras confirmar, el
+# STOP va DETRÁS de las velas de confirmación (no el de la señal) y el objetivo es el MISMO → riesgo menor, más R por acierto
+LTF = os.environ.get("LTF") == "1"
+if LTF:                                               # 4ª vuelta: confirmación en 5m (señal 15m) / 15m (señal 1H)
+    MODOS = ("sin confirmación", "LTF fuerte ≤4", "LTF fuerte ≤4 SL corto", "LTF MSS ≤4", "LTF MSS ≤4 SL corto")
+    MODOS_CRT = MODOS
+    if os.environ.get("R2") == "1":                   # 5ª vuelta (pedido: "el CRT con confirmación en temporalidad
+        MODOS_CRT = ("sin confirmación", "sin confirmación 2R", "LTF fuerte ≤4 2R", "LTF MSS ≤4 2R",  # menor 1:2")
+                     "LTF MSS ≤8 2R", "LTF MSS ≤4 SL corto 2R", "LTF MSS ≤8 SL corto 2R")
+elif os.environ.get("SL_CORTO") == "1":
+    MODOS = ("sin confirmación", "fuerte ≤1 SL corto", "fuerte ≤4 SL corto", "fuerte ≤12 SL corto")
+    MODOS_CRT = MODOS + ("MSS ≤8 SL corto", "MSS ≤16 SL corto")
 
 
 def confirmar(M, ent, modo):
@@ -28,7 +40,7 @@ def confirmar(M, ent, modo):
     extremo de la vela de la señal; si antes toca el stop, se cancela) · 'MSS ≤N' (CRT: espera hasta N velas a que el
     precio ROMPA LA ESTRUCTURA: cierre más allá del último mínimo/máximo que dejó antes de barrer)."""
     h, l, c = M["h"], M["l"], M["c"]
-    espera = int(modo.split("≤")[1]) if "≤" in modo else 1
+    espera = int(modo.split("≤")[1].split()[0]) if "≤" in modo else 1
     out = []
     for x in ent:
         i, d, sl = x[0], x[1], x[2]
@@ -50,6 +62,22 @@ def confirmar(M, ent, modo):
                 break
         if j is None:
             continue
+        if "SL corto" in modo:                        # stop DETRÁS de las velas de confirmación (i..j) + 0,1 ATR
+            a_ = M["atr"][j]
+            sl = (l[i:j + 1].min() - 0.1 * a_) if d > 0 else (h[i:j + 1].max() + 0.1 * a_)
+            if (c[j] - sl) * d <= 0.2 * a_:
+                continue
+            if isinstance(x[-1], str):
+                _, _, _, mid, lejos, maxb, tpm = x
+                if (mid - c[j]) * d <= 0:
+                    continue
+                out.append((j, d, sl, mid, lejos, max(maxb - (j - i), 1), tpm))
+            else:                                     # el MISMO objetivo de la señal
+                _, _, _, tp, maxb, sL, sC = x
+                if (tp - c[j]) * d <= 0:
+                    continue
+                out.append((j, d, sl, tp, max(maxb - (j - i), 1), sL, sC))
+            continue
         if isinstance(x[-1], str):                                     # CRT AMD: (k, d, sl, mitad, opuesto, maxb, salida)
             _, _, _, mid, lejos, maxb, tpm = x
             if (mid - c[j]) * d <= 0:
@@ -64,6 +92,89 @@ def confirmar(M, ent, modo):
     return out
 
 
+def confirmar_ltf(MH, ML, ent, modo):
+    """✅ CONFIRMACIÓN EN LA TEMPORALIDAD MENOR (pedido del usuario: "las confirmaciones se miran en 15 y 5"): señal en
+    15m → se confirma en velas de 5m · señal en 1H → en velas de 15m. Al cerrar la vela de la señal se miran las velas
+    menores siguientes (hasta N velas de la señal):
+      'LTF fuerte ≤N'  una vela menor cierra más allá del extremo de la vela de la señal
+      'LTF MSS ≤N'     ruptura de estructura en la menor: cierra más allá del último mínimo (venta) / máximo (compra)
+                       que dejó antes de hacer su extremo
+    Si antes toca el stop, se cancela. Se entra al cierre de esa vela menor y se sigue la operación en la menor.
+    ' SL corto' → stop detrás de las velas menores desde el extremo hasta la confirmación (+0,1 ATR de la señal) y el
+    MISMO objetivo; si no, el stop de la señal y el mismo múltiplo de R."""
+    tH, tL = np.asarray(MH["t"].asi8 if hasattr(MH["t"], "asi8") else MH["t"]), np.asarray(ML["t"].asi8)
+    hH, lH, aH = MH["h"], MH["l"], MH["atr"]
+    hL, lL, cL = ML["h"], ML["l"], ML["c"]
+    pasoH = int(np.median(np.diff(tH[:2000])))
+    pasoL = int(np.median(np.diff(tL[:2000])))
+    q = max(1, round(pasoH / pasoL))
+    n_h = int(modo.split("≤")[1].split()[0]) if "≤" in modo else 4
+    espera = n_h * q
+    corto = "SL corto" in modo
+    out = []
+    for x in ent:
+        i, d, sl = x[0], x[1], x[2]
+        k0 = int(np.searchsorted(tL, tH[i] + pasoH))
+        if k0 >= len(cL) or k0 < 40 or tL[k0] - (tH[i] + pasoH) > pasoL:
+            continue
+        if "MSS" in modo:
+            w0 = max(0, k0 - 4 * q)
+            js = w0 + (int(np.argmax(hL[w0:k0])) if d < 0 else int(np.argmin(lL[w0:k0])))
+            a0 = max(0, js - 3 * q)
+            if js <= a0:
+                continue
+            ref = lL[a0:js].min() if d < 0 else hL[a0:js].max()
+            desde = js
+        else:
+            ref = hH[i] if d > 0 else lH[i]
+            desde = max(0, k0 - q)
+        j = None
+        for k in range(k0, min(k0 + espera, len(cL))):
+            if (lL[k] <= sl) if d > 0 else (hL[k] >= sl):
+                break
+            if (cL[k] > ref) if d > 0 else (cL[k] < ref):
+                j = k
+                break
+        if j is None:
+            continue
+        e = cL[j]
+        sl2 = ((lL[desde:j + 1].min() - 0.1 * aH[i]) if d > 0 else (hL[desde:j + 1].max() + 0.1 * aH[i])) if corto else sl
+        if (e - sl2) * d <= 0.2 * aH[i] * (0.5 if corto else 0):
+            continue
+        if "2R" in modo:                              # objetivo FIJO 1:2 desde la entrada confirmada
+            tp2 = e + d * 2.0 * abs(e - sl2)
+            mb = max(x[5] if isinstance(x[-1], str) else x[4], 24) * q
+            out.append((j, d, sl2, tp2, tp2, mb, "opuesto") if isinstance(x[-1], str) else (j, d, sl2, tp2, mb, None, None))
+            continue
+        if isinstance(x[-1], str):                                     # CRT AMD
+            _, _, _, mid, lejos, maxb, tpm = x
+            if (mid - e) * d <= 0:
+                continue
+            out.append((j, d, sl2, mid, lejos, max(maxb * q - (j - k0), 1), tpm))
+        else:
+            _, _, _, tp, maxb, _, _ = x
+            if corto:
+                tp2 = tp
+            else:
+                r0, r1 = abs(MH["c"][i] - sl), abs(e - sl)
+                if r0 <= 0 or r1 <= 0:
+                    continue
+                tp2 = e + d * abs(tp - MH["c"][i]) / r0 * r1
+            if (tp2 - e) * d <= 0:
+                continue
+            out.append((j, d, sl2, tp2, max(maxb * q - (j - k0), 1), None, None))
+    return out
+
+
+def menor(df_l, MH, sp):
+    """La temporalidad menor preparada para simular: mismo spread y el ATR de la temporalidad de la SEÑAL (los costes
+    de deslizamiento no se achican por mirar velas más chicas)."""
+    ML = e15.preparar(df_l if "volume" in df_l else df_l.assign(volume=1.0), sp)
+    aH = pd.Series(MH["atr"], index=MH["t"]).reindex(df_l.index, method="ffill").bfill().to_numpy()
+    ML["atr"] = aH
+    return ML
+
+
 def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo=30):
     viejo = lambda o: [x for x in o if pd.Timestamp(x[1]) < corte]
     nuevo = lambda o: [x for x in o if pd.Timestamp(x[1]) >= corte]
@@ -72,9 +183,18 @@ def examen(nombre, datos, grid, base, fsen, fcorrer, corte, piezas, modo, minimo
         res[v] = []
         for m, M in datos.items():
             e = fsen(M, *v)
-            if modo != "sin confirmación":
+            Mc = M
+            if modo.startswith("LTF"):
+                e, Mc = confirmar_ltf(M, M["LTF"], e, modo), M["LTF"]
+            elif modo == "sin confirmación 2R":         # la misma señal, objetivo fijo 1:2 (para comparar)
+                e = [(x[0], x[1], x[2], M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]),
+                      M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]), max(x[5], 24), "opuesto")
+                     if isinstance(x[-1], str) else
+                     (x[0], x[1], x[2], M["c"][x[0]] + x[1] * 2.0 * abs(M["c"][x[0]] - x[2]), max(x[4], 24), None, None)
+                     for x in e]
+            elif modo != "sin confirmación":
                 e = confirmar(M, e, modo)
-            res[v] += [(m,) + x for x in fcorrer(M, e)]
+            res[v] += [(m,) + x for x in fcorrer(Mc, e)]
     tabla = [(np.mean([x[2] for x in viejo(o)]) if len(viejo(o)) >= minimo else np.nan, len(viejo(o)), v) for v, o in res.items()]
     exps = np.array([x[0] for x in tabla])
     gana = np.nanmean(exps > 0) * 100 if np.isfinite(exps).any() else 0.0
@@ -112,8 +232,16 @@ def datos_15m(preparar):
     for m in MERCADOS:
         df = bd.velas_ccxt(merc[m][2], "15m", desde=ahora - pd.Timedelta(days=950))
         if df is not None and len(df) > 20000:
-            out[m] = preparar(df, usu.get(m, (None, 0.0))[1] or float(df.close.median()) * 0.0004)
-    fx = datos_fx.fx_15m("EUR/USD", log=lambda t: None)
+            sp = usu.get(m, (None, 0.0))[1] or float(df.close.median()) * 0.0004
+            out[m] = preparar(df, sp)
+            if LTF:
+                d5 = bd.velas_ccxt(merc[m][2], "5m", desde=df.index[0])
+                if d5 is None or len(d5) < 60000:
+                    out.pop(m)
+                    continue
+                out[m]["LTF"] = menor(d5, out[m], sp)
+                print(f"  {m}: 15m {len(df)} · 5m {len(d5)} velas", flush=True)
+    fx = None if LTF else datos_fx.fx_15m("EUR/USD", log=lambda t: None)   # sin 5m largo de EUR/USD
     if fx is not None:
         out["EUR/USD"] = preparar(fx, usu.get("EUR/USD", (None, 0.00012))[1] or 0.00012)
     print("  mercados: " + ", ".join(out), flush=True)
@@ -171,7 +299,7 @@ def main():
     elif ESTUDIO == "validadas":
         import estudio_f4 as f4
         CARGA_F4.update(f4.cargar())
-        validadas()
+        validadas_ltf() if LTF else validadas()
     elif ESTUDIO == "escaner":
         escaner()
     elif ESTUDIO == "tortugas":
@@ -355,6 +483,87 @@ def escaner():
         for modo in modos:
             tramos_linea(f"{k_} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T)
     ea.plan, ea.episodios = plan0, epi0
+
+def validadas_ltf():
+    """Las reglas del bot con la confirmación en la temporalidad MENOR: O1-O3 y F4-F6 (señal 15m → 5m) · F1-F3 y A1
+    (señal 1H → 15m)."""
+    import ballena_analista as ba
+    import ballena_dorada as bd
+    import ballena_torneo as bt
+    import estudio_f4 as f4
+    import estudio_retroceso as er
+    merc = {**ba.MERCADOS, **ba.COMBO_EXTRA, **ba.BRUJULA_EXTRA}
+    T3 = [("VIEJO may24-abr26", er.INICIO_VIEJO, er.CORTE), ("CIEGO abr26-hoy", er.CORTE, None)]
+    T2 = [("antes de abr-26", None, f4.LAB), ("abr26-sep26", f4.LAB, f4.CIEGO), ("CIEGO sep26-hoy", f4.CIEGO, None)]
+
+    def correr_modo(M, e, modo, fc=e15.correr):
+        if modo == "sin confirmación":
+            return fc(M, e)
+        return fc(M["LTF"], confirmar_ltf(M, M["LTF"], e, modo))
+
+    cinco = {}
+    for n, (m15, h1, sp) in CARGA_F4.items():
+        try:
+            d5 = bd.velas_ccxt(merc[n][2], "5m", desde=m15.index[0])
+        except Exception:  # noqa: BLE001
+            d5 = None
+        if d5 is not None and len(d5) > 60000:
+            cinco[n] = d5[["open", "high", "low", "close"]].astype(float)
+            print(f"  {n}: 5m {len(d5)} velas", flush=True)
+    # 🥇 O1-O3 · Oro 15m → 5m
+    if "Oro (XAU)" in CARGA_F4 and "Oro (XAU)" in cinco:
+        m15, _, sp = CARGA_F4["Oro (XAU)"]
+        M = er.preparar(m15.assign(volume=1.0), 0.3)
+        M["LTF"] = menor(cinco["Oro (XAU)"], M, 0.3)
+        print("\n━━━━━━━━ 🥇 ORO CANSANCIO · confirmación en 5m ━━━━━━━━", flush=True)
+        for et, (fam, p) in (("O1 RSI2<5", ("RSI", (2, 5))), ("O2 Williams %R", ("Williams %R(10)", 10)),
+                             ("O3 Bollinger", ("Fuera de la Bollinger", None))):
+            D = np.nan_to_num(er.señal(M, fam, p)).astype(int)
+            c, a = M["c"], M["atr"]
+            e = [(i, int(D[i]), c[i] - D[i] * 2.0 * a[i], c[i] + D[i] * 6.0 * a[i], 96, None, None)
+                 for i in np.nonzero((D != 0) & (D == M["T_triple"]))[0]]
+            for modo in MODOS:
+                tramos_linea(f"{et} · {modo.upper()}", [("Oro",) + x for x in correr_modo(M, e, modo)], T3)
+    # 🧭 F1-F6 (F1-F3 señal 1H → 15m · F4-F6 señal 15m → 5m) y 📈 A1 (1H → 15m)
+    for et, R in bt.REGLAS.items():
+        if R["tipo"] != "fractal":
+            continue
+        res = {m: [] for m in MODOS}
+        for n, (m15, h1, sp) in CARGA_F4.items():
+            db, low = (m15, cinco.get(n)) if R["esc"] == "A" else (h1, m15)
+            if low is None:
+                continue
+            try:
+                T = bt.tabla(db, h1, R["esc"], None).dropna(subset=["p_ix", "z_atr"])
+                T = T[T.index >= db.index[0] + pd.Timedelta(days=120)]
+                pos, d, sl, tp, _ = bt.senales_fractal(T, R["v"])
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ! {et} {n}: {ex}", flush=True)
+                continue
+            M = e15.preparar(db.assign(volume=1.0), sp)
+            M["LTF"] = menor(low, M, sp)
+            ii = db.index.get_indexer(T.index)
+            e = [(int(ii[k]), int(d[k]), float(sl[k]), float(tp[k]), 96, None, None) for k in pos
+                 if np.isfinite(sl[k]) and np.isfinite(tp[k])]
+            for modo in MODOS:
+                res[modo] += [(n,) + x for x in correr_modo(M, e, modo)]
+        print(f"\n━━━━━━━━ 🧭 {et} · confirmación en {'5m' if R['esc'] == 'A' else '15m'} ━━━━━━━━", flush=True)
+        for modo in MODOS:
+            tramos_linea(f"{et} · {modo.upper()}", sorted(res[modo], key=lambda x: x[1]), T2)
+    oro = CARGA_F4.get("Oro (XAU)")
+    if oro is not None:
+        m15, h1, sp = oro
+        M = e15.preparar(h1.assign(volume=1.0), sp)
+        M["LTF"] = menor(m15, M, sp)
+        e = []
+        for i in range(400, len(h1)):
+            s_ = bt.senal_adx(h1.iloc[max(0, i - 2999):i + 1], h1.iloc[:i + 1], bt.REGLAS["A1"]["v"])
+            if s_:
+                e.append((i, int(s_[0]), float(s_[1]), float(s_[2]), 96, None, None))
+        print("\n━━━━━━━━ 📈 A1 ORO 1H ADX · confirmación en 15m ━━━━━━━━", flush=True)
+        for modo in MODOS:
+            tramos_linea(f"A1 · {modo.upper()}", [("Oro",) + x for x in correr_modo(M, e, modo)], T3)
+
 
 CARGA_F4 = {}
 

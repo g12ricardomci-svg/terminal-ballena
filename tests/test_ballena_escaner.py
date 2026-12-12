@@ -674,3 +674,18 @@ def test_f6_confirmacion():
     assert bt.confirmacion_op(op, df.assign(close=[3700, 3701.0]), 1, ahora=t0 + pd.Timedelta(minutes=31))[0] == "no"
     assert bt.confirmacion_op(op, df, 1, ahora=t0 + pd.Timedelta(hours=3))[0] == "tarde"
     assert "CONFIRMADO" in bt.mensaje_entrada(bt.REGLAS["F6"], dict(op, vela=""))
+
+
+def test_f4_confirmacion_5m():
+    """✔️ F4: la confirmación se mira en velas de 5m (hasta 4 velas de 15m)."""
+    import pandas as pd
+    import ballena_torneo as bt
+    t0 = pd.Timestamp("2026-12-11 18:00", tz="UTC")              # vela de la señal 18:00-18:15
+    op = dict(regla="F4", m="Ethereum", tf="15m", t=str(t0), d=-1, e=3000.0, sl=3030.0, tp=2940.0, vh=3005.0, vl=2995.0)
+    idx = pd.date_range(t0 + pd.Timedelta(minutes=15), periods=3, freq="5min")
+    dm = pd.DataFrame(dict(open=[3000, 2998, 2996], high=[3002, 2999, 2997], low=[2997, 2995, 2990],
+                           close=[2998, 2996, 2992.0]), index=idx)
+    est, msg = bt.confirmacion_op(op, None, ("5m", 4), ahora=t0 + pd.Timedelta(minutes=31), dm=dm)
+    assert est == "confirmado" and "velas de 5m" in msg and "2,992.00" in msg and "13:25 a 13:30" in msg
+    assert bt.confirmacion_op(op, None, ("5m", 4), ahora=t0, dm=dm.iloc[:2])[0] == "esperando"
+    assert "vela de 5m" in bt.mensaje_entrada(bt.REGLAS["F4"], dict(op, vela=""))

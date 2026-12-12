@@ -17,11 +17,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        estudio: [crt_amd, profe, zonas, velez, dennis, tortugas, familias15, validadas, escaner]
+        estudio: [crt_amd, profe, zonas]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
-      - run: ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py
+      - run: LTF=1 R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py
