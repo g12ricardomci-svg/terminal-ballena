@@ -507,6 +507,30 @@ def main():
                         e, Mc = aplicar(M, v2.senales(M, *regla), modo)
                         tot += [(m,) + x for x in e15.correr(Mc, e) if INI_AÑO <= pd.Timestamp(x[0]) < FIN_AÑO]
                     print(f"   ⚖️ {et}: {e15.linea(tot)}")
+    elif ESTUDIO == "timing":                               # CRT "timing" del video de StreetPips (12-dic-2026)
+        import datos_fx
+        import estudio_crt_timing as tm
+        grupos = {"ORO / CRIPTO": {}, "FOREX": {}}
+        for m, M in datos_15m(e15.preparar).items():
+            if "LTF" in M:
+                grupos["ORO / CRIPTO"][m] = tm.preparar5(M["LTF"])
+        for par in datos_fx.PARES:
+            lg = []
+            d15, d5 = datos_fx.fx_dukas(par, pd.Timestamp("2025-09-01", tz="UTC"), log=lg.append)
+            print("\n".join(lg), flush=True)
+            if d15 is None:
+                continue
+            spr = float(d15.close.median()) * 0.0001
+            grupos["FOREX"][par] = tm.preparar5(menor(d5, e15.preparar(d15, spr), spr))
+        for gn, datos in grupos.items():
+            if not datos:
+                continue
+            for vela in ("H1", "H4"):
+                g = [v for v in tm.GRID if v[0] == vela]
+                examen(f"{gn} · CRT TIMING (bias diario → apertura en contra → confirmación) · {vela}", datos, g,
+                       (vela,) + tm.BASE[1:], tm.senales, tm.correr, tm.CORTE, [], "sin confirmación")
+            examen(f"{gn} · CRT TIMING · todas juntas", datos, tm.GRID, tm.BASE, tm.senales, tm.correr, tm.CORTE, [],
+                   "sin confirmación")
     elif ESTUDIO == "streetpips":                           # CRT estilo StreetPips (killzones, vela 2 cierra dentro, FVG)
         import datos_fx
         import estudio_crt_sp as sp_
