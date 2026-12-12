@@ -237,6 +237,12 @@ def test_torneo_en_papel(monkeypatch):
                                                                dict(H=float(df.close.iloc[-1]) * 1.02, L=float(df.close.iloc[-1]) * 0.995,
                                                                     ext=float(df.close.iloc[-1]) * 0.991, fin="2026-12-12 22:00+00:00",
                                                                     off=0.01)))
+    monkeypatch.setattr(bt, "senal_crt_timing", lambda df, v, m="": (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.02,
+                                                                      dict(H=float(df.close.iloc[-1]) * 1.02, L=float(df.close.iloc[-1]) * 0.995,
+                                                                           ext=float(df.close.iloc[-1]) * 0.991, ref=float(df.close.iloc[-1]),
+                                                                           apertura=float(df.close.iloc[-1]), hora=9, timing=True,
+                                                                           afavor=False, rompio=False, rr_min=2.0,
+                                                                           cierre="2026-12-12 22:00+00:00")))
     import delorrio as dl
     monkeypatch.setattr(dl, "senal_ultima", lambda df, tpr=2.0: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.02))
     monkeypatch.setattr(bt, "VELAS_AVISOS", False)
@@ -298,6 +304,11 @@ def test_torneo_senales_reales_sin_error():
             m15 = velas(g.normal(0, 0.001, 3000))
             s = bt.senal_crt_rango(m15, R["v"])
             assert s is None or (s[0] in (1, -1) and (s[2] - m15.close.iloc[-1]) * s[0] > 0)
+            continue
+        elif R["tipo"] == "crt_timing":
+            m5 = velas(g.normal(0, 0.0005, 3000))
+            s = bt.senal_crt_timing(m5, R["v"], "Oro (XAU)")
+            assert s is None or (s[0] in (1, -1) and (s[2] - m5.close.iloc[-1]) * s[0] > 0)
             continue
         elif R["tipo"] == "velez":
             m15 = velas(g.normal(0, 0.001, 3000))
