@@ -5,7 +5,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [claude/great-hypatia-6e7y8a]
-    paths: [estudio_confirmaciones.py, estudio_crt_rango.py, estudio_crt_dol.py, .github/workflows/estudio-confirmaciones.yml]
+    paths: [estudio_confirmaciones.py, datos_fx.py, estudio_crt_rango.py, estudio_crt_dol.py, .github/workflows/estudio-confirmaciones.yml]
 
 permissions:
   contents: read
@@ -20,11 +20,11 @@ jobs:
         # 8ª vuelta (12-dic-2026): el CRT esperando la confirmación durante TODO el día (DIA=1). Las vueltas
         # anteriores (todas las estrategias, 2026, LTF 0/1) quedaron en los registros de las corridas previas.
         include:                     # 10ª vuelta: CRT con el procedimiento del usuario (rango 4H/12H/1D/2D)
-          - {estudio: rango_fx, ltf: "1", dia: "0"}
+          - {estudio: rango_fx, ltf: "1", dia: "0"}   # 11ª: los 7 pares con Dukascopy (FX_DUKAS=1)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm TA-Lib
-      - run: DIA=${{ matrix.dia }} SOLO_2026=1 LTF=${{ matrix.ltf }} R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py
+      - run: FX_DUKAS=1 DIA=${{ matrix.dia }} SOLO_2026=1 LTF=${{ matrix.ltf }} R2=1 ESTUDIO=${{ matrix.estudio }} PYTHONPATH=. python estudio_confirmaciones.py

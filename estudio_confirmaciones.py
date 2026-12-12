@@ -438,6 +438,17 @@ def main():
         datos = {}
         for par in datos_fx.PARES:
             lg = []
+            if os.environ.get("FX_DUKAS") == "1":       # los 7 pares con velas reales de Dukascopy
+                d15, d5 = datos_fx.fx_dukas(par, pd.Timestamp("2025-09-01", tz="UTC"), log=lg.append)
+                print("\n".join(lg), flush=True)
+                if d15 is None:
+                    continue
+                sp = float(d15.close.median()) * 0.0001
+                M = cr.preparar(d15, sp)
+                if LTF:
+                    M["LTF"] = menor(d5, M, sp)
+                datos[par] = M
+                continue
             d15 = datos_fx.fx_15m(par, log=lg.append)
             print("\n".join(lg[-1:]), flush=True)
             if d15 is None:
