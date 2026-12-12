@@ -386,6 +386,8 @@ def validadas():
             pares[m] = er.preparar(d, 0.00025 * float(d.close.iloc[-1]))
     print(f"\n━━━━━━━━ 💱 X1 FOREX IBS DIARIO · {len(pares)} pares ━━━━━━━━", flush=True)
     TF = [(n, pd.Timestamp(a, tz="UTC"), pd.Timestamp(b, tz="UTC")) for n, a, b in f2.PERIODOS]
+    if SOLO_AÑO:
+        TF = T_AÑO
     for modo in modos:
         o = []
         for m, M in pares.items():
@@ -483,6 +485,8 @@ def escaner():
         return cap["ent"]
     ea.plan, ea.episodios = plan_, epi_
     T = [("antes jul-26", None, pd.Timestamp("2026-07-01", tz="UTC")), ("CIEGO jul26-hoy", pd.Timestamp("2026-07-01", tz="UTC"), None)]
+    if SOLO_AÑO:
+        T = T_AÑO
     for k_, R in bt.REGLAS.items():
         if R["tipo"] != "escaner":
             continue
