@@ -101,6 +101,18 @@ REGLAS = {
                grupo="velez", mercados=("Oro (XAU)", "Bitcoin"),
                v=("8:00-10:30", 1.5, True, True, "bajo la elefante", 2.5)),
 }
+# 📦 CRT RANGO 2 DÍAS (estudio_crt_rango, procedimiento del usuario 12-dic-2026: "rango → bias → entrada →
+# confirmación en 15 o 5"). RANGO = la vela de 2 días (día de Nueva York, 17:00) · BIAS = en los 2 días siguientes el
+# precio barre un extremo del rango CON la tendencia diaria a favor (cierre de ayer vs su EMA 20 diaria) · ENTRADA = una
+# vela de 15m vuelve a cerrar DENTRO del rango · CONFIRMACIÓN = con paciencia, durante toda la vela de 2 días, una vela
+# de 5m rompe la estructura (cierra sobre el último máximo antes del barrido; si sigue barriendo, el barrido se mueve) ·
+# SL tras el barrido · TP 1:2. Datos de 2026 (ene → ayer, costes al doble): +0,25R por operación (n=97, +23,7R), gana en
+# Oro, Bitcoin y Ethereum; 75 % de las hermanas de 2D ganan. Pedido del usuario: "Si" → avisa, lote mínimo.
+# 💱 FOREX (pedido "también en forex"): la MISMA regla, fijada antes de mirar, en EUR/USD (único par con 15m y 5m largos
+# validados): 2026 +0,10R por operación (n=41) y el 100 % de sus hermanas de 2D gana. Los demás pares: sin datos largos.
+CRT_RANGO_MERCADOS = ("Oro (XAU)", "Bitcoin", "Ethereum", "EUR/USD")
+REGLAS["C2"] = dict(nom="📦 CRT rango 2 días · barrido + tendencia + MSS 5m (2026)", tipo="crt_rango", tf="15m",
+                    avisar=True, grupo="crt", mercados=CRT_RANGO_MERCADOS, v=("2D",))
 # ✅ Pedido del usuario (12-dic-2026, "activa los buenos"): F2 y E3 avisan, SOLO para entrar con su confirmación
 # (estudio 2026: F2 con la vela siguiente fuerte en 1H +0,60R/op n=52 vs +0,18R sin ella · E3 esperando hasta 4 velas
 # de 15m +0,18R/op n=118 vs −0,10R sin ella).
@@ -465,6 +477,122 @@ def senal_velez(df, v):
     return d, sl, c[i] + d * tpr * abs(c[i] - sl)
 
 
+def _bloques_ny(idx, rango):
+    x = idx.tz_convert("America/New_York").tz_localize(None) - pd.Timedelta(hours=17)
+    dias = ((x - pd.Timestamp("2000-01-01")) // pd.Timedelta(days=1)).to_numpy()
+    hrs = x.hour.to_numpy()
+    return {"4H": dias * 6 + hrs // 4, "12H": dias * 2 + hrs // 12, "1D": dias, "2D": dias // 2}[rango], dias
+
+
+def senal_crt_rango(df, v):
+    """📦 (dir, sl, tp, extra) o None en la última vela de 15m cerrada. Las mismas reglas que estudio_crt_rango.senales
+    con ('2D', 'barrido + tendencia', 'regreso al rango', 'opuesto (DOL)', 'tras el barrido'). extra = rango y fin."""
+    rango = v[0]
+    if len(df) < 400:
+        return None
+    h, l, c = (df[k].astype(float).to_numpy() for k in ("high", "low", "close"))
+    b, dias = _bloques_ny(df.index, rango)
+    q_ini = np.nonzero(np.r_[True, b[1:] != b[:-1]])[0]
+    if len(q_ini) < 2:
+        return None
+    s_, p_ = q_ini[-1], q_ini[-2]
+    if p_ == 0:                                           # el rango anterior debe estar completo
+        return None
+    H, L = h[p_:s_].max(), l[p_:s_].min()
+    cd_ = pd.Series(c).groupby(dias).last()
+    td = np.sign(cd_ - cd_.ewm(span=20, adjust=False).mean()).shift(1)
+    tend = td.reindex(dias).fillna(0).to_numpy()
+    a = atr_w(df)
+    n = len(c)
+    d, ext, j = 0, None, None
+    for k in range(s_, n):
+        if d == 0:
+            if l[k] < L and h[k] <= H:
+                d, ext = 1, l[k]
+            elif h[k] > H and l[k] >= L:
+                d, ext = -1, h[k]
+            continue
+        ext = min(ext, l[k]) if d > 0 else max(ext, h[k])
+        if (h[k] > H) if d > 0 else (l[k] < L):
+            return None
+        if (c[k] > L) if d > 0 else (c[k] < H):
+            j = k
+            break
+    if j is None or j != n - 1 or tend[j] != d:
+        return None
+    obj = H if d > 0 else L
+    sl = ext - d * 0.1 * a[j]
+    if (obj - c[j]) * d <= 0 or (c[j] - sl) * d <= 0:
+        return None
+    larg = {"4H": pd.Timedelta(hours=4), "12H": pd.Timedelta(hours=12), "1D": pd.Timedelta(days=1),
+            "2D": pd.Timedelta(days=2)}[rango]
+    ini_ny = pd.Timestamp("2000-01-01") + int(b[s_]) * larg + pd.Timedelta(hours=17)
+    fin_bloque = ini_ny.tz_localize("America/New_York", ambiguous=False, nonexistent="shift_forward").tz_convert("UTC") + larg
+    return d, float(sl), float(obj), dict(H=float(H), L=float(L), ext=float(ext), fin=str(fin_bloque),
+                                          off=float(0.1 * a[j]))
+
+
+def confirmacion_mss_dia(op, dm, ahora=None):
+    """✔️ MSS en 5m con PACIENCIA (estudio_confirmaciones.confirmar_dia 'DÍA LTF MSS 2R'): desde el cierre de la vela
+    de la señal hasta el fin de la vela del rango, se espera que una vela de 5m cierre más allá del último máximo
+    (compras) / mínimo (ventas) de las 36 velas de 5m previas al barrido. Si sigue barriendo, el barrido se mueve.
+    → ('confirmado', mensaje, (t, e, sl, tp)) · ('no', '', None) · ('esperando', '', None) · ('tarde', '', None)."""
+    if dm is None or dm.empty:
+        return "esperando", "", None
+    d = op["d"]
+    t_sig = pd.Timestamp(op["t"])
+    paso_s = pd.Timedelta(op["tf"])
+    h, l, c = (dm[k].astype(float).to_numpy() for k in ("high", "low", "close"))
+    tt = dm.index
+    k0 = int(tt.searchsorted(t_sig + paso_s))            # (no asi8: la unidad puede ser us o ns)
+    q = max(1, int(paso_s / pd.Timedelta("5min")))
+    if k0 < 36:
+        return "no", "", None
+    w0 = max(0, k0 - q)
+    jx = w0 + (int(np.argmin(l[w0:k0])) if d > 0 else int(np.argmax(h[w0:k0])))
+    ext = op["vl"] if d > 0 else op["vh"]
+
+    def ref_(jx):
+        a0 = max(0, jx - 36)
+        return (h[a0:jx].max() if d > 0 else l[a0:jx].min()) if jx > a0 else (h[jx] if d > 0 else l[jx])
+    ref = ref_(jx)
+    fin = pd.Timestamp(op["crt"]["fin"])
+    for k in range(k0, len(c)):
+        if tt[k] >= fin:
+            return "no", "", None
+        if (l[k] < ext) if d > 0 else (h[k] > ext):
+            ext, jx = (l[k] if d > 0 else h[k]), k
+            ref = ref_(jx)
+            if (op["crt"]["H" if d > 0 else "L"] - ext) * d <= 0:
+                return "no", "", None
+            continue
+        if (c[k] > ref) if d > 0 else (c[k] < ref):
+            ahora_ = pd.Timestamp(ahora or pd.Timestamp.now(tz="UTC"))
+            ahora_ = ahora_.tz_localize("UTC") if ahora_.tzinfo is None else ahora_
+            if ahora_ - (tt[k] + pd.Timedelta("5min")) > pd.Timedelta(minutes=7):
+                return "tarde", "", None
+            e = float(c[k])
+            sl = float(ext - d * op["crt"]["off"])
+            if (e - sl) * d <= 0:
+                return "no", "", None
+            tp = e + d * 2.0 * abs(e - sl)
+            pct = lambda x: f"{(x / e - 1) * 100:+.2f}%"
+            col = lambda x: x.tz_convert("America/Bogota").strftime("%H:%M")
+            van = lambda x: (x.tz_convert("America/New_York") + pd.Timedelta(hours=7)).strftime("%H:%M")
+            msg = (f"✔️ 📦 CRT CONFIRMADO · {op['m']} · ruptura de estructura en 5m\n"
+                   f"{'🟢 COMPRA' if d > 0 else '🔴 VENTA'} · la vela de 5m de {col(tt[k])} Colombia ({van(tt[k])} en "
+                   f"Vantage) cerró en {_px(e)}, {'por encima del último máximo' if d > 0 else 'por debajo del último mínimo'}"
+                   f" antes del barrido ({_px(ref)})\n"
+                   f"📍 Entrada: {_px(e)}\n"
+                   f"🛑 SL {_px(sl)} ({pct(sl)}) · detrás del barrido ({_px(ext)})\n"
+                   f"✅ TP {_px(tp)} ({pct(tp)}) · R:R 1:2\n"
+                   f"🎯 DOL del rango: {_px(op['crt']['H' if d > 0 else 'L'])}\n"
+                   f"📊 Estudio 2026: +0,25R por operación (97 operaciones), ganó en Oro, Bitcoin y Ethereum.\n"
+                   f"⚠️ Lote mínimo (1% o menos).")
+            return "confirmado", msg, (str(tt[k]), e, sl, float(tp))
+    return "esperando", "", None
+
+
 def tend_triple(df, h1):
     """+1/−1/0: tendencia "triple" en la última vela de df (precio vs EMA200 y su pendiente de 48 velas) + la vela
     ANTERIOR del 4H y del diario vs su EMA50. La misma que el Ballena Escáner (oTri)."""
@@ -650,6 +778,18 @@ def _mensaje_entrada(R, op):
                 f"🎯 Puedes afinar la entrada en 15m a favor.\n"
                 f"📊 Gana ~4 de cada 10 y cada acierto paga 3 veces el riesgo. En 2021-2024 salió plana.\n"
                 f"⚠️ Lote mínimo (1% o menos).")
+    if op.get("crt"):
+        x = op["crt"]
+        return (f"📦 CRT RANGO 2 DÍAS · {op['m']} · {lado}\n"
+                f"1️⃣ Rango (vela de 2 días): máximo {_px(x['H'])} · mínimo {_px(x['L'])}\n"
+                f"2️⃣ Bias: barrió el {'mínimo' if op['d'] > 0 else 'máximo'} ({_px(x['ext'])}) con la tendencia diaria "
+                f"a favor → va hacia el {'máximo' if op['d'] > 0 else 'mínimo'} (DOL {_px(op['tp'])})\n"
+                f"3️⃣ Entrada: la vela de 15m volvió a cerrar DENTRO del rango ({_px(op['e'])})\n"
+                f"4️⃣ ⏳ NO entres todavía: espera el mensaje ✔️ CRT CONFIRMADO (ruptura de estructura en 5m). Se espera "
+                f"con paciencia hasta que termine la vela de 2 días; si no confirma, no hay operación.\n"
+                f"📊 Estudio 2026: +0,25R por operación con la confirmación (97 operaciones, Oro, Bitcoin y Ethereum) · "
+                f"EUR/USD +0,10R (41 operaciones).\n"
+                f"⚠️ Lote mínimo (1% o menos).")
     if op.get("regla") in ("V1", "F2", "E3"):
         cab = {"V1": f"🐘 VÉLEZ · {op['m']} · 15m · VELA ELEFANTE A FAVOR",
                "F2": f"🧭 F2 · {op['m']} · 1H · FRACTAL CON TENDENCIA",
@@ -706,8 +846,8 @@ def mensaje_cierre(op, r, marcador_f6):
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
                 f"{r:+.2f}R\n"
                 f"📊 Marcador ADX en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
-    k = op.get("regla", "F6") if op.get("regla") in ("F4", "F6", "V1", "F2", "E3") else "F6"
-    k = "🐘 VÉLEZ" if k == "V1" else k
+    k = op.get("regla", "F6") if op.get("regla") in ("F4", "F6", "V1", "F2", "E3", "C2") else "F6"
+    k = {"V1": "🐘 VÉLEZ", "C2": "📦 CRT rango 2 días"}.get(k, k)
     return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · {k} · {op['m']} · {op.get('tf', '15m')}\n"
             f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
             f"{r:+.2f}R\n"
@@ -853,7 +993,8 @@ def ronda_forex(est, enviar, mandar=True, ahora=None, descargar=None, rng=None):
             s = senal_ibs_diario(D, R["v"])
             if not s:
                 continue
-            d, sl, tp = s
+            extra = s[3] if len(s) > 3 else None
+            d, sl, tp = s[:3]
             op_n = dict(regla=k, m=par, tf="1d", t=t, d=d, e=float(D.close.iloc[-1]), sl=sl, tp=tp,
                         atr=float(atr_w(D)[-1]), vol=1.0, da=int(rng.choice([-1, 1])), r_azar=None, avisado=True,
                         vela=_vela(D, d))
@@ -882,7 +1023,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             if bd.MERCADOS[clave].get("ccxt") or any(R.get("tf") == "15m" for R in REGLAS.values()):
                 dfs["15m"] = bd.solo_cerradas(bd.historial(clave, "15m"), "15m", ahora)
             if (any(R.get("tf") == "5m" for R in REGLAS.values()) or (VELAS_AVISOS and "15m" in VELAS_AVISOS_TFS)
-                    or any(isinstance(v, tuple) and v[0] == "5m" for v in CONFIRMA_REGLAS.values())):
+                    or any(isinstance(v, tuple) and v[0] == "5m" for v in CONFIRMA_REGLAS.values())
+                    or any(R.get("tipo") == "crt_rango" for R in REGLAS.values())):
                 try:
                     dfs["5m"] = bd.solo_cerradas(bd.historial(clave, "5m"), "5m", ahora)
                 except Exception as ex5:  # noqa: BLE001
@@ -895,6 +1037,24 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
         for op in [o for o in est["abiertas"] if o["m"] == nombre]:
             df = dfs.get(op["tf"])
             if df is None or df.empty:
+                continue
+            if op.get("crt") and op.get("conf") in (None, "esperando"):      # 📦 CRT: se opera SOLO si confirma
+                try:
+                    st_, mc_, nueva = confirmacion_mss_dia(op, dfs.get("5m"), ahora)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"  ! 📦 CRT {nombre}: {exc}", flush=True)
+                    continue
+                if st_ == "esperando":
+                    continue
+                if st_ != "confirmado":
+                    est["abiertas"].remove(op)            # sin confirmación no hay operación (no cuenta)
+                    print(f"  📦 CRT {nombre}: {st_} (no se opera)", flush=True)
+                    continue
+                op["conf"] = "confirmado"
+                op["t"], op["e"], op["sl"], op["tp"] = nueva
+                if op.get("avisado", True) and mc_:
+                    enviar(mc_, mandar)
+                print(f"  ✔️ 📦 CRT {nombre}: confirmado", flush=True)
                 continue
             if op["regla"] in CONFIRMA_REGLAS and op.get("avisado") and op.get("conf") is None and "vh" in op:
                 try:
@@ -1058,6 +1218,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     s = senal_adx(df.iloc[-3000:], h1, R["v"])
                 elif R["tipo"] == "velez":
                     s = senal_velez(df.iloc[-1500:], R["v"])
+                elif R["tipo"] == "crt_rango":
+                    s = senal_crt_rango(df.iloc[-8000:], R["v"])
                 else:
                     s = senal_escaner(df.iloc[-1100:], R["v"], est["epi"].setdefault(kk, {}))
             except Exception as ex:  # noqa: BLE001
@@ -1065,7 +1227,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 continue
             if not s:
                 continue
-            d, sl, tp = s
+            extra = s[3] if len(s) > 3 else None
+            d, sl, tp = s[:3]
             a = float(atr_w(df)[-1])
             x_vol = 1.0
             try:
@@ -1075,6 +1238,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             est["abiertas"].append(dict(regla=k, m=nombre, tf=tf, t=t, d=d, e=float(df.close.iloc[-1]), sl=sl, tp=tp,
                                         atr=a, vol=x_vol, da=int(rng.choice([-1, 1])), r_azar=None,
                                         vela=_vela(df, d), vh=float(df.high.iloc[-1]), vl=float(df.low.iloc[-1])))
+            if extra:
+                est["abiertas"][-1].update(crt=extra, vl=extra["ext"] if d > 0 else float(df.low.iloc[-1]),
+                                           vh=extra["ext"] if d < 0 else float(df.high.iloc[-1]), conf=None)
             est["ult"][kk] = t
             nuevas += 1
             if R.get("avisar"):
