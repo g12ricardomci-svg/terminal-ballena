@@ -1,16 +1,15 @@
 //@version=6
 // 📈 EMAs 30 · 50 · 100 — ir CON el precio
-// Tipo de media: Exponencial (EMA), Simple (SMA) o AUTOMÁTICO: mira las últimas velas y usa la que el precio
-// RESPETA más en este mercado (rebota en la rápida a favor de la tendencia en vez de cruzarla).
+// Tipo de media: Exponencial (EMA), Simple (SMA) o AUTOMÁTICO SEGÚN LA VOLATILIDAD: mercado tranquilo → EMA (sigue el
+// movimiento) · mercado agitado → SMA (filtra los latigazos) · en medio, una mezcla gradual.
 // Tendencia = las 3 en orden (armonía): 30 > 50 > 100 → solo compras · 30 < 50 < 100 → solo ventas · mezcladas → esperar.
 // Toque = el precio vuelve a la media rápida y cierra a favor (para entrar con el precio).
 indicator("EMAs 30 · 50 · 100 · con el precio", overlay = true, max_labels_count = 200)
 
-tipoM  = input.string("Automático (la que el precio respeta)", "Tipo de media", options = ["Automático (la que el precio respeta)", "Exponencial (EMA)", "Simple (SMA)"])
+tipoM  = input.string("Según la volatilidad (automático)", "Tipo de media", options = ["Según la volatilidad (automático)", "Exponencial (EMA)", "Simple (SMA)"])
 L1     = input.int(30, "Rápida", minval = 1)
 L2     = input.int(50, "Media", minval = 1)
 L3     = input.int(100, "Lenta", minval = 1)
-nAuto  = input.int(300, "Velas que mira el automático", minval = 50, maxval = 4000)
 verFondo = input.bool(true, "Colorear entre la rápida y la lenta")
 verEt  = input.bool(true, "Etiqueta cuando cambia la tendencia")
 verToq = input.bool(true, "Marcar toques a la rápida a favor")
@@ -24,24 +23,18 @@ s1 = ta.sma(close, L1)
 s2 = ta.sma(close, L2)
 s3 = ta.sma(close, L3)
 
-// ── ¿cuál respeta más el precio? rebote = toca la rápida y cierra a favor · ruptura = cierra al otro lado
-respeto(float r, float l) =>
-    bool sube = r > l
-    bool baja = r < l
-    float reb = (sube and low <= r and close > r) or (baja and high >= r and close < r) ? 1.0 : 0.0
-    float rom = (sube and close[1] > r[1] and close < r) or (baja and close[1] < r[1] and close > r) ? 1.0 : 0.0
-    float nReb = math.sum(reb, nAuto)
-    float nRom = math.sum(rom, nAuto)
-    nReb + nRom > 0 ? nReb / (nReb + nRom) : 0.5
-respE = respeto(e1, e3)
-respS = respeto(s1, s3)
-
-auto   = tipoM == "Automático (la que el precio respeta)"
-usaEMA = tipoM == "Exponencial (EMA)" or (auto and nz(respE, 0.5) >= nz(respS, 0.5))
-m1 = usaEMA ? e1 : s1
-m2 = usaEMA ? e2 : s2
-m3 = usaEMA ? e3 : s3
-nom = usaEMA ? "EMA" : "SMA"
+// ── SEGÚN LA VOLATILIDAD: volatilidad de hoy = ATR(14) ÷ su promedio de 100 velas
+//   · mercado tranquilo (≤ 0,5×) → 100 % EMA (rápida: sigue el movimiento sin quedarse atrás)
+//   · mercado agitado  (≥ 1,5×) → 100 % SMA (suave: no se deja engañar por los latigazos)
+//   · en medio → mezcla gradual, sin saltos
+atrV   = ta.atr(14)
+volRel = atrV / ta.sma(atrV, 100)
+auto   = tipoM == "Según la volatilidad (automático)"
+wEMA   = tipoM == "Exponencial (EMA)" ? 1.0 : tipoM == "Simple (SMA)" ? 0.0 : math.max(0.0, math.min(1.0, 1.5 - nz(volRel, 1.0)))
+m1 = wEMA * e1 + (1 - wEMA) * s1
+m2 = wEMA * e2 + (1 - wEMA) * s2
+m3 = wEMA * e3 + (1 - wEMA) * s3
+nom = wEMA >= 0.99 ? "EMA" : wEMA <= 0.01 ? "SMA" : str.tostring(math.round(wEMA * 100)) + "% EMA"
 
 // ── tendencia = las 3 en orden
 estado = m1 > m2 and m2 > m3 ? 1 : m1 < m2 and m2 < m3 ? -1 : 0
@@ -71,8 +64,8 @@ var table pan = table.new(position.bottom_right, 2, 4, bgcolor = color.new(color
 if verPan and barstate.islast
     table.cell(pan, 0, 0, "Medias", text_color = color.white)
     table.cell(pan, 1, 0, nom + " " + str.tostring(L1) + "/" + str.tostring(L2) + "/" + str.tostring(L3) + (auto ? " (automático)" : ""), text_color = color.white)
-    table.cell(pan, 0, 1, "Respeto EMA / SMA", text_color = color.white)
-    table.cell(pan, 1, 1, str.tostring(math.round(nz(respE) * 100)) + "% / " + str.tostring(math.round(nz(respS) * 100)) + "%", text_color = color.white)
+    table.cell(pan, 0, 1, "Volatilidad", text_color = color.white)
+    table.cell(pan, 1, 1, str.tostring(nz(volRel, 1.0), "#.##") + "× · " + (nz(volRel, 1.0) >= 1.5 ? "🌪️ agitado → SMA" : nz(volRel, 1.0) <= 0.5 ? "😴 tranquilo → EMA" : nz(volRel, 1.0) > 1.0 ? "⚡ movido → más SMA" : "🙂 normal → más EMA"), text_color = color.white)
     table.cell(pan, 0, 2, "Tendencia", text_color = color.white)
     table.cell(pan, 1, 2, estado > 0 ? "🟢 alcista → solo compras" : estado < 0 ? "🔴 bajista → solo ventas" : "⚪ mezcladas → esperar", text_color = color.white)
     table.cell(pan, 0, 3, "Precio", text_color = color.white)
