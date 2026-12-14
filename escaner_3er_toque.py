@@ -1,19 +1,18 @@
 # 🔎 Escáner del 3.er toque en la línea de tendencia (misma lógica que tradingview/emas_30_50_100.pine, video 5).
-# Uso: python3 escaner_3er_toque.py   (solo cripto: python3 escaner_3er_toque.py cx). Solo lee precios, no opera.
+# Uso: pip install yfinance pandas numpy requests  →  python3 escaner_3er_toque.py   (solo cripto: ... cx)
+# Solo lee precios (Yahoo y KuCoin), no opera. Los precios son de futuros/spot, no de Vantage: usa las DISTANCIAS.
 import warnings, sys; warnings.filterwarnings("ignore")
-import numpy as np, pandas as pd, yfinance as yf, ccxt
+import numpy as np, pandas as pd, yfinance as yf, requests
 PIV, TOL, SLM, L = 5, 0.3, 1.0, (30, 50, 100)
 YF = {"NAS100": "NQ=F", "US30": "YM=F", "SP500": "ES=F", "Oro XAU": "GC=F", "Plata": "SI=F", "Petróleo": "CL=F",
       "EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "USD/JPY": "USDJPY=X", "AUD/USD": "AUDUSD=X", "USD/CAD": "USDCAD=X",
       "GBP/JPY": "GBPJPY=X", "EUR/JPY": "EURJPY=X", "DAX DE40": "^GDAXI"}
 CX = {"Bitcoin": "BTC/USDT", "Ethereum": "ETH/USDT", "Solana": "SOL/USDT", "XRP": "XRP/USDT"}
-kc = ccxt.kucoin({"enableRateLimit": True, "timeout": 20000})
 
 def clean(d):
     if isinstance(d.columns, pd.MultiIndex): d.columns = d.columns.get_level_values(0)
     d = d.rename(columns=str.lower)[["open", "high", "low", "close"]].astype(float).dropna()
     d.index = pd.to_datetime(d.index, utc=True); return d
-import requests
 def kuc(s, tf, n):
     tipo = {"15m": "15min", "1h": "1hour"}[tf]; sec = {"15m": 900, "1h": 3600}[tf]
     fin = int(pd.Timestamp.now(tz="UTC").timestamp()); ini = fin - n*sec; rows = []
@@ -24,16 +23,6 @@ def kuc(s, tf, n):
     d = pd.DataFrame(rows, columns=["t","open","close","high","low","v","a"]).drop_duplicates("t")
     d.index = pd.to_datetime(d.t.astype(int), unit="s", utc=True); d = d.sort_index()
     return d[["open","high","low","close"]].astype(float)
-def _kuc_viejo(s, tf, n):
-    out, t = [], None
-    ms = {"15m": 9e5, "1h": 3.6e6}[tf]; since = int(pd.Timestamp.now(tz="UTC").timestamp()*1000 - n*ms)
-    while True:
-        r = kc.fetch_ohlcv(s, tf, since=since, limit=1500)
-        if not r: break
-        out += r; since = r[-1][0] + 1
-        if len(r) < 2 or r[-1][0] > pd.Timestamp.now(tz="UTC").timestamp()*1000 - ms: break
-    d = pd.DataFrame(out, columns=["t","open","high","low","close","v"]).drop_duplicates("t")
-    d.index = pd.to_datetime(d.t, unit="ms", utc=True); return d[["open","high","low","close"]]
 def atr(d, n=14):
     tr = pd.concat([d.high-d.low, (d.high-d.close.shift()).abs(), (d.low-d.close.shift()).abs()], axis=1).max(axis=1)
     return tr.ewm(alpha=1/n, adjust=False).mean()
