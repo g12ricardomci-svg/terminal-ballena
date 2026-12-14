@@ -7,6 +7,7 @@
 // + Entradas 1-2-3 con SL/TP por ATR, aviso de engaño e historial (video 1 de MasterYoel).
 // + Temporalidad mayor manda, jaula de soporte/resistencia horizontal de H1, ruptura con cuerpo y break even (video 2).
 // + Zonas diarias de "pelea" de velas, quién domina, rechazos con mecha y cambio de rol con retesteo (video 3).
+// + Gráfico limpio, distancia a la EMA, 2.º/3.º toque, 2B (ruptura falsa) y sumar por partes sin riesgo (video 4).
 indicator("EMAs 30 · 50 · 100 · con el precio", overlay = true, max_labels_count = 200, max_boxes_count = 50)
 
 tipoM  = input.string("Según la volatilidad (automático)", "Tipo de media", options = ["Según la volatilidad (automático)", "Exponencial (EMA)", "Simple (SMA)"])
@@ -56,6 +57,18 @@ pideZonaD = input.bool(false, "Entrar solo cerca de una zona diaria (a 1 ATR)", 
 verRech = input.bool(true, "Marcar rechazos con mecha en zona diaria", group = g5)
 verRet = input.bool(true, "Marcar retesteos de zona rota (cambio de rol)", group = g5)
 
+// ── VIDEO 4 de MasterYoel ("La clave para operar con las EMAs"): las EMAs sirven para medir DISTANCIA y se pueden
+// ocultar cuando estorban (gráfico limpio, la lógica sigue igual) · 2.º y 3.º toque de una zona · 2B = ruptura falsa
+// (rompe el alto/bajo y vuelve a cerrar adentro) · 3B = ruptura y retesteo (ya marcado como 🔁) · sumar POR PARTES
+// cuando el precio confirma a favor. La cobertura (hedging) NO se usa: si va en contra, el SL asume la pérdida a tiempo.
+g6     = "Gráfico limpio, distancia, toques y 2B (video 4)"
+verMedias = input.bool(true, "Mostrar las líneas de las medias (la lógica sigue igual)", group = g6)
+distMax = input.float(2.0, "Precio muy lejos de la EMA 30: más de X ATR", minval = 0.5, step = 0.5, group = g6)
+noLejos = input.bool(true, "No entrar si el precio está muy lejos de la EMA 30", group = g6)
+verToques = input.bool(true, "Marcar 2.º y 3.º toque en zonas diarias", group = g6)
+ver2B = input.bool(true, "Marcar 2B (ruptura falsa del alto/bajo de H1)", group = g6)
+verSumar = input.bool(true, "Avisar cuándo se puede sumar sin arriesgar más", group = g6)
+
 // ── las dos familias de medias
 e1 = ta.ema(close, L1)
 e2 = ta.ema(close, L2)
@@ -81,10 +94,10 @@ nom = wEMA >= 0.99 ? "EMA" : wEMA <= 0.01 ? "SMA" : str.tostring(math.round(wEMA
 estado = m1 > m2 and m2 > m3 ? 1 : m1 < m2 and m2 < m3 ? -1 : 0
 cTend  = estado > 0 ? color.new(color.green, 0) : estado < 0 ? color.new(color.red, 0) : color.new(color.gray, 0)
 
-p1 = plot(m1, "Rápida (30)", color = color.new(color.yellow, 0), linewidth = 2)
-p2 = plot(m2, "Media (50)", color = color.new(color.orange, 0), linewidth = 2)
-p3 = plot(m3, "Lenta (100)", color = color.new(color.blue, 0), linewidth = 2)
-fill(p1, p3, color = verFondo ? (estado > 0 ? color.new(color.green, 88) : estado < 0 ? color.new(color.red, 88) : color.new(color.gray, 92)) : na, title = "Zona de tendencia")
+p1 = plot(m1, "Rápida (30)", color = verMedias ? color.new(color.yellow, 0) : na, linewidth = 2)
+p2 = plot(m2, "Media (50)", color = verMedias ? color.new(color.orange, 0) : na, linewidth = 2)
+p3 = plot(m3, "Lenta (100)", color = verMedias ? color.new(color.blue, 0) : na, linewidth = 2)
+fill(p1, p3, color = verFondo and verMedias ? (estado > 0 ? color.new(color.green, 88) : estado < 0 ? color.new(color.red, 88) : color.new(color.gray, 92)) : na, title = "Zona de tendencia")
 
 // ── cambio de tendencia
 if verEt and estado != estado[1] and estado != 0
@@ -154,11 +167,13 @@ var array<float> zBot = array.new<float>()
 var array<int>   zRol = array.new<int>()     // 1 resistencia · -1 soporte · 2 rota hacia arriba (ahora soporte) · -2 rota hacia abajo
 var array<bool>  zRet = array.new<bool>()
 var array<box>   zBox = array.new<box>()
+var array<int>   zTq = array.new<int>()      // toques a la zona
 agregaZona(float top, float bot, int rol) =>
     zTop.push(top)
     zBot.push(bot)
     zRol.push(rol)
     zRet.push(false)
+    zTq.push(0)
     box bx = na
     if verZonas
         bx := box.new(bar_index, top, bar_index + 1, bot, border_color = color.new(rol > 0 ? color.red : color.green, 60), bgcolor = color.new(rol > 0 ? color.red : color.green, 85), extend = extend.right)
@@ -168,6 +183,7 @@ agregaZona(float top, float bot, int rol) =>
         zBot.shift()
         zRol.shift()
         zRet.shift()
+        zTq.shift()
         b_ = zBox.shift()
         if not na(b_)
             b_.delete()
@@ -196,6 +212,15 @@ if zTop.size() > 0
         bool esRes = rol == 1 or rol == -2
         nRes += esRes ? 1 : 0
         nSop += esRes ? 0 : 1
+        // 2.º y 3.º toque: el precio entra a la zona viniendo de afuera
+        bool toca = esRes ? high >= bt2 and high[1] < bt2 : low <= tp_ and low[1] > tp_
+        if toca and barstate.isconfirmed
+            int nt = zTq.get(i) + 1
+            zTq.set(i, nt)
+            if verToques and (nt == 2 or nt == 3)
+                string tt = nt == 2 ? "2.º toque" : "3.º toque: suele romper"
+                label.new(bar_index, esRes ? high : low, tt, color = color.new(color.purple, 20), textcolor = color.white, style = esRes ? label.style_label_down : label.style_label_up, size = size.tiny)
+                alert(syminfo.ticker + ": " + tt + " en " + (esRes ? "resistencia" : "soporte") + " diaria " + str.tostring(bt2, format.mintick) + "–" + str.tostring(tp_, format.mintick), alert.freq_once_per_bar_close)
         // rechazo con mecha dentro de la zona (al cierre)
         if verRech and barstate.isconfirmed and esRes and high >= bt2 and close < bt2 and mechaA >= 0.5 * rangoV
             label.new(bar_index, high, "✋ rechazo en zona diaria", color = color.new(color.red, 30), textcolor = color.white, style = label.style_label_down, size = size.tiny)
@@ -207,12 +232,14 @@ if zTop.size() > 0
         if rol == 1 and close > tp_ and close > open and cuerpoOk
             zRol.set(i, 2)
             zRet.set(i, false)
+            zTq.set(i, 0)
             if not na(zBox.get(i))
                 zBox.get(i).set_bgcolor(color.new(color.green, 85))
                 zBox.get(i).set_border_color(color.new(color.green, 60))
         else if rol == -1 and close < bt2 and close < open and cuerpoOk
             zRol.set(i, -2)
             zRet.set(i, false)
+            zTq.set(i, 0)
             if not na(zBox.get(i))
                 zBox.get(i).set_bgcolor(color.new(color.red, 85))
                 zBox.get(i).set_border_color(color.new(color.red, 60))
@@ -225,6 +252,22 @@ if zTop.size() > 0
             zRet.set(i, true)
             label.new(bar_index, high, "🔁 retesteo: el soporte roto\nahora es resistencia", color = color.new(color.red, 0), textcolor = color.white, style = label.style_label_down, size = size.tiny)
             alert(syminfo.ticker + ": 🔁 retesteo de zona diaria rota hacia abajo (" + str.tostring(bt2, format.mintick) + ") → ahora es resistencia", alert.freq_once_per_bar_close)
+
+// ── 2B: rompe el último alto (bajo) de H1 con mecha y vuelve a cerrar adentro → ruptura falsa
+var float u2Bh = na
+var float u2Bl = na
+if ver2B and barstate.isconfirmed and not na(hA) and hA != u2Bh and high > hA and close < hA and close < open
+    u2Bh := hA
+    label.new(bar_index, high, "2B ↓ ruptura falsa", color = color.new(color.maroon, 0), textcolor = color.white, style = label.style_label_down, size = size.tiny)
+    alert(syminfo.ticker + ": 2B ↓ rompió el alto de H1 " + str.tostring(hA, format.mintick) + " y volvió a cerrar abajo (ruptura falsa)", alert.freq_once_per_bar_close)
+if ver2B and barstate.isconfirmed and not na(lA) and lA != u2Bl and low < lA and close > lA and close > open
+    u2Bl := lA
+    label.new(bar_index, low, "2B ↑ ruptura falsa", color = color.new(color.teal, 0), textcolor = color.white, style = label.style_label_up, size = size.tiny)
+    alert(syminfo.ticker + ": 2B ↑ rompió el bajo de H1 " + str.tostring(lA, format.mintick) + " y volvió a cerrar arriba (ruptura falsa)", alert.freq_once_per_bar_close)
+
+// ── DISTANCIA a la EMA 30 (en ATR): muy lejos = el precio está estirado, mejor esperar que vuelva
+dist = atrV > 0 ? (close - m1) / atrV : 0.0
+lejos = math.abs(dist) > distMax
 
 // ── 1-2-3 a favor de las EMAs
 atrS = ta.atr(atrN)
@@ -253,6 +296,7 @@ var float tTP = na
 var float tR = na
 var bool  tEng = false
 var bool  tBE = false
+var bool  tSum = false
 var int   nOp = 0
 var int   nGana = 0
 var float sumR = 0.0
@@ -261,7 +305,7 @@ var float ddR = 0.0
 entra = 0
 if usar123 and tDir == 0
     rEst = slMult * atrS
-    zonaOk = not pideZonaD or cercaZona
+    zonaOk = (not pideZonaD or cercaZona) and (not noLejos or not lejos)
     if zonaOk and estado < 0 and not na(v2) and close < v1 and close < open and cuerpoOk and mayorOk(-1) and (not usarJaula or na(supH1) or close - supH1 >= rEst)
         entra := -1
     else if zonaOk and estado > 0 and not na(c2) and close > c1 and close > open and cuerpoOk and mayorOk(1) and (not usarJaula or na(resH1) or resH1 - close >= rEst)
@@ -274,6 +318,7 @@ if usar123 and tDir == 0
         tTP  := close + entra * kTP * tR
         tEng := false
         tBE  := false
+        tSum := false
         nota = entra > 0 ? "1 " + str.tostring(c1, format.mintick) + " · 2 " + str.tostring(c2, format.mintick) : "1 " + str.tostring(v1, format.mintick) + " · 2 " + str.tostring(v2, format.mintick)
         txt = (entra > 0 ? "🟢 COMPRA 1-2-3" : "🔴 VENTA 1-2-3") + "\n" + nota + "\nE " + str.tostring(tE, format.mintick) + "\nSL " + str.tostring(tSL, format.mintick) + "\nTP " + str.tostring(tTP, format.mintick) + " (1:" + str.tostring(kTP, "#") + ")"
         label.new(bar_index, entra > 0 ? low : high, txt, color = entra > 0 ? color.new(color.green, 0) : color.new(color.red, 0), textcolor = color.white, style = entra > 0 ? label.style_label_up : label.style_label_down, size = size.small)
@@ -295,6 +340,10 @@ if tDir != 0 and entra == 0
         tSL := tE
         label.new(bar_index, d > 0 ? high : low, "🔒 SL a la entrada", color = color.new(color.blue, 0), textcolor = color.white, style = d > 0 ? label.style_label_down : label.style_label_up, size = size.tiny)
         alert(syminfo.ticker + " EMAs 30/50/100: 🔒 ya va 1R a favor → mueve el SL a la entrada " + str.tostring(tE, format.mintick), alert.freq_once_per_bar_close)
+    else if verSumar and tBE and not tSum and (d > 0 ? close >= tE + 2 * tR : close <= tE - 2 * tR)
+        tSum := true
+        label.new(bar_index, d > 0 ? high : low, "➕ puedes sumar\n(lote menor · SL de todo en +1R)", color = color.new(color.purple, 0), textcolor = color.white, style = d > 0 ? label.style_label_down : label.style_label_up, size = size.tiny)
+        alert(syminfo.ticker + " EMAs 30/50/100: ➕ va 2R a favor. Si sumas, usa un lote menor y pon el SL de todo en " + str.tostring(tE + d * tR, format.mintick) + " (+1R): así no arriesgas más", alert.freq_once_per_bar_close)
     else if not tEng and (d > 0 ? close < m2 : close > m2)
         tEng := true
         label.new(bar_index, d > 0 ? low : high, "⚠️ posible engaño\n(volvió sobre la EMA 50)", color = color.new(color.orange, 0), textcolor = color.black, style = d > 0 ? label.style_label_up : label.style_label_down, size = size.tiny)
@@ -314,7 +363,7 @@ plot(tDir != 0 ? tTP : na, "TP", color = color.green, style = plot.style_linebr)
 plot(tDir != 0 ? tE : na, "Entrada", color = color.gray, style = plot.style_linebr)
 
 // ── panel
-var table pan = table.new(position.bottom_right, 2, 12, bgcolor = color.new(color.black, 20))
+var table pan = table.new(position.bottom_right, 2, 13, bgcolor = color.new(color.black, 20))
 if verPan and barstate.islast
     table.cell(pan, 0, 0, "Medias", text_color = color.white, text_size = tsz)
     table.cell(pan, 1, 0, nom + " " + str.tostring(L1) + "/" + str.tostring(L2) + "/" + str.tostring(L3) + (auto ? " (automático)" : ""), text_color = color.white, text_size = tsz)
@@ -338,5 +387,7 @@ if verPan and barstate.islast
     table.cell(pan, 1, 11, txtDom, text_color = color.white, text_size = tsz)
     table.cell(pan, 0, 9, "Jaula H1", text_color = color.white, text_size = tsz)
     table.cell(pan, 1, 9, "soporte " + (na(supH1) ? "—" : str.tostring(supH1, format.mintick)) + " · resistencia " + (na(resH1) ? "—" : str.tostring(resH1, format.mintick)), text_color = color.white, text_size = tsz)
+    table.cell(pan, 0, 12, "Distancia a la EMA 30", text_color = color.white, text_size = tsz)
+    table.cell(pan, 1, 12, str.tostring(dist, "+#.#;-#.#") + " ATR" + (lejos ? " · 🏹 muy lejos: esperar que vuelva" : " · ✅ cerca, se puede buscar entrada"), text_color = color.white, text_size = tsz)
     table.cell(pan, 0, 7, "Peor caída", text_color = color.white, text_size = tsz)
     table.cell(pan, 1, 7, str.tostring(ddR, "#.#") + "R" + (ddR >= 10 ? " → baja el riesgo por operación" : ""), text_color = color.white, text_size = tsz)
