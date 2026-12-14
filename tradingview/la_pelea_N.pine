@@ -76,7 +76,7 @@ var int   cBi = na
 var int   cCi = na
 var int   cAi = na
 var int   cArm = na  // vela en que se armó
-var int   cMuerta = na   // índice de B de la última N de compra cancelada
+var int   cMuerta = -1   // índice de B de la última N de compra cancelada (-1 = ninguna; con na la comparación daba siempre falso)
 var float vB = na    // venta
 var float vC = na
 var float vA = na
@@ -84,7 +84,7 @@ var int   vBi = na
 var int   vCi = na
 var int   vAi = na
 var int   vArm = na
-var int   vMuerta = na
+var int   vMuerta = -1
 if not na(pl) and lP.size() >= 2
     int iC = bar_index - pv
     [b0, iB0] = ultimoAntes(hP, hI, iC, false)
