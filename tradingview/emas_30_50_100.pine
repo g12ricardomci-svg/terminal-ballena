@@ -21,6 +21,8 @@ verToq = input.bool(true, "Marcar toques a la rápida a favor")
 verPan = input.bool(true, "Mostrar panel")
 tamPan = input.string("Pequeño", "Tamaño del panel", options = ["Diminuto", "Pequeño", "Normal"])
 tsz = tamPan == "Diminuto" ? size.tiny : tamPan == "Pequeño" ? size.small : size.normal
+posPan = input.string("Abajo a la derecha", "Posición del panel", options = ["Abajo a la derecha", "Arriba a la derecha", "Arriba a la izquierda", "Abajo a la izquierda"])
+pPos = posPan == "Arriba a la derecha" ? position.top_right : posPan == "Arriba a la izquierda" ? position.top_left : posPan == "Abajo a la izquierda" ? position.bottom_left : position.bottom_right
 
 // ── ENTRADAS 1-2-3 (video MasterYoel, "Cómo encontrar las mejores entradas"): con las EMAs en orden se espera la
 // estructura 1-2-3 a favor: (1) un bajo · (2) el rebote hacia la zona de la EMA 30/50 · (3) el precio rompe el 1 → entra.
@@ -453,7 +455,7 @@ plot(tDir != 0 ? tTP : na, "TP", color = color.green, style = plot.style_linebr)
 plot(tDir != 0 ? tE : na, "Entrada", color = color.gray, style = plot.style_linebr)
 
 // ── panel
-var table pan = table.new(position.bottom_right, 2, 14, bgcolor = color.new(color.black, 20))
+var table pan = table.new(pPos, 2, 14, bgcolor = color.new(color.black, 20))
 if verPan and barstate.islast
     table.cell(pan, 0, 0, "Medias", text_color = color.white, text_size = tsz)
     table.cell(pan, 1, 0, nom + " " + str.tostring(L1) + "/" + str.tostring(L2) + "/" + str.tostring(L3) + (auto ? " (automático)" : ""), text_color = color.white, text_size = tsz)
