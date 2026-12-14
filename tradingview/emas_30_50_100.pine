@@ -200,7 +200,7 @@ if tDir != 0 and entra == 0
         picoR := math.max(picoR, sumR)
         ddR := math.max(ddR, picoR - sumR)
         label.new(bar_index, d > 0 ? high : low, (res > 0 ? "✅ TP " : res == 0 ? "🟰 EN CERO " : "❌ SL ") + str.tostring(res, "+#.##;-#.##") + "R", color = color.new(color.gray, 0), textcolor = color.white, style = d > 0 ? label.style_label_down : label.style_label_up, size = size.tiny)
-        alert(syminfo.ticker + " EMAs 30/50/100: " + (res > 0 ? "✅ TP" : "❌ SL") + " " + str.tostring(res, "+#.##;-#.##") + "R", alert.freq_once_per_bar_close)
+        alert(syminfo.ticker + " EMAs 30/50/100: " + (res > 0 ? "✅ TP" : res == 0 ? "🟰 EN CERO" : "❌ SL") + " " + str.tostring(res, "+#.##;-#.##") + "R", alert.freq_once_per_bar_close)
         tDir := 0
 plot(tDir != 0 ? tSL : na, "SL", color = color.red, style = plot.style_linebr)
 plot(tDir != 0 ? tTP : na, "TP", color = color.green, style = plot.style_linebr)
@@ -224,7 +224,7 @@ if verPan and barstate.islast
     table.cell(pan, 0, 6, "Historial (este gráfico)", text_color = color.white)
     table.cell(pan, 1, 6, nOp == 0 ? "sin operaciones aún" : str.tostring(nOp) + " ops · gana " + str.tostring(math.round(100.0 * nGana / nOp)) + "% · total " + str.tostring(sumR, "+#.#;-#.#") + "R", text_color = color.white)
     table.cell(pan, 0, 8, "Temporalidad mayor", text_color = color.white)
-    table.cell(pan, 1, 8, mayorM == "Apagado" ? "apagado" : "H1 " + (eH1 > 0 ? "🟢" : eH1 < 0 ? "🔴" : "⚪") + " · H4 " + (eH4 > 0 ? "🟢" : eH4 < 0 ? "🔴" : "⚪") + " → " + (mayorOk(1) ? "solo compras" : mayorOk(-1) ? "solo ventas" : "no coinciden: esperar"), text_color = color.white)
+    table.cell(pan, 1, 8, mayorM == "Apagado" ? "apagado" : "H1 " + (eH1 > 0 ? "🟢" : eH1 < 0 ? "🔴" : "⚪") + " · H4 " + (eH4 > 0 ? "🟢" : eH4 < 0 ? "🔴" : "⚪") + " → " + (eH1 == eH4 and eH1 > 0 ? "manda compras" : eH1 == eH4 and eH1 < 0 ? "manda ventas" : "no coinciden: esperar"), text_color = color.white)
     table.cell(pan, 0, 9, "Jaula H1", text_color = color.white)
     table.cell(pan, 1, 9, "soporte " + (na(supH1) ? "—" : str.tostring(supH1, format.mintick)) + " · resistencia " + (na(resH1) ? "—" : str.tostring(resH1, format.mintick)), text_color = color.white)
     table.cell(pan, 0, 7, "Peor caída", text_color = color.white)
