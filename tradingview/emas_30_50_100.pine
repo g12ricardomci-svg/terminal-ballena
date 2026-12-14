@@ -157,7 +157,10 @@ agregaZona(float top, float bot, int rol) =>
     zBot.push(bot)
     zRol.push(rol)
     zRet.push(false)
-    zBox.push(verZonas ? box.new(bar_index, top, bar_index + 1, bot, border_color = color.new(rol > 0 ? color.red : color.green, 60), bgcolor = color.new(rol > 0 ? color.red : color.green, 85), extend = extend.right) : na)
+    box bx = na
+    if verZonas
+        bx := box.new(bar_index, top, bar_index + 1, bot, border_color = color.new(rol > 0 ? color.red : color.green, 60), bgcolor = color.new(rol > 0 ? color.red : color.green, 85), extend = extend.right)
+    zBox.push(bx)
     if zTop.size() > nZon
         zTop.shift()
         zBot.shift()
