@@ -4,10 +4,6 @@
 // N de vendedores: lo mismo al revés.
 // La N es REAL solo si la pelea grande (H1 y H4) va para el mismo lado; si va en contra es TRAMPA (gris).
 // Medido en 3.000 N reales (18 mercados, 60 días, 15m): N real +0,17R por operación · N trampa −0,02R.
-// Revisión de la trampa (pedido del usuario): la "trampa" mezclaba dos cosas distintas →
-//   🟡 N media (uno de H1/H4 a favor): 964 N · +0,11R a 2R → SÍ sirve, para sumar con lote pequeño.
-//   🪤 N trampa de verdad (los dos en contra o sin dirección): 647 N · −0,12R a 2R → esa sí no.
-//   Las trampas se mueven a favor al principio (65 % llega a 0,5R), pero solo la mitad llega a 1R antes del SL.
 // SL detrás del bajo/alto C de la N · TP = 2 × lo que se arriesga.
 indicator("La pelea · N", overlay = true, max_lines_count = 300, max_labels_count = 300)
 
@@ -15,7 +11,6 @@ filtro = input.string("H1 y H4", "La pelea grande tiene que estar de acuerdo", o
 pv     = input.int(3, "Velas a cada lado de un alto/bajo", minval = 1, maxval = 10)
 kTP    = input.float(2.0, "TP = lo que arriesgas ×", minval = 0.5, step = 0.5)
 verTrampa = input.bool(true, "Mostrar las N trampa (en gris)")
-verMedia = input.bool(true, "🟡 Sumar la N media (uno de H1/H4 a favor) · lote pequeño")
 verPan = input.bool(true, "Mostrar panel")
 
 atr = ta.atr(14)
@@ -34,11 +29,6 @@ eH1 = request.security(syminfo.tickerid, "60", estadoTF(), lookahead = barmerge.
 eH4 = request.security(syminfo.tickerid, "240", estadoTF(), lookahead = barmerge.lookahead_on)
 deAcuerdo(int d) =>
     filtro == "Apagado" or (filtro == "H1" ? eH1 == d : eH1 == d and eH4 == d)
-// 🟡 N media: con el filtro "H1 y H4", solo UNO de los dos está a favor
-mediaOk(int d) =>
-    verMedia and filtro == "H1 y H4" and ((eH1 == d) != (eH4 == d))
-nivelN(int d) =>
-    deAcuerdo(d) ? 2 : mediaOk(d) ? 1 : 0
 
 // ── altos y bajos confirmados
 ph = ta.pivothigh(high, pv, pv)
@@ -139,11 +129,10 @@ if barstate.isconfirmed
     if not na(cB) and close > cB and close[1] <= cB and close > open and math.abs(close - open) >= 0.5 * rangoV
         float sl = cC - 0.1 * atr
         float tp = close + kTP * (close - sl)
-        int nv = nivelN(1)
-        if nv > 0
-            dibujaN(cA, cAi, cB, cBi, cC, cCi, nv == 2 ? color.new(color.lime, 0) : color.new(color.yellow, 0))
-            label.new(bar_index, low, (nv == 2 ? "🟢 N · GANARON LOS COMPRADORES" : "🟡 N media · sumar con lote pequeño\n(uno de H1/H4 a favor)") + "\nE " + str.tostring(close, format.mintick) + "\nSL " + str.tostring(sl, format.mintick) + "\nTP " + str.tostring(tp, format.mintick), color = nv == 2 ? color.new(color.green, 0) : color.new(color.orange, 0), textcolor = color.white, style = label.style_label_up, size = size.small)
-            alert(syminfo.ticker + (nv == 2 ? "" : " 🟡 media") + " 🥊 N COMPRA · E " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl, format.mintick) + " · TP " + str.tostring(tp, format.mintick), alert.freq_once_per_bar_close)
+        if deAcuerdo(1)
+            dibujaN(cA, cAi, cB, cBi, cC, cCi, color.new(color.lime, 0))
+            label.new(bar_index, low, "🟢 N · GANARON LOS COMPRADORES\nE " + str.tostring(close, format.mintick) + "\nSL " + str.tostring(sl, format.mintick) + "\nTP " + str.tostring(tp, format.mintick), color = color.new(color.green, 0), textcolor = color.white, style = label.style_label_up, size = size.small)
+            alert(syminfo.ticker + " 🥊 N COMPRA · E " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl, format.mintick) + " · TP " + str.tostring(tp, format.mintick), alert.freq_once_per_bar_close)
             if tDir == 0
                 entra := 1
                 tDir := 1
@@ -152,18 +141,17 @@ if barstate.isconfirmed
                 tTP := tp
         else if verTrampa
             dibujaN(cA, cAi, cB, cBi, cC, cCi, color.new(color.gray, 40))
-            label.new(bar_index, low, "🪤 N trampa\n(H1 y H4 en contra o sin dirección)", color = color.new(color.gray, 20), textcolor = color.white, style = label.style_label_up, size = size.tiny)
+            label.new(bar_index, low, "🪤 N trampa\n(H1/H4 en contra)", color = color.new(color.gray, 20), textcolor = color.white, style = label.style_label_up, size = size.tiny)
         cB := na
         cC := na
     // 🔴 ganaron los vendedores: cierra bajo B con cuerpo
     if not na(vB) and close < vB and close[1] >= vB and close < open and math.abs(close - open) >= 0.5 * rangoV
         float sl = vC + 0.1 * atr
         float tp = close - kTP * (sl - close)
-        int nv = nivelN(-1)
-        if nv > 0
-            dibujaN(vA, vAi, vB, vBi, vC, vCi, nv == 2 ? color.new(color.red, 0) : color.new(color.yellow, 0))
-            label.new(bar_index, high, (nv == 2 ? "🔴 N · GANARON LOS VENDEDORES" : "🟡 N media · sumar con lote pequeño\n(uno de H1/H4 a favor)") + "\nE " + str.tostring(close, format.mintick) + "\nSL " + str.tostring(sl, format.mintick) + "\nTP " + str.tostring(tp, format.mintick), color = nv == 2 ? color.new(color.red, 0) : color.new(color.orange, 0), textcolor = color.white, style = label.style_label_down, size = size.small)
-            alert(syminfo.ticker + (nv == 2 ? "" : " 🟡 media") + " 🥊 N VENTA · E " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl, format.mintick) + " · TP " + str.tostring(tp, format.mintick), alert.freq_once_per_bar_close)
+        if deAcuerdo(-1)
+            dibujaN(vA, vAi, vB, vBi, vC, vCi, color.new(color.red, 0))
+            label.new(bar_index, high, "🔴 N · GANARON LOS VENDEDORES\nE " + str.tostring(close, format.mintick) + "\nSL " + str.tostring(sl, format.mintick) + "\nTP " + str.tostring(tp, format.mintick), color = color.new(color.red, 0), textcolor = color.white, style = label.style_label_down, size = size.small)
+            alert(syminfo.ticker + " 🥊 N VENTA · E " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl, format.mintick) + " · TP " + str.tostring(tp, format.mintick), alert.freq_once_per_bar_close)
             if tDir == 0
                 entra := -1
                 tDir := -1
@@ -172,7 +160,7 @@ if barstate.isconfirmed
                 tTP := tp
         else if verTrampa
             dibujaN(vA, vAi, vB, vBi, vC, vCi, color.new(color.gray, 40))
-            label.new(bar_index, high, "🪤 N trampa\n(H1 y H4 en contra o sin dirección)", color = color.new(color.gray, 20), textcolor = color.white, style = label.style_label_down, size = size.tiny)
+            label.new(bar_index, high, "🪤 N trampa\n(H1/H4 en contra)", color = color.new(color.gray, 20), textcolor = color.white, style = label.style_label_down, size = size.tiny)
         vB := na
         vC := na
 
@@ -198,11 +186,11 @@ plot(tDir != 0 ? tE : na, "Entrada", color = color.gray, style = plot.style_line
 var table pan = table.new(position.top_right, 2, 5, bgcolor = color.new(color.black, 20))
 if verPan and barstate.islast
     table.cell(pan, 0, 0, "Pelea grande", text_color = color.white, text_size = size.small)
-    table.cell(pan, 1, 0, filtro == "Apagado" ? "sin filtro" : "H1 " + (eH1 > 0 ? "🟢" : eH1 < 0 ? "🔴" : "⚪") + (filtro == "H1" ? "" : " · H4 " + (eH4 > 0 ? "🟢" : eH4 < 0 ? "🔴" : "⚪")) + " → " + (deAcuerdo(1) ? "solo compras" : deAcuerdo(-1) ? "solo ventas" : mediaOk(1) and not mediaOk(-1) ? "🟡 compras con lote pequeño" : mediaOk(-1) and not mediaOk(1) ? "🟡 ventas con lote pequeño" : "no coinciden: esperar"), text_color = color.white, text_size = size.small)
+    table.cell(pan, 1, 0, filtro == "Apagado" ? "sin filtro" : "H1 " + (eH1 > 0 ? "🟢" : eH1 < 0 ? "🔴" : "⚪") + (filtro == "H1" ? "" : " · H4 " + (eH4 > 0 ? "🟢" : eH4 < 0 ? "🔴" : "⚪")) + " → " + (deAcuerdo(1) ? "solo compras" : deAcuerdo(-1) ? "solo ventas" : "no coinciden: esperar"), text_color = color.white, text_size = size.small)
     table.cell(pan, 0, 1, "N de compra", text_color = color.white, text_size = size.small)
-    table.cell(pan, 1, 1, na(cB) ? "esperando una N" : "armada: si cierra sobre " + str.tostring(cB, format.mintick) + (nivelN(1) == 2 ? " → COMPRA" : nivelN(1) == 1 ? " → 🟡 media (lote pequeño)" : " → 🪤 trampa"), text_color = color.white, text_size = size.small)
+    table.cell(pan, 1, 1, na(cB) ? "esperando una N" : "armada: si cierra sobre " + str.tostring(cB, format.mintick) + (deAcuerdo(1) ? " → COMPRA" : " → 🪤 trampa"), text_color = color.white, text_size = size.small)
     table.cell(pan, 0, 2, "N de venta", text_color = color.white, text_size = size.small)
-    table.cell(pan, 1, 2, na(vB) ? "esperando una N" : "armada: si cierra bajo " + str.tostring(vB, format.mintick) + (nivelN(-1) == 2 ? " → VENTA" : nivelN(-1) == 1 ? " → 🟡 media (lote pequeño)" : " → 🪤 trampa"), text_color = color.white, text_size = size.small)
+    table.cell(pan, 1, 2, na(vB) ? "esperando una N" : "armada: si cierra bajo " + str.tostring(vB, format.mintick) + (deAcuerdo(-1) ? " → VENTA" : " → 🪤 trampa"), text_color = color.white, text_size = size.small)
     table.cell(pan, 0, 3, "Operación", text_color = color.white, text_size = size.small)
     table.cell(pan, 1, 3, tDir == 0 ? "ninguna" : (tDir > 0 ? "🟢 compra " : "🔴 venta ") + str.tostring(tE, format.mintick) + " · SL " + str.tostring(tSL, format.mintick) + " · TP " + str.tostring(tTP, format.mintick), text_color = color.white, text_size = size.small)
     table.cell(pan, 0, 4, "Historial", text_color = color.white, text_size = size.small)
