@@ -3,7 +3,7 @@
 // N de compradores: sube (A→B) · retrocede sin romper el bajo (C más alto que A) · rompe el alto B CON CUERPO → ganaron.
 // N de vendedores: lo mismo al revés.
 // La N es REAL solo si la pelea grande (H1 y H4) va para el mismo lado; si va en contra es TRAMPA (gris).
-// Medido en 3.000 N reales (18 mercados, 60 días, 15m): N real +0,17R por operación · N trampa −0,02R.
+// Medido con la estructura corregida (2.436 N, 18 mercados, 60 días, 15m): N real +0,12R por op a 2R (+0,18R a 3R) · trampa 0,00R.
 // SL detrás del bajo/alto C de la N · TP = 2 × lo que se arriesga.
 indicator("La pelea · N", overlay = true, max_lines_count = 300, max_labels_count = 300, max_bars_back = 500)
 
