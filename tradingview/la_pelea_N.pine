@@ -73,7 +73,7 @@ ultimoAntes(array<float> p, array<int> ix, int antes, bool saltaUltimo) =>
 // ── N armadas (esperando la ruptura)
 // Estructura corregida (revisión de 5 agentes, 14-dic-2026):
 //  · B = el alto MÁS ALTO entre A y C (no solo el último alto) · C = el bajo MÁS PROFUNDO después de B
-//  · si el precio ya cerró más allá de B mientras se confirmaba C, esa N no vale · una N cancelada no se vuelve a armar
+//  · V rápida (rompe B mientras se confirma C) = N débil, sin entrada · una N cancelada no se vuelve a armar
 //  · la N vence si no rompe en "maxEdad" velas
 var float cB = na    // compra: nivel B a romper
 var float cC = na    // compra: bajo C (SL detrás)
