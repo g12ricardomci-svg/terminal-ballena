@@ -8,6 +8,7 @@
 // + Temporalidad mayor manda, jaula de soporte/resistencia horizontal de H1, ruptura con cuerpo y break even (video 2).
 // + Zonas diarias de "pelea" de velas, quién domina, rechazos con mecha y cambio de rol con retesteo (video 3).
 // + Gráfico limpio, distancia a la EMA, 2.º/3.º toque, 2B (ruptura falsa) y sumar por partes sin riesgo (video 4).
+// + Línea de tendencia automática con entrada en el 3.er toque y salidas: fin del impulso, Fibonacci 61,8 y 100 (video 5).
 indicator("EMAs 30 · 50 · 100 · con el precio", overlay = true, max_labels_count = 200, max_boxes_count = 50)
 
 tipoM  = input.string("Según la volatilidad (automático)", "Tipo de media", options = ["Según la volatilidad (automático)", "Exponencial (EMA)", "Simple (SMA)"])
@@ -68,6 +69,16 @@ noLejos = input.bool(true, "No entrar si el precio está muy lejos de la EMA 30"
 verToques = input.bool(true, "Marcar 2.º y 3.º toque en zonas diarias", group = g6)
 ver2B = input.bool(true, "Marcar 2B (ruptura falsa del alto/bajo de H1)", group = g6)
 verSumar = input.bool(true, "Avisar cuándo se puede sumar sin arriesgar más", group = g6)
+
+// ── VIDEO 5 de MasterYoel ("Scalping para cuentas pequeñas"): una sola herramienta, la LÍNEA DE TENDENCIA.
+// Impulso → retroceso (1.er toque) → impulso → retroceso más alto (2.º toque, valida la línea) → nuevo impulso →
+// entrada en el 3.er toque (no se busca un 4.º). Contexto en la temporalidad mayor. Salidas: final del impulso previo,
+// Fibonacci 61,8 % y 100 % del impulso.
+g7     = "Línea de tendencia y 3.er toque (video 5)"
+usarLT = input.bool(true, "Buscar el 3.er toque en la línea de tendencia", group = g7)
+pivLT  = input.int(5, "Velas a cada lado (altos y bajos grandes)", minval = 2, maxval = 20, group = g7)
+tolLT  = input.float(0.3, "Tolerancia del toque (× ATR)", minval = 0, step = 0.1, group = g7)
+verLT  = input.bool(true, "Dibujar la línea de tendencia", group = g7)
 
 // ── las dos familias de medias
 e1 = ta.ema(close, L1)
@@ -269,7 +280,86 @@ if ver2B and barstate.isconfirmed and not na(lA) and lA != u2Bl and low < lA and
 dist = atrV > 0 ? (close - m1) / atrV : 0.0
 lejos = math.abs(dist) > distMax
 
+// ── LÍNEA DE TENDENCIA: alcista = une dos bajos, el 2.º más alto · bajista = une dos altos, el 2.º más bajo
+phL = ta.pivothigh(high, pivLT, pivLT)
+plL = ta.pivotlow(low, pivLT, pivLT)
+var float a1 = na
+var int   ai1 = na
+var float a2 = na
+var int   ai2 = na
+var float b1 = na
+var int   bi1 = na
+var float b2 = na
+var int   bi2 = na
+var float hImp = na    // alto del último impulso (después del 2.º bajo)
+var int   hImpI = na
+var float lImp = na    // bajo del último impulso (después del 2.º alto)
+var int   lImpI = na
+var bool  usadaA = true
+var bool  usadaB = true
+var line  ltA = na
+var line  ltB = na
+if not na(plL)
+    a1 := a2
+    ai1 := ai2
+    a2 := plL
+    ai2 := bar_index - pivLT
+    lImp := plL
+    lImpI := bar_index - pivLT
+    usadaA := not (a2 > a1)
+    if not na(ltA)
+        ltA.delete()
+    ltA := na
+    if verLT and not usadaA
+        ltA := line.new(ai1, a1, ai2, a2, extend = extend.right, color = color.new(color.lime, 0), width = 2)
+if not na(phL)
+    b1 := b2
+    bi1 := bi2
+    b2 := phL
+    bi2 := bar_index - pivLT
+    hImp := phL
+    hImpI := bar_index - pivLT
+    usadaB := not (b2 < b1)
+    if not na(ltB)
+        ltB.delete()
+    ltB := na
+    if verLT and not usadaB
+        ltB := line.new(bi1, b1, bi2, b2, extend = extend.right, color = color.new(color.fuchsia, 0), width = 2)
+lineaA = not usadaA and ai2 != ai1 ? a2 + (a2 - a1) / (ai2 - ai1) * (bar_index - ai2) : na
+lineaB = not usadaB and bi2 != bi1 ? b2 + (b2 - b1) / (bi2 - bi1) * (bar_index - bi2) : na
+txtLT = "sin línea válida"
+if usarLT and not na(lineaA)
+    txtLT := "🟢 alcista en " + str.tostring(lineaA, format.mintick) + (hImpI > ai2 ? " · esperando 3.er toque" : " · esperando el impulso")
+    // línea rota con cuerpo → ya no sirve
+    if close < lineaA - tolLT * atrV and close < open
+        usadaA := true
+        txtLT := "línea alcista rota"
+        if not na(ltA)
+            ltA.set_color(color.new(color.gray, 50))
+    else if hImpI > ai2 and low <= lineaA + tolLT * atrV and close > lineaA and close > open and mayorOk(1) and barstate.isconfirmed
+        usadaA := true
+        float imp = hImp - a2
+        float sl3 = lineaA - slMult * atrV
+        string t3 = "🟢 3.er TOQUE línea alcista\nE " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl3, format.mintick) + "\nTP1 fin del impulso " + str.tostring(hImp, format.mintick) + "\nTP Fibo 61,8 " + str.tostring(close + 0.618 * imp, format.mintick) + " · 100 " + str.tostring(close + imp, format.mintick)
+        label.new(bar_index, low, t3, color = color.new(color.lime, 0), textcolor = color.black, style = label.style_label_up, size = size.small)
+        alert(syminfo.ticker + " EMAs 30/50/100 · " + t3, alert.freq_once_per_bar_close)
+if usarLT and not na(lineaB)
+    txtLT := (not na(lineaA) and not usadaA ? txtLT + " | " : "") + "🔴 bajista en " + str.tostring(lineaB, format.mintick) + (lImpI > bi2 ? " · esperando 3.er toque" : " · esperando el impulso")
+    if close > lineaB + tolLT * atrV and close > open
+        usadaB := true
+        txtLT := "línea bajista rota"
+        if not na(ltB)
+            ltB.set_color(color.new(color.gray, 50))
+    else if lImpI > bi2 and high >= lineaB - tolLT * atrV and close < lineaB and close < open and mayorOk(-1) and barstate.isconfirmed
+        usadaB := true
+        float imp = b2 - lImp
+        float sl3 = lineaB + slMult * atrV
+        string t3 = "🔴 3.er TOQUE línea bajista\nE " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl3, format.mintick) + "\nTP1 fin del impulso " + str.tostring(lImp, format.mintick) + "\nTP Fibo 61,8 " + str.tostring(close - 0.618 * imp, format.mintick) + " · 100 " + str.tostring(close - imp, format.mintick)
+        label.new(bar_index, high, t3, color = color.new(color.fuchsia, 0), textcolor = color.white, style = label.style_label_down, size = size.small)
+        alert(syminfo.ticker + " EMAs 30/50/100 · " + t3, alert.freq_once_per_bar_close)
+
 // ── 1-2-3 a favor de las EMAs
+
 atrS = ta.atr(atrN)
 kTP  = tpModo == "4 × el SL (video)" ? 4.0 : tpModo == "3 × el SL" ? 3.0 : 2.0
 ph = ta.pivothigh(high, piv, piv)
@@ -363,7 +453,7 @@ plot(tDir != 0 ? tTP : na, "TP", color = color.green, style = plot.style_linebr)
 plot(tDir != 0 ? tE : na, "Entrada", color = color.gray, style = plot.style_linebr)
 
 // ── panel
-var table pan = table.new(position.bottom_right, 2, 13, bgcolor = color.new(color.black, 20))
+var table pan = table.new(position.bottom_right, 2, 14, bgcolor = color.new(color.black, 20))
 if verPan and barstate.islast
     table.cell(pan, 0, 0, "Medias", text_color = color.white, text_size = tsz)
     table.cell(pan, 1, 0, nom + " " + str.tostring(L1) + "/" + str.tostring(L2) + "/" + str.tostring(L3) + (auto ? " (automático)" : ""), text_color = color.white, text_size = tsz)
@@ -389,5 +479,7 @@ if verPan and barstate.islast
     table.cell(pan, 1, 9, "soporte " + (na(supH1) ? "—" : str.tostring(supH1, format.mintick)) + " · resistencia " + (na(resH1) ? "—" : str.tostring(resH1, format.mintick)), text_color = color.white, text_size = tsz)
     table.cell(pan, 0, 12, "Distancia a la EMA 30", text_color = color.white, text_size = tsz)
     table.cell(pan, 1, 12, str.tostring(dist, "+#.#;-#.#") + " ATR" + (lejos ? " · 🏹 muy lejos: esperar que vuelva" : " · ✅ cerca, se puede buscar entrada"), text_color = color.white, text_size = tsz)
+    table.cell(pan, 0, 13, "Línea de tendencia", text_color = color.white, text_size = tsz)
+    table.cell(pan, 1, 13, usarLT ? txtLT : "apagado", text_color = color.white, text_size = tsz)
     table.cell(pan, 0, 7, "Peor caída", text_color = color.white, text_size = tsz)
     table.cell(pan, 1, 7, str.tostring(ddR, "#.#") + "R" + (ddR >= 10 ? " → baja el riesgo por operación" : ""), text_color = color.white, text_size = tsz)
