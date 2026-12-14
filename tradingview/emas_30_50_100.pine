@@ -360,6 +360,9 @@ if usarLT and not na(lineaA)
     else if hImpI > ai2 and low <= lineaA + tolLT * atrV and close > lineaA and close > open and mayorOk(1) and barstate.isconfirmed
         usadaA := true
         entA := true
+        if not na(ltA)
+            ltA.set_xy2(bar_index, lineaA)
+            ltA.set_extend(extend.none)
         float imp = hImp - a2
         float sl3 = lineaA - slMult * atrV
         string t3 = "🟢 3.er TOQUE línea alcista\nE " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl3, format.mintick) + "\nTP1 fin del impulso " + str.tostring(hImp, format.mintick) + "\nTP Fibo 61,8 " + str.tostring(close + 0.618 * imp, format.mintick) + " · 100 " + str.tostring(close + imp, format.mintick)
@@ -377,6 +380,9 @@ if usarLT and not na(lineaB)
     else if lImpI > bi2 and high >= lineaB - tolLT * atrV and close < lineaB and close < open and mayorOk(-1) and barstate.isconfirmed
         usadaB := true
         entB := true
+        if not na(ltB)
+            ltB.set_xy2(bar_index, lineaB)
+            ltB.set_extend(extend.none)
         float imp = b2 - lImp
         float sl3 = lineaB + slMult * atrV
         string t3 = "🔴 3.er TOQUE línea bajista\nE " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl3, format.mintick) + "\nTP1 fin del impulso " + str.tostring(lImp, format.mintick) + "\nTP Fibo 61,8 " + str.tostring(close - 0.618 * imp, format.mintick) + " · 100 " + str.tostring(close - imp, format.mintick)
