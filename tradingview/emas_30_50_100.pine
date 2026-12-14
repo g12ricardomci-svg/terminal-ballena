@@ -4,6 +4,7 @@
 // movimiento) · mercado agitado → SMA (filtra los latigazos) · en medio, una mezcla gradual.
 // Tendencia = las 3 en orden (armonía): 30 > 50 > 100 → solo compras · 30 < 50 < 100 → solo ventas · mezcladas → esperar.
 // Toque = el precio vuelve a la media rápida y cierra a favor (para entrar con el precio).
+// + Entradas 1-2-3 con SL/TP por ATR, aviso de engaño e historial (video de MasterYoel).
 indicator("EMAs 30 · 50 · 100 · con el precio", overlay = true, max_labels_count = 200)
 
 tipoM  = input.string("Según la volatilidad (automático)", "Tipo de media", options = ["Según la volatilidad (automático)", "Exponencial (EMA)", "Simple (SMA)"])
@@ -14,6 +15,21 @@ verFondo = input.bool(true, "Colorear entre la rápida y la lenta")
 verEt  = input.bool(true, "Etiqueta cuando cambia la tendencia")
 verToq = input.bool(true, "Marcar toques a la rápida a favor")
 verPan = input.bool(true, "Mostrar panel")
+
+// ── ENTRADAS 1-2-3 (video MasterYoel, "Cómo encontrar las mejores entradas"): con las EMAs en orden se espera la
+// estructura 1-2-3 a favor: (1) un bajo · (2) el rebote hacia la zona de la EMA 30/50 · (3) el precio rompe el 1 → entra.
+// SL y TP con el ATR (promedio del tamaño de las últimas velas), no con pips fijos: SL = ATR × mult · TP = 4 × el SL.
+// Una sola entrada por patrón: si no se tomó, no se vuelve a entrar (disciplina). Después del 1-2-3 suele venir un
+// ENGAÑO: si el precio vuelve sobre la EMA 50 en contra, se avisa.
+g3     = "Entradas 1-2-3 (video MasterYoel)"
+usar123 = input.bool(true, "Buscar entradas 1-2-3", group = g3)
+piv    = input.int(2, "Velas a cada lado de un alto/bajo", minval = 1, maxval = 10, group = g3)
+pideZona = input.bool(true, "El 2 debe llegar a la EMA 30 (zona 30/50)", group = g3)
+sinProf = input.bool(true, "Descartar si el 2 toca la EMA 100 (engaño profundo)", group = g3)
+atrN   = input.int(14, "ATR: velas del promedio", minval = 1, group = g3)
+slMult = input.float(1.0, "SL = ATR ×", minval = 0.1, step = 0.1, group = g3)
+tpModo = input.string("4 × el SL (video)", "TP", options = ["4 × el SL (video)", "3 × el SL", "2 × el SL (2R)"], group = g3)
+costo  = input.float(0.0, "Spread + comisión por operación (en precio)", minval = 0, group = g3)
 
 // ── las dos familias de medias
 e1 = ta.ema(close, L1)
@@ -59,8 +75,86 @@ plotshape(verToq and toqueV, "Toque venta", shape.triangledown, location.aboveba
 if toqueC or toqueV
     alert(syminfo.ticker + " EMAs 30/50/100 (" + nom + "): " + (toqueC ? "🟢 tocó la rápida y cerró arriba → posible COMPRA con el precio " : "🔴 tocó la rápida y cerró abajo → posible VENTA con el precio ") + str.tostring(close, format.mintick), alert.freq_once_per_bar_close)
 
+// ── 1-2-3 a favor de las EMAs
+atrS = ta.atr(atrN)
+kTP  = tpModo == "4 × el SL (video)" ? 4.0 : tpModo == "3 × el SL" ? 3.0 : 2.0
+ph = ta.pivothigh(high, piv, piv)
+pl = ta.pivotlow(low, piv, piv)
+var float v1 = na    // ventas: el 1 (bajo) · el 2 (rebote)
+var float v2 = na
+var float c1 = na    // compras: el 1 (alto) · el 2 (retroceso)
+var float c2 = na
+if not na(pl)
+    v1 := pl
+    v2 := na
+    if not na(c1) and pl < c1 and (not pideZona or pl <= m1[piv]) and (not sinProf or pl > m3[piv])
+        c2 := pl
+if not na(ph)
+    c1 := ph
+    c2 := na
+    if not na(v1) and ph > v1 and (not pideZona or ph >= m1[piv]) and (not sinProf or ph < m3[piv])
+        v2 := ph
+
+var int   tDir = 0
+var float tE = na
+var float tSL = na
+var float tTP = na
+var float tR = na
+var bool  tEng = false
+var int   nOp = 0
+var int   nGana = 0
+var float sumR = 0.0
+var float picoR = 0.0
+var float ddR = 0.0
+entra = 0
+if usar123 and tDir == 0
+    if estado < 0 and not na(v2) and close < v1
+        entra := -1
+    else if estado > 0 and not na(c2) and close > c1
+        entra := 1
+    if entra != 0
+        tDir := entra
+        tE   := close
+        tR   := slMult * atrS
+        tSL  := close - entra * tR
+        tTP  := close + entra * kTP * tR
+        tEng := false
+        nota = entra > 0 ? "1 " + str.tostring(c1, format.mintick) + " · 2 " + str.tostring(c2, format.mintick) : "1 " + str.tostring(v1, format.mintick) + " · 2 " + str.tostring(v2, format.mintick)
+        txt = (entra > 0 ? "🟢 COMPRA 1-2-3" : "🔴 VENTA 1-2-3") + "\n" + nota + "\nE " + str.tostring(tE, format.mintick) + "\nSL " + str.tostring(tSL, format.mintick) + "\nTP " + str.tostring(tTP, format.mintick) + " (1:" + str.tostring(kTP, "#") + ")"
+        label.new(bar_index, entra > 0 ? low : high, txt, color = entra > 0 ? color.new(color.green, 0) : color.new(color.red, 0), textcolor = color.white, style = entra > 0 ? label.style_label_up : label.style_label_down, size = size.small)
+        alert(syminfo.ticker + " EMAs 30/50/100 · " + txt, alert.freq_once_per_bar_close)
+        v1 := na
+        v2 := na
+        c1 := na
+        c2 := na
+// gestión: primero SL (si una vela toca los dos, cuenta SL), luego TP
+if tDir != 0 and entra == 0
+    d = tDir
+    float res = na
+    if d > 0 ? low <= tSL : high >= tSL
+        res := -1.0
+    else if d > 0 ? high >= tTP : low <= tTP
+        res := kTP
+    else if not tEng and (d > 0 ? close < m2 : close > m2)
+        tEng := true
+        label.new(bar_index, d > 0 ? low : high, "⚠️ posible engaño\n(volvió sobre la EMA 50)", color = color.new(color.orange, 0), textcolor = color.black, style = d > 0 ? label.style_label_up : label.style_label_down, size = size.tiny)
+        alert(syminfo.ticker + " EMAs 30/50/100: ⚠️ posible engaño, el precio volvió sobre la EMA 50 en contra", alert.freq_once_per_bar_close)
+    if not na(res)
+        res := res - costo / tR
+        nOp += 1
+        nGana += res > 0 ? 1 : 0
+        sumR += res
+        picoR := math.max(picoR, sumR)
+        ddR := math.max(ddR, picoR - sumR)
+        label.new(bar_index, d > 0 ? high : low, (res > 0 ? "✅ TP " : "❌ SL ") + str.tostring(res, "+#.##;-#.##") + "R", color = color.new(color.gray, 0), textcolor = color.white, style = d > 0 ? label.style_label_down : label.style_label_up, size = size.tiny)
+        alert(syminfo.ticker + " EMAs 30/50/100: " + (res > 0 ? "✅ TP" : "❌ SL") + " " + str.tostring(res, "+#.##;-#.##") + "R", alert.freq_once_per_bar_close)
+        tDir := 0
+plot(tDir != 0 ? tSL : na, "SL", color = color.red, style = plot.style_linebr)
+plot(tDir != 0 ? tTP : na, "TP", color = color.green, style = plot.style_linebr)
+plot(tDir != 0 ? tE : na, "Entrada", color = color.gray, style = plot.style_linebr)
+
 // ── panel
-var table pan = table.new(position.bottom_right, 2, 4, bgcolor = color.new(color.black, 20))
+var table pan = table.new(position.bottom_right, 2, 8, bgcolor = color.new(color.black, 20))
 if verPan and barstate.islast
     table.cell(pan, 0, 0, "Medias", text_color = color.white)
     table.cell(pan, 1, 0, nom + " " + str.tostring(L1) + "/" + str.tostring(L2) + "/" + str.tostring(L3) + (auto ? " (automático)" : ""), text_color = color.white)
@@ -70,3 +164,11 @@ if verPan and barstate.islast
     table.cell(pan, 1, 2, estado > 0 ? "🟢 alcista → solo compras" : estado < 0 ? "🔴 bajista → solo ventas" : "⚪ mezcladas → esperar", text_color = color.white)
     table.cell(pan, 0, 3, "Precio", text_color = color.white)
     table.cell(pan, 1, 3, close > m1 and close > m2 and close > m3 ? "arriba de las 3" : close < m1 and close < m2 and close < m3 ? "abajo de las 3" : "entre las medias", text_color = color.white)
+    table.cell(pan, 0, 4, "1-2-3", text_color = color.white)
+    table.cell(pan, 1, 4, not usar123 ? "apagado" : estado < 0 ? (not na(v2) ? "listo: si cierra bajo " + str.tostring(v1, format.mintick) + " → VENTA" : not na(v1) ? "1 marcado, esperando el 2" : "esperando el 1") : estado > 0 ? (not na(c2) ? "listo: si cierra sobre " + str.tostring(c1, format.mintick) + " → COMPRA" : not na(c1) ? "1 marcado, esperando el 2" : "esperando el 1") : "medias mezcladas: no se busca", text_color = color.white)
+    table.cell(pan, 0, 5, "Operación", text_color = color.white)
+    table.cell(pan, 1, 5, tDir == 0 ? "ninguna" : (tDir > 0 ? "🟢 compra " : "🔴 venta ") + str.tostring(tE, format.mintick) + " · SL " + str.tostring(tSL, format.mintick) + " · TP " + str.tostring(tTP, format.mintick), text_color = color.white)
+    table.cell(pan, 0, 6, "Historial (este gráfico)", text_color = color.white)
+    table.cell(pan, 1, 6, nOp == 0 ? "sin operaciones aún" : str.tostring(nOp) + " ops · gana " + str.tostring(math.round(100.0 * nGana / nOp)) + "% · total " + str.tostring(sumR, "+#.#;-#.#") + "R", text_color = color.white)
+    table.cell(pan, 0, 7, "Peor caída", text_color = color.white)
+    table.cell(pan, 1, 7, str.tostring(ddR, "#.#") + "R" + (ddR >= 10 ? " → baja el riesgo por operación" : ""), text_color = color.white)
