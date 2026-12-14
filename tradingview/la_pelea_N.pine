@@ -5,12 +5,13 @@
 // La N es REAL solo si la pelea grande (H1 y H4) va para el mismo lado; si va en contra es TRAMPA (gris).
 // Medido en 3.000 N reales (18 mercados, 60 días, 15m): N real +0,17R por operación · N trampa −0,02R.
 // SL detrás del bajo/alto C de la N · TP = 2 × lo que se arriesga.
-indicator("La pelea · N", overlay = true, max_lines_count = 300, max_labels_count = 300)
+indicator("La pelea · N", overlay = true, max_lines_count = 300, max_labels_count = 300, max_bars_back = 500)
 
 filtro = input.string("H1 y H4", "La pelea grande tiene que estar de acuerdo", options = ["H1 y H4", "H1", "Apagado"])
 pv     = input.int(3, "Velas a cada lado de un alto/bajo", minval = 1, maxval = 10)
 kTP    = input.float(2.0, "TP = lo que arriesgas ×", minval = 0.5, step = 0.5)
 verTrampa = input.bool(true, "Mostrar las N trampa (en gris)")
+maxEdad = input.int(40, "La N vence si no rompe en X velas", minval = 5)
 verPan = input.bool(true, "Mostrar panel")
 
 atr = ta.atr(14)
@@ -64,47 +65,89 @@ ultimoAntes(array<float> p, array<int> ix, int antes, bool saltaUltimo) =>
     [v, k]
 
 // ── N armadas (esperando la ruptura)
+// Estructura corregida (revisión de 5 agentes, 14-dic-2026):
+//  · B = el alto MÁS ALTO entre A y C (no solo el último alto) · C = el bajo MÁS PROFUNDO después de B
+//  · si el precio ya cerró más allá de B mientras se confirmaba C, esa N no vale · una N cancelada no se vuelve a armar
+//  · la N vence si no rompe en "maxEdad" velas
 var float cB = na    // compra: nivel B a romper
 var float cC = na    // compra: bajo C (SL detrás)
 var float cA = na
 var int   cBi = na
 var int   cCi = na
 var int   cAi = na
+var int   cArm = na  // vela en que se armó
+var int   cMuerta = na   // índice de B de la última N de compra cancelada
 var float vB = na    // venta
 var float vC = na
 var float vA = na
 var int   vBi = na
 var int   vCi = na
 var int   vAi = na
+var int   vArm = na
+var int   vMuerta = na
 if not na(pl) and lP.size() >= 2
     int iC = bar_index - pv
-    [b, iB] = ultimoAntes(hP, hI, iC, false)
-    if not na(b)
-        [a, iA] = ultimoAntes(lP, lI, iB, true)
-        if not na(a) and pl > a and b > pl
-            cA := a
-            cAi := iA
-            cB := b
-            cBi := iB
-            cC := pl
-            cCi := iC
+    [b0, iB0] = ultimoAntes(hP, hI, iC, false)
+    if not na(b0)
+        [a, iA] = ultimoAntes(lP, lI, iB0, true)
+        if not na(a) and bar_index - iA <= 400
+            // B = el alto más alto entre A y C
+            float b = high[bar_index - iB0]
+            int iB = iB0
+            for k = bar_index - iC + 1 to bar_index - iA - 1
+                if high[k] > b
+                    b := high[k]
+                    iB := bar_index - k
+            // C tiene que ser el bajo más profundo después de B, y nadie cerró sobre B desde C
+            bool ok = pl > a and b > pl and iB != cMuerta
+            for k = 0 to bar_index - iB - 1
+                if k > 0 and k != pv and low[k] < pl and bar_index - k > iB
+                    ok := false
+                if k > 0 and k < pv and close[k] > b
+                    ok := false
+            if ok
+                cA := a
+                cAi := iA
+                cB := b
+                cBi := iB
+                cC := pl
+                cCi := iC
+                cArm := bar_index
 if not na(ph) and hP.size() >= 2
     int iC = bar_index - pv
-    [b, iB] = ultimoAntes(lP, lI, iC, false)
-    if not na(b)
-        [a, iA] = ultimoAntes(hP, hI, iB, true)
-        if not na(a) and ph < a and b < ph
-            vA := a
-            vAi := iA
-            vB := b
-            vBi := iB
-            vC := ph
-            vCi := iC
-// si el precio cierra más allá de C, esa N se cae
-if not na(cC) and close < cC
+    [b0, iB0] = ultimoAntes(lP, lI, iC, false)
+    if not na(b0)
+        [a, iA] = ultimoAntes(hP, hI, iB0, true)
+        if not na(a) and bar_index - iA <= 400
+            // B = el bajo más bajo entre A y C
+            float b = low[bar_index - iB0]
+            int iB = iB0
+            for k = bar_index - iC + 1 to bar_index - iA - 1
+                if low[k] < b
+                    b := low[k]
+                    iB := bar_index - k
+            // C tiene que ser el alto más alto después de B, y nadie cerró bajo B desde C
+            bool ok = ph < a and b < ph and iB != vMuerta
+            for k = 0 to bar_index - iB - 1
+                if k > 0 and k != pv and high[k] > ph and bar_index - k > iB
+                    ok := false
+                if k > 0 and k < pv and close[k] < b
+                    ok := false
+            if ok
+                vA := a
+                vAi := iA
+                vB := b
+                vBi := iB
+                vC := ph
+                vCi := iC
+                vArm := bar_index
+// si el precio cierra más allá de C, esa N se cae (y no se vuelve a armar con el mismo B) · también vence por tiempo
+if barstate.isconfirmed and not na(cC) and (close < cC or bar_index - cArm > maxEdad)
+    cMuerta := cBi
     cB := na
     cC := na
-if not na(vC) and close > vC
+if barstate.isconfirmed and not na(vC) and (close > vC or bar_index - vArm > maxEdad)
+    vMuerta := vBi
     vB := na
     vC := na
 
