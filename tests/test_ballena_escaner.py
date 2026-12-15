@@ -855,3 +855,34 @@ def test_segundo_toque_gatillo_3m():
     txt = bt.mensaje_entrada(bt.REGLAS["S2"], op)
     assert "2.º TOQUE" in txt and "Gatillo 3m" in txt and "TP1 2R" in txt and "TP2 3R" in txt
     assert "Marcador 2.º TOQUE" in bt.mensaje_cierre(op, 3.0, [3.0, -1.0])
+
+
+def test_segundo_toque_aviso_al_momento(monkeypatch):
+    """⚡ La revisión rápida (cada vela de 3m) avisa el 2.º toque al momento, una sola vez, y la vuelta de 5 min no
+    lo repite."""
+    import ballena_torneo as bt
+    import segundo_toque as st
+    g = np.random.default_rng(3)
+    h1 = velas(g.normal(0, 0.002, 3000))
+    m15 = velas(g.normal(0, 0.001, 3000))
+    monkeypatch.setattr(bd, "mercado_abierto", lambda fam, ahora=None: True)
+    monkeypatch.setattr(bd, "solo_cerradas", lambda df, tf, ahora=None: df)
+    monkeypatch.setattr(bd, "historial", lambda clave, tf: m15)
+    monkeypatch.setattr(bt, "h1_largo", lambda clave, bd_: h1)
+    monkeypatch.setitem(bd.MERCADOS, "Oro (XAU)", {"tipo": "oro", "yf": "GC=F", "spread": 0.3})
+    monkeypatch.setattr(st, "velas_3m", lambda m, bd_=None: m15)
+    e = float(m15.close.iloc[-1])
+    monkeypatch.setattr(st, "senal_ultima", lambda d15, dg, h1, tpr=3.0: (
+        1, e * 0.99, e * 1.03, dict(e=e, nivel=e * 0.985, ext=e * 1.01, zona=e * 0.998, tp2=e * 1.02,
+                                    t_gatillo=str(dg.index[-1]), segundo_toque=True)))
+    msgs, mem = [], Mem()
+    kw = dict(registrar=lambda n: n, nombres=["Oro (XAU)"], mercados={"Oro (XAU)": (None, "GC=F", None, "oro")},
+              rng=np.random.default_rng(1))
+    envia = lambda m, mandar=True: msgs.append(m)
+    assert bt.ronda_s2_rapida(mem, envia, **kw) == 1
+    assert len(msgs) == 1 and "2.º TOQUE" in msgs[0] and "Gatillo 3m" in msgs[0]
+    assert bt.ronda_s2_rapida(mem, envia, **kw) == 0              # mismo gatillo: no se repite
+    op = [o for o in mem.d["torneo"]["abiertas"] if o["regla"] == "S2"]
+    assert len(op) == 1 and op[0]["avisado"] and op[0]["e"] == e
+    monkeypatch.setattr(bt, "S2_RAPIDO", False)
+    assert bt.ronda_s2_rapida(Mem(), envia, **kw) == 0            # apagado con la bandera
