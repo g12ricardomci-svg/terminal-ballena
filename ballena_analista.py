@@ -2516,8 +2516,22 @@ def franja(d, operar=True):
 SOLO_OPERAR = True
 
 
+# 🔕 Pedido del usuario (15-dic-2026): "Quiero F4 y Segundo toque, el que acabamos de integrar a la jefa". A Telegram
+# SOLO llegan los mensajes de 🧭 F4 (entrada, ✔️ confirmación y cierre) y de 🎯 2.º TOQUE (entrada y cierre). Todo lo
+# demás se sigue calculando y queda en el registro, pero no se manda. Para volver a como estaba: SOLO_F4_Y_2TOQUE = False
+SOLO_F4_Y_2TOQUE = True
+AVISOS_PERMITIDOS = ("🧭 F4 ·", "✔️ F4 CONFIRMADO", "· F4 ·", "2.º TOQUE")
+
+
+def aviso_permitido(msg):
+    return not SOLO_F4_Y_2TOQUE or (any(k in msg for k in AVISOS_PERMITIDOS) and "TORNEO EN PAPEL" not in msg)
+
+
 def enviar(msg, mandar=True, encabezado=None):
     print("\n" + (encabezado + "\n" if encabezado else "") + msg, flush=True)
+    if mandar and not aviso_permitido(msg):
+        print("  -> 🔕 no se manda (solo F4 y 2.º toque)", flush=True)
+        return
     if mandar:
         bd.ENCABEZADO = f"{encabezado}\n{ENCABEZADO}" if encabezado else ENCABEZADO
         ok, r = bd.enviar_telegram(msg, chats=chats_jefa())
@@ -3495,7 +3509,7 @@ def main():
             print(f"{nombre}: ERROR {type(e).__name__}: {e}", flush=True)
             continue
         print("\n" + msg, flush=True)
-        if a.enviar:
+        if a.enviar and aviso_permitido(msg):
             ok, r = bd.enviar_telegram(msg, chats=chats_jefa())
             print(f"  -> Telegram: {'OK' if ok else r}", flush=True)
 
