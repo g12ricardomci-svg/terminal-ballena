@@ -1101,3 +1101,24 @@ def test_oro_ruptura_entrada_y_salida(monkeypatch):
     monkeypatch.setattr(orr.bd, "historial", lambda clave, tf: sube)
     orr.ronda(Mem, lambda m, mandar=True: msgs.append(m), **kw)
     assert any("🎯 TP" in m for m in msgs) and Mem.d["oro_rup_stats"]["g"] == 1
+
+
+def test_solo_f4_y_segundo_toque(monkeypatch):
+    """🔕 A Telegram solo llegan F4 (entrada, confirmación, cierre) y 🎯 2.º toque; lo demás queda en el registro."""
+    mandados = []
+    monkeypatch.setattr(ba.bd, "enviar_telegram", lambda msg, chats=None: (mandados.append(msg), (True, ""))[1])
+    monkeypatch.setattr(ba.bd, "ENCABEZADO", ba.bd.ENCABEZADO)    # enviar lo cambia: se restaura al terminar
+    pasan = ["🧭 F4 · Bitcoin · 15m · FRACTAL (2026: +0,49R por operación)\n📍 VENTA",
+             "✔️ F4 CONFIRMADO · Bitcoin · 15m (confirmación en velas de 5m)",
+             "✅ SE CUMPLIÓ · F4 · Bitcoin · 15m\n📍 VENTA de 47,830.00 · tocó el TP · +3.06R",
+             "🎯 2.º TOQUE · EUR/USD · 🟢 COMPRA\n3️⃣ Gatillo 3m",
+             "✅ SE CUMPLIÓ · 🎯 2.º TOQUE · EUR/USD\n📊 Marcador 2.º TOQUE en vivo"]
+    no_pasan = ["✅ SE CUMPLIÓ · ⏱️ CRT Timing · GBP/USD", "✅ SE CUMPLIÓ · USD/CAD · 15m",
+                "🎯 ¡SE CUMPLIÓ! · 🔴 VENTA NZD/USD (15m) · aviso a 0.53485", "❌ FALLÓ · E3 · AUD/USD · 15m",
+                "🏆 TORNEO EN PAPEL\nF4 · 3 operaciones", "✅ ACTIVA 24/7 · la jefa escucha"]
+    for m in pasan + no_pasan:
+        ba.enviar(m)
+    assert mandados == pasan
+    monkeypatch.setattr(ba, "SOLO_F4_Y_2TOQUE", False)
+    ba.enviar(no_pasan[0])
+    assert mandados[-1] == no_pasan[0]                            # la bandera lo devuelve a como estaba
