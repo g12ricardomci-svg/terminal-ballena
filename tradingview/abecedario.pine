@@ -1,0 +1,339 @@
+//@version=6
+// 🔤 CÓDIGO ABECEDARIO v2 — las letras se leen de los TRAMOS grandes del precio, como las ve el ojo (corrige
+// "no se detectan bien las letras"). Un tramo cambia de sentido cuando el precio se devuelve ≥ 1,5 ATR desde su extremo
+// (líneas grises finas). Una letra solo cuenta si su tramo grande mide ≥ 3 ATR. Todo al cierre de la vela, sin repintar.
+//
+// Las letras (después de una BAJADA grande; después de una SUBIDA es lo mismo al revés):
+//   V  rebote rápido: en ≤ 6 velas desde el bajo, una vela verde cierra sobre la mitad de la bajada.   (al revés: Λ)
+//   ∪  suelo plano: ≥ 5 velas en el 35 % de abajo → vela verde con cuerpo rompe ese techo.            (al revés: ∩)
+//   L  la misma base plana abajo pero rompe HACIA ABAJO con cuerpo → sigue la caída.                  (al revés: L de compra)
+//   W  bajo · alto · bajo parecido → vela verde con cuerpo cierra sobre el alto.                       (al revés: M)
+//   N  bajo · alto · bajo MÁS ALTO → vela verde con cuerpo cierra sobre el alto.                       (al revés: N de venta)
+//
+// Medido con datos reales: 18 mercados, 15m (60 días) y 1h (≈ 2 años) · estudio_letras_zz.py. TP 2R, SL primero.
+// VENTAS que ganaron en 15m Y en 1h (se usan cuando NO es temporada alcista):
+//   Λ  cualquier 4h · 15m +0,11 a +0,34R · 1h +0,06 a +0,12R
+//   ∩  cualquier 4h · 15m +0,18 a +0,44R · 1h +0,13 a +0,31R
+//   M  4h bajista   · 15m +0,14R · 1h +0,16R
+//   N  4h bajista o lateral · 15m +0,26 / +0,68R · 1h +0,01 / +0,08R
+//   L  4h bajista   · 15m +0,20R · 1h +0,22R
+// COMPRA normal: ∪ con 4h alcista · 1h +0,12R (estable en las dos mitades).
+// 🐂 TEMPORADA ALCISTA (la decides tú): en las temporadas alcistas de verdad las compras V (+0,24R), N (+0,24R) y
+//   L (+0,18R) ganaron en 1h y las ventas PERDIERON (Λ −0,12R, N −0,38R, M −0,48R). Por eso el interruptor
+//   enciende esas compras y apaga las ventas.
+indicator("Abecedario", overlay = true, max_lines_count = 400, max_labels_count = 400, max_boxes_count = 200, max_bars_back = 500)
+
+temporada = input.bool(false, "🐂 Temporada alcista (lo decides tú) → compras V, N, L y apaga ventas")
+ZZ        = input.float(1.5, "Giro del tramo (× ATR)", minval = 0.5, step = 0.25)
+KD        = input.float(3.0, "Tramo mínimo para una letra (× ATR)", minval = 1.0, step = 0.5)
+kTP       = input.float(2.0, "TP = lo que arriesgas ×", minval = 0.5, step = 0.5)
+verFuera  = input.bool(true, "Mostrar en gris las letras que salen fuera de su tendencia")
+verTramos = input.bool(true, "Dibujar los tramos (líneas grises)")
+transp    = input.int(70, "Transparencia de las etiquetas (0 = sólida)", minval = 0, maxval = 95)
+verPan    = input.bool(true, "Mostrar panel")
+
+atr = ta.atr(14)
+rng = high - low
+cuerpoVerde = close > open and rng > 0 and close - open >= 0.5 * rng
+cuerpoRojo  = close < open and rng > 0 and open - close >= 0.5 * rng
+
+// ── tendencia del 4h: orden de las medias 30/50/100 (mezcla EMA/SMA), vela de 4h anterior ya cerrada
+estadoTF() =>
+    float a_ = ta.atr(14)
+    float vr_ = a_ / ta.sma(a_, 100)
+    float w_ = math.max(0.0, math.min(1.0, 1.5 - nz(vr_, 1.0)))
+    float x1 = w_ * ta.ema(close, 30) + (1 - w_) * ta.sma(close, 30)
+    float x2 = w_ * ta.ema(close, 50) + (1 - w_) * ta.sma(close, 50)
+    float x3 = w_ * ta.ema(close, 100) + (1 - w_) * ta.sma(close, 100)
+    int e_ = x1 > x2 and x2 > x3 ? 1 : x1 < x2 and x2 < x3 ? -1 : 0
+    e_[1]
+eH4 = request.security(syminfo.tickerid, "240", estadoTF(), lookahead = barmerge.lookahead_on)
+txtTend = eH4 > 0 ? "🟢 alcista" : eH4 < 0 ? "🔴 bajista" : "⚪ lateral"
+
+// ── ¿esta letra es efectiva aquí? (según las pruebas)
+efectiva(string l, int d) =>
+    bool ok = false
+    if temporada
+        ok := d > 0 and (l == "V" or l == "N" or l == "L")
+    else if d < 0
+        ok := l == "Λ" or l == "∩" ? true : l == "M" or l == "L" ? eH4 < 0 : l == "N" ? eH4 <= 0 : false
+    else
+        ok := l == "∪" and eH4 > 0
+    ok
+
+// ── operación (una a la vez) e historial
+var int   tDir = 0
+var float tE = na
+var float tSL = na
+var float tTP = na
+var int   nOp = 0
+var int   nGana = 0
+var float sumR = 0.0
+var int   nuevaDir = 0
+var float nuevoSL = na
+nuevaDir := 0
+nuevoSL := na
+
+// dibuja la letra; devuelve true si es efectiva (para abrir la operación)
+senal(string letra, int dir, float sl, int x0, float yTop, float yBot) =>
+    bool ok = efectiva(letra, dir)
+    int xa = math.max(x0, bar_index - 400)
+    if ok
+        float tp = close + dir * kTP * math.abs(close - sl)
+        color c = dir > 0 ? color.green : color.red
+        box.new(xa, yTop, bar_index, yBot, border_color = color.new(c, 40), bgcolor = color.new(c, 90))
+        label.new(bar_index, dir > 0 ? low : high, letra + (dir > 0 ? " compra" : " venta") + "\nE " + str.tostring(close, format.mintick) + "\nSL " + str.tostring(sl, format.mintick) + "\nTP " + str.tostring(tp, format.mintick), color = color.new(c, transp), textcolor = color.white, style = dir > 0 ? label.style_label_up : label.style_label_down, size = size.tiny)
+        alert(syminfo.ticker + " 🔤 " + letra + (dir > 0 ? " COMPRA" : " VENTA") + " · E " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sl, format.mintick) + " · TP " + str.tostring(tp, format.mintick), alert.freq_once_per_bar_close)
+    else if verFuera
+        box.new(xa, yTop, bar_index, yBot, border_color = color.new(color.gray, 60), bgcolor = color.new(color.gray, 94))
+        label.new(bar_index, dir > 0 ? low : high, letra, color = color.new(color.gray, math.min(95, transp + 10)), textcolor = color.white, style = dir > 0 ? label.style_label_up : label.style_label_down, size = size.tiny)
+    ok
+
+// ── estado del zigzag (tramos)
+var int   zdir = 0
+var float ext = na
+var int   ix = 0
+var float inicio = na
+// últimos 3 puntos de giro (1 = el más viejo)
+var string pt1 = ""
+var string pt2 = ""
+var string pt3 = ""
+var float  pp1 = na
+var float  pp2 = na
+var float  pp3 = na
+var int    pi1 = 0
+var int    pi2 = 0
+var int    pi3 = 0
+// W / N compra y M / N venta armadas
+var float  uNiv = na
+var float  uSL = na
+var int    uI = 0
+var int    uX = 0
+var string uLet = ""
+var float  dNiv = na
+var float  dSL = na
+var int    dI = 0
+var int    dX = 0
+var string dLet = ""
+// base ABAJO tras una bajada grande (V, ∪, L venta) y base ARRIBA tras una subida grande (Λ, ∩, L compra)
+var float bbIni = na
+var float bbEx = na
+var float bbOtr = na
+var int   bbX = -1
+var float baIni = na
+var float baEx = na
+var float baOtr = na
+var int   baX = -1
+// cada base dispara cada letra una sola vez
+var int hVb = -2
+var int hUb = -2
+var int hLb = -2
+var int hVa = -2
+var int hUa = -2
+var int hLa = -2
+cerrAnt = close[1]
+
+if barstate.isconfirmed and not na(atr)
+    // ── 1) señales con lo que se sabía ANTES de esta vela
+    if bbX >= 0 and bar_index - bbX >= 1
+        int since = bar_index - bbX
+        float D = bbIni - bbEx
+        float mitad = bbEx + 0.5 * D
+        float banda = bbEx + 0.35 * D
+        bool dentro = na(bbOtr) or bbOtr <= banda
+        if since <= 6 and close > mitad and close > open and hVb != bbX
+            hVb := bbX
+            float sl = bbEx - 0.1 * atr
+            if senal("V", 1, sl, bbX, mitad, bbEx) and nuevaDir == 0
+                nuevaDir := 1
+                nuevoSL := sl
+        if since >= 5 and dentro
+            if close > banda and cuerpoVerde and hUb != bbX
+                hUb := bbX
+                float sl = bbEx - 0.1 * atr
+                if senal("∪", 1, sl, bbX, banda, bbEx) and nuevaDir == 0
+                    nuevaDir := 1
+                    nuevoSL := sl
+            else if close < bbEx and cuerpoRojo and hLb != bbX
+                hLb := bbX
+                float techo = na(bbOtr) ? bbEx : bbOtr
+                float sl = techo + 0.1 * atr
+                if senal("L", -1, sl, bbX, techo, bbEx) and nuevaDir == 0
+                    nuevaDir := -1
+                    nuevoSL := sl
+    if baX >= 0 and bar_index - baX >= 1
+        int since = bar_index - baX
+        float D = baEx - baIni
+        float mitad = baEx - 0.5 * D
+        float banda = baEx - 0.35 * D
+        bool dentro = na(baOtr) or baOtr >= banda
+        if since <= 6 and close < mitad and close < open and hVa != baX
+            hVa := baX
+            float sl = baEx + 0.1 * atr
+            if senal("Λ", -1, sl, baX, baEx, mitad) and nuevaDir == 0
+                nuevaDir := -1
+                nuevoSL := sl
+        if since >= 5 and dentro
+            if close < banda and cuerpoRojo and hUa != baX
+                hUa := baX
+                float sl = baEx + 0.1 * atr
+                if senal("∩", -1, sl, baX, baEx, banda) and nuevaDir == 0
+                    nuevaDir := -1
+                    nuevoSL := sl
+            else if close > baEx and cuerpoVerde and hLa != baX
+                hLa := baX
+                float piso = na(baOtr) ? baEx : baOtr
+                float sl = piso - 0.1 * atr
+                if senal("L", 1, sl, baX, baEx, piso) and nuevaDir == 0
+                    nuevaDir := 1
+                    nuevoSL := sl
+    if not na(uNiv)
+        if close < uSL or bar_index - uI > 40
+            uNiv := na
+        else if close > uNiv and cerrAnt <= uNiv
+            if cuerpoVerde
+                float sl = uSL - 0.1 * atr
+                if senal(uLet, 1, sl, uX, uNiv, uSL) and nuevaDir == 0
+                    nuevaDir := 1
+                    nuevoSL := sl
+            uNiv := na
+    if not na(dNiv)
+        if close > dSL or bar_index - dI > 40
+            dNiv := na
+        else if close < dNiv and cerrAnt >= dNiv
+            if cuerpoRojo
+                float sl = dSL + 0.1 * atr
+                if senal(dLet, -1, sl, dX, dSL, dNiv) and nuevaDir == 0
+                    nuevaDir := -1
+                    nuevoSL := sl
+            dNiv := na
+
+    // ── 2) actualizar los tramos con esta vela
+    if zdir == 0
+        zdir := 1
+        ext := high
+        ix := bar_index
+    else if zdir == -1
+        if low < ext
+            ext := low
+            ix := bar_index
+        else if high >= ext + ZZ * atr
+            pt1 := pt2
+            pp1 := pp2
+            pi1 := pi2
+            pt2 := pt3
+            pp2 := pp3
+            pi2 := pi3
+            pt3 := "L"
+            pp3 := ext
+            pi3 := ix
+            if verTramos and pt2 != ""
+                line.new(pi2, pp2, pi3, pp3, color = color.new(color.gray, 55), width = 1)
+            inicio := ext
+            zdir := 1
+            ext := high
+            ix := bar_index
+            if pt1 == "L" and pt2 == "H"
+                float l1 = pp1
+                float h1 = pp2
+                float l2 = pp3
+                if h1 - l1 >= KD * atr and l2 > l1 - 0.25 * (h1 - l1) and close <= h1
+                    bool parecido = math.abs(l2 - l1) <= 0.25 * (h1 - l1)
+                    uNiv := h1
+                    uSL := parecido ? math.min(l1, l2) : l2
+                    uI := bar_index
+                    uX := pi1
+                    uLet := parecido ? "W" : "N"
+    else
+        if high > ext
+            ext := high
+            ix := bar_index
+        else if low <= ext - ZZ * atr
+            pt1 := pt2
+            pp1 := pp2
+            pi1 := pi2
+            pt2 := pt3
+            pp2 := pp3
+            pi2 := pi3
+            pt3 := "H"
+            pp3 := ext
+            pi3 := ix
+            if verTramos and pt2 != ""
+                line.new(pi2, pp2, pi3, pp3, color = color.new(color.gray, 55), width = 1)
+            inicio := ext
+            zdir := -1
+            ext := low
+            ix := bar_index
+            if pt1 == "H" and pt2 == "L"
+                float h1 = pp1
+                float l1 = pp2
+                float h2 = pp3
+                if h1 - l1 >= KD * atr and h2 < h1 + 0.25 * (h1 - l1) and close >= l1
+                    bool parecido = math.abs(h2 - h1) <= 0.25 * (h1 - l1)
+                    dNiv := l1
+                    dSL := parecido ? math.max(h1, h2) : h2
+                    dI := bar_index
+                    dX := pi1
+                    dLet := parecido ? "M" : "N"
+
+    // ── 3) bases: mientras el tramo grande sigue, la base empieza en su extremo; después se vigila
+    if zdir == -1 and not na(inicio) and inicio - ext >= KD * atr and ix == bar_index
+        bbIni := inicio
+        bbEx := ext
+        bbX := bar_index
+        bbOtr := na
+    else if bbX >= 0
+        if low < bbEx
+            bbX := -1
+        else
+            bbOtr := na(bbOtr) ? high : math.max(bbOtr, high)
+            if bar_index - bbX > 40 or bbOtr > bbEx + 0.6 * (bbIni - bbEx)
+                bbX := -1
+    if zdir == 1 and not na(inicio) and ext - inicio >= KD * atr and ix == bar_index
+        baIni := inicio
+        baEx := ext
+        baX := bar_index
+        baOtr := na
+    else if baX >= 0
+        if high > baEx
+            baX := -1
+        else
+            baOtr := na(baOtr) ? low : math.min(baOtr, low)
+            if bar_index - baX > 40 or baOtr < baEx - 0.6 * (baEx - baIni)
+                baX := -1
+
+// ── gestión: primero SL (si una vela toca los dos, cuenta SL), luego TP · la nueva operación entra al cierre de su señal
+if barstate.isconfirmed and tDir != 0
+    float res = na
+    if tDir > 0 ? low <= tSL : high >= tSL
+        res := -1.0
+    else if tDir > 0 ? high >= tTP : low <= tTP
+        res := kTP
+    if not na(res)
+        nOp += 1
+        nGana += res > 0 ? 1 : 0
+        sumR += res
+        label.new(bar_index, tDir > 0 ? high : low, (res > 0 ? "✅ +" : "❌ ") + str.tostring(res, "#.#") + "R", color = color.new(color.gray, transp), textcolor = color.white, style = tDir > 0 ? label.style_label_down : label.style_label_up, size = size.tiny)
+        alert(syminfo.ticker + " 🔤 " + (res > 0 ? "✅ TP" : "❌ SL"), alert.freq_once_per_bar_close)
+        tDir := 0
+if tDir == 0 and nuevaDir != 0
+    tDir := nuevaDir
+    tE := close
+    tSL := nuevoSL
+    tTP := close + nuevaDir * kTP * math.abs(close - nuevoSL)
+plot(tDir != 0 ? tSL : na, "SL", color = color.red, style = plot.style_linebr)
+plot(tDir != 0 ? tTP : na, "TP", color = color.green, style = plot.style_linebr)
+plot(tDir != 0 ? tE : na, "Entrada", color = color.gray, style = plot.style_linebr)
+
+// ── panel (abajo a la izquierda, pequeño)
+var table pan = table.new(position.bottom_left, 2, 4, bgcolor = color.new(color.black, 30))
+if verPan and barstate.islast
+    string activas = temporada ? "compras: V N L" : "ventas: Λ ∩" + (eH4 < 0 ? " M N L" : eH4 == 0 ? " N" : "") + (eH4 > 0 ? " · compra: ∪" : "")
+    table.cell(pan, 0, 0, "Tendencia 4h", text_color = color.white, text_size = size.tiny)
+    table.cell(pan, 1, 0, txtTend + (temporada ? " · 🐂 temporada" : ""), text_color = color.white, text_size = size.tiny)
+    table.cell(pan, 0, 1, "Letras activas", text_color = color.white, text_size = size.tiny)
+    table.cell(pan, 1, 1, activas, text_color = color.white, text_size = size.tiny)
+    table.cell(pan, 0, 2, "Operación", text_color = color.white, text_size = size.tiny)
+    table.cell(pan, 1, 2, tDir == 0 ? "ninguna" : (tDir > 0 ? "🟢 compra " : "🔴 venta ") + str.tostring(tE, format.mintick) + "\nSL " + str.tostring(tSL, format.mintick) + " · TP " + str.tostring(tTP, format.mintick), text_color = color.white, text_size = size.tiny)
+    table.cell(pan, 0, 3, "Historial", text_color = color.white, text_size = size.tiny)
+    table.cell(pan, 1, 3, nOp == 0 ? "sin operaciones aún" : str.tostring(nOp) + " ops · gana " + str.tostring(math.round(100.0 * nGana / nOp)) + "% · " + str.tostring(sumR, "+#.#;-#.#") + "R", text_color = color.white, text_size = size.tiny)
