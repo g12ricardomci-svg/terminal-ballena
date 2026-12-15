@@ -245,6 +245,13 @@ def test_torneo_en_papel(monkeypatch):
                                                                            cierre="2026-12-12 22:00+00:00")))
     import delorrio as dl
     monkeypatch.setattr(dl, "senal_ultima", lambda df, tpr=2.0: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.02))
+    import segundo_toque as st
+    monkeypatch.setattr(st, "velas_3m", lambda m, bd_=None: m15)
+    monkeypatch.setattr(st, "senal_ultima", lambda d15, dg, h1, tpr=3.0: (
+        1, float(dg.close.iloc[-1]) * 0.99, float(dg.close.iloc[-1]) * 1.03,
+        dict(e=float(dg.close.iloc[-1]), nivel=float(dg.close.iloc[-1]) * 0.985, ext=float(dg.close.iloc[-1]) * 1.01,
+             zona=float(dg.close.iloc[-1]) * 0.998, tp2=float(dg.close.iloc[-1]) * 1.02, t_gatillo=str(dg.index[-1]),
+             segundo_toque=True)))
     monkeypatch.setattr(bt, "VELAS_AVISOS", False)
     monkeypatch.setattr(bt, "tend_triple", lambda df, h1: 1)
     monkeypatch.setattr(bt, "_diario_yf", lambda t: None)       # 💱 Forex diario: sin red en el test
@@ -258,6 +265,9 @@ def test_torneo_en_papel(monkeypatch):
     assert sum("ORO" in m and "REGLA VALIDADA" in m for m in msgs) == 1    # 🥇 tres gatillos a la vez → UN solo aviso
     assert sum("ORO · 1H · ADX" in m and "SL" in m and "TP" in m for m in msgs) == 1   # 📈 A1 avisa aparte
     assert sum("DELORRIO" in m and "3er TOQUE" in m for m in msgs) == 1   # ⚡ D5 y D15 a la vez → un solo aviso
+    assert sum("2.º TOQUE" in m and "Gatillo 3m" in m for m in msgs) == 1   # 🎯 S2 avisa con su formato
+    op2 = next(o for o in mem.d["torneo"]["abiertas"] if o["regla"] == "S2")
+    assert op2.get("s2") and not op2.get("crt") and "Marcador 2.º TOQUE" in bt.mensaje_cierre(op2, 3.0, [3.0])
     opa = next(o for o in mem.d["torneo"]["abiertas"] if o["regla"] == "A1")
     assert "ORO ADX" in bt.mensaje_cierre(opa, 3.0, [3.0]) and opa["tf"] == "1h"
     oro = [o for o in mem.d["torneo"]["abiertas"] if bt.REGLAS[o["regla"]].get("grupo") == "oro"]
@@ -314,6 +324,13 @@ def test_torneo_senales_reales_sin_error():
             m15 = velas(g.normal(0, 0.001, 3000))
             s = bt.senal_velez(m15, R["v"])
             assert s is None or (s[0] in (1, -1) and (s[2] - m15.close.iloc[-1]) * s[0] > 0)
+            continue
+        elif R["tipo"] == "segundo_toque":
+            import segundo_toque as st
+            m15 = velas(g.normal(0, 0.001, 3000))
+            m3 = velas(g.normal(0, 0.0005, 600))
+            s = st.senal_ultima(m15, m3, h1, R["v"][0])
+            assert s is None or (s[0] in (1, -1) and (s[2] - s[3]["e"]) * s[0] > 0)
             continue
         elif R["tipo"] == "ibs_diario":
             s = bt.senal_ibs_diario(h1.resample("1D").agg({"open": "first", "high": "max", "low": "min",
@@ -793,3 +810,48 @@ def test_crt_gestion_correr_y_be():
     r2, sl2, ev2 = bt.camino_crt(dict(base, tp=1.1100, crt=dict(afavor=False, H=1.11, L=1.09)), df, 0.0)
     assert ev2 == "be" and abs(sl2 - 1.1000) < 1e-12 and abs(r2) < 1e-9   # SL en la entrada → 0R
     assert bt.gestion_crt(dict(base, crt=dict(H=1.11, L=1.09))) is None   # operaciones viejas: gestión de siempre
+
+
+def test_segundo_toque_gatillo_3m():
+    """🎯 2.º toque: tendencia alcista, 1.er toque, impulso, vuelta a la zona y gatillo en 3m → compra a favor del 4H;
+    un gatillo viejo ya no se avisa y en contra del 4H no hay señal."""
+    import ballena_torneo as bt
+    import segundo_toque as st
+    t0 = pd.Timestamp("2026-11-01", tz="UTC")
+    # 1H: subida larga y limpia → 4H alcista
+    i1 = pd.date_range(t0, periods=1200, freq="1h")
+    c1 = 100 * np.exp(np.linspace(0, 0.25, 1200))
+    h1 = pd.DataFrame(dict(open=c1 / 1.0005, high=c1 * 1.001, low=c1 / 1.002, close=c1), index=i1)
+    # 15m: lateral → bajo L1 claro → impulso fuerte → retroceso a la zona
+    fin1 = i1[-1] + pd.Timedelta(hours=1)
+    camino = list(np.full(130, 130.0)) + list(np.linspace(130, 128, 10)) + list(np.linspace(128, 131, 16)[1:]) \
+        + list(np.linspace(131, 129.3, 5))
+    i15 = pd.date_range(fin1 - pd.Timedelta(minutes=15 * len(camino)), periods=len(camino), freq="15min")
+    c = np.array(camino)
+    c[:130] += np.sin(np.arange(130)) * 0.05
+    o = np.r_[c[0], c[:-1]]
+    d15 = pd.DataFrame(dict(open=o, high=np.maximum(o, c) + 0.05, low=np.minimum(o, c) - 0.05, close=c), index=i15)
+    d15.iloc[139, d15.columns.get_loc("low")] -= 0.1             # el 1.er toque: un bajo único
+    # 3m: desde la vela de 15m que tocó la zona, baja un poco y luego una vela verde rompe las 3 anteriores
+    i3 = pd.date_range(i15[-5], periods=30, freq="3min")
+    c3 = np.r_[np.linspace(130.0, 129.3, 25), [129.25, 129.3, 129.28, 129.27, 129.6]]
+    o3 = np.r_[c3[0], c3[:-1]]
+    d3 = pd.DataFrame(dict(open=o3, high=np.maximum(o3, c3) + 0.02, low=np.minimum(o3, c3) - 0.02, close=c3), index=i3)
+    s = st.senal_ultima(d15[d15.index + pd.Timedelta(minutes=15) <= i3[-1] + pd.Timedelta(minutes=3)], d3, h1)
+    assert s is not None
+    d, sl, tp, x = s
+    assert d == 1 and sl < x["e"] < x["tp2"] < tp and x["nivel"] < x["zona"] < x["ext"]
+    assert abs((tp - x["e"]) - 3 * (x["e"] - sl)) < 1e-6
+    # el mismo gatillo, 3 velas de 3m después, ya no se persigue
+    i3b = pd.date_range(i3[-1] + pd.Timedelta(minutes=3), periods=3, freq="3min")
+    d3b = pd.concat([d3, pd.DataFrame(dict(open=129.6, high=129.65, low=129.55, close=129.6), index=i3b)])
+    assert st.senal_ultima(d15, d3b, h1) is None
+    # en contra del 4H no avisa
+    h1_baja = h1.copy()
+    h1_baja[["open", "high", "low", "close"]] = h1_baja[["open", "high", "low", "close"]].values[::-1]
+    assert st.senal_ultima(d15, d3, h1_baja) is None
+    # el mensaje lleva los 3 pasos, la mitad en 2R y el marcador propio al cerrar
+    op = dict(m="EUR/USD", d=d, e=x["e"], sl=sl, tp=tp, tf="5m", regla="S2", s2=x)
+    txt = bt.mensaje_entrada(bt.REGLAS["S2"], op)
+    assert "2.º TOQUE" in txt and "Gatillo 3m" in txt and "TP1 2R" in txt and "TP2 3R" in txt
+    assert "Marcador 2.º TOQUE" in bt.mensaje_cierre(op, 3.0, [3.0, -1.0])

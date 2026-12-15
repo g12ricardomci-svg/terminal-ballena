@@ -89,6 +89,13 @@ REGLAS = {
                grupo="delorrio", v=(2.0,)),
     "D15": dict(nom="⚡ Delorrio 3er toque EMA 30/50/100 · 15m (sin examen aún)", tipo="delorrio", tf="15m", avisar=True,
                 grupo="delorrio", v=(2.0,)),
+    # 🎯 2.º TOQUE (estrategia tipo MasterYoel; el usuario la operó en vivo y USD/JPY dio +3R, 15-dic-2026). Pedidos:
+    # "no se puede integrar al bot… que me lleguen al bot?" y "que descargue de 3 min para que el gatillo sea de 3".
+    # Estructura 15m (1.er toque + impulso ≥ 2 ATR + vuelta a la zona 50–100 %) · gatillo en velas de 3m · SOLO a
+    # favor del 4H. Reglas en segundo_toque.py. Datos reales (30 días, 18 mercados, gatillo 3m): TP 2R +0,14R/op ·
+    # TP 3R +0,21R/op (n=1.273); en contra del 4H pierde. Se mide en vivo con su marcador. Lote mínimo.
+    "S2": dict(nom="🎯 2.º toque · estructura 15m · gatillo 3m · a favor del 4H", tipo="segundo_toque", tf="5m",
+               avisar=True, grupo="segundo_toque", v=(3.0,)),
     "A1": dict(nom="📈 Oro 1H · ADX a favor de la tendencia (aprobada, pasado lejano plano)", tipo="adx", tf="1h",
                avisar=True, grupo="adx", mercados=("Oro (XAU)",), v=(20.0, 2.0, 3.0)),
     # 🐘 VÉLEZ · VELA ELEFANTE (estudio_velez + estudio_confirmaciones, pedido del usuario 12-dic-2026: "activa los
@@ -967,6 +974,21 @@ def _mensaje_entrada(R, op):
                 f"✅ TP {_px(op['tp'])} ({pct(op['tp'])}) · R:R 1:{rr:.1f}\n"
                 f"✅ A favor de la tendencia (15m/5m + 4H + diario)\n"
                 f"⚠️ Estrategia de la clase, AÚN SIN EXAMEN: se mide en vivo. Lote mínimo.")
+    if R.get("grupo") == "segundo_toque":
+        x = op.get("s2") or {}
+        col = pd.Timestamp(x["t_gatillo"]).tz_convert("America/Bogota").strftime("%H:%M") if x.get("t_gatillo") else ""
+        return (f"🎯 2.º TOQUE · {op['m']} · {lado}\n"
+                f"📈 Tendencia del 4H a favor {'▲' if op['d'] > 0 else '▼'}\n"
+                f"1️⃣ 1.er toque (15m): {_px(x.get('nivel', op['sl']))} → impulso hasta {_px(x.get('ext', op['tp']))}\n"
+                f"2️⃣ 2.º toque: volvió a la zona 50–100 % ({_px(x.get('zona', op['e']))})\n"
+                f"3️⃣ Gatillo 3m{(' de las ' + col + ' (Colombia)') if col else ''}: rompió con cuerpo las 3 velas anteriores\n"
+                f"📍 {lado} {_px(op['e'])}\n"
+                f"🛑 SL {_px(op['sl'])} ({pct(op['sl'])}) · {'bajo' if op['d'] > 0 else 'sobre'} el extremo del toque\n"
+                f"💰 TP1 2R {_px(x.get('tp2', op['tp']))} ({pct(x.get('tp2', op['tp']))}) · cierra la mitad\n"
+                f"✅ TP2 3R {_px(op['tp'])} ({pct(op['tp'])}) · al ir +1R pasa el SL a la entrada\n"
+                f"❌ Se anula si una vela de 15m cierra {'bajo' if op['d'] > 0 else 'sobre'} {_px(x.get('nivel', op['sl']))}\n"
+                f"📊 Datos reales (30 días, 18 mercados): +0,14R por op con TP 2R · +0,21R con TP 3R (1.273 ops).\n"
+                f"⚠️ Lote mínimo (1% o menos): habrá rachas de pérdidas.")
     if R.get("grupo") == "adx":
         return (f"📈 ORO · 1H · ADX · REGLA APROBADA (examen ciego 2026: +0,62R por operación)\n"
                 f"📈 +DI {'sobre' if op['d'] > 0 else 'bajo'} −DI con ADX > 20 y subiendo · tendencia a favor en 1H, 4H y "
@@ -1077,6 +1099,11 @@ def mensaje_cierre(op, r, marcador_f6):
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
                 f"{r:+.2f}R\n"
                 f"📊 Marcador DELORRIO en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
+    if REGLAS.get(op.get("regla"), {}).get("grupo") == "segundo_toque":
+        return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 🎯 2.º TOQUE · {op['m']}\n"
+                f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP 3R' if ok else 'tocó el SL'} · "
+                f"{r:+.2f}R\n"
+                f"📊 Marcador 2.º TOQUE en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
     if REGLAS.get(op.get("regla"), {}).get("grupo") == "adx":
         return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 📈 ORO ADX · 1H\n"
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
@@ -1309,6 +1336,14 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     dfs["5m"] = bd.solo_cerradas(bd.historial(clave, "5m"), "5m", ahora)
                 except Exception as ex5:  # noqa: BLE001
                     print(f"  ! 🏆 Torneo {nombre} 5m: {ex5}", flush=True)
+            if any(R.get("tipo") == "segundo_toque" for R in REGLAS.values()):
+                try:                                      # 🎯 velas de 3 minutos para el gatillo del 2.º toque
+                    import segundo_toque as st2
+                    if "15m" not in dfs:
+                        dfs["15m"] = bd.solo_cerradas(bd.historial(clave, "15m"), "15m", ahora)
+                    dfs["3m"] = st2.velas_3m(bd.MERCADOS[clave], bd)
+                except Exception as ex3:  # noqa: BLE001
+                    print(f"  ! 🎯 2.º toque {nombre} 3m: {ex3}", flush=True)
         except Exception as ex:  # noqa: BLE001
             print(f"  ! 🏆 Torneo {nombre}: {ex}", flush=True)
             continue
@@ -1508,6 +1543,13 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     s = dl.senal_ultima(df, R["v"][0])
                     if s and DELORRIO_SOLO_A_FAVOR and tend_triple(df, h1) != s[0]:
                         s = None                           # pedido: solo cuando va acorde a la tendencia
+                elif R["tipo"] == "segundo_toque":
+                    import segundo_toque as st2
+                    s = st2.senal_ultima(dfs.get("15m"), dfs.get("3m"), h1, R["v"][0])
+                    if s and est.setdefault("s2_gatillos", {}).get(nombre) == s[3]["t_gatillo"]:
+                        s = None                           # ese gatillo de 3m ya se avisó
+                    elif s:
+                        est["s2_gatillos"][nombre] = s[3]["t_gatillo"]
                 elif R["tipo"] == "adx":
                     s = senal_adx(df.iloc[-3000:], h1, R["v"])
                 elif R["tipo"] == "velez":
@@ -1534,7 +1576,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
             est["abiertas"].append(dict(regla=k, m=nombre, tf=tf, t=t, d=d, e=float(df.close.iloc[-1]), sl=sl, tp=tp,
                                         atr=a, vol=x_vol, da=int(rng.choice([-1, 1])), r_azar=None,
                                         vela=_vela(df, d), vh=float(df.high.iloc[-1]), vl=float(df.low.iloc[-1])))
-            if extra:
+            if extra and extra.get("segundo_toque"):    # 🎯 entra al cierre de la vela de 3m del gatillo
+                est["abiertas"][-1].update(e=extra["e"], s2=extra)
+            elif extra:
                 est["abiertas"][-1].update(crt=extra, vl=extra["ext"] if d > 0 else float(df.low.iloc[-1]),
                                            vh=extra["ext"] if d < 0 else float(df.high.iloc[-1]), conf=None)
                 if extra.get("timing"):
