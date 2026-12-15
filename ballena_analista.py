@@ -3218,6 +3218,27 @@ def preparar_riki(ruta):
             print(f"Riki sin modelos: {e}", flush=True)
 
 
+def esperar_con_s2(mem, a, seg=300):
+    """Espera la próxima vuelta (2 s después del cierre de la vela de 5m) y, mientras tanto, revisa el 🎯 2.º toque
+    20 s después del cierre de cada vela de 3m, para avisar el gatillo al momento (pedido del usuario 15-dic-2026)."""
+    fin = time.time() - (time.time() % seg) + seg + 2
+    while True:
+        prox = time.time() - (time.time() % 180) + 180 + 20
+        if not TORNEO_ACTIVO or prox >= fin - 15:
+            time.sleep(max(0.0, fin - time.time()))
+            return
+        time.sleep(max(0.0, prox - time.time()))
+        try:
+            import ballena_torneo as bt
+            n = bt.ronda_s2_rapida(mem, enviar, a.enviar and TORNEO_AVISOS, registrar=registrar,
+                                   nombres=ESCANER_MERCADOS, mercados={**MERCADOS, **COMBO_EXTRA, **BRUJULA_EXTRA})
+            if n:
+                print(f"  -> 🎯 2.º toque al momento: {n} aviso(s)", flush=True)
+                mem.guardar()
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! 🎯 2.º toque rápido: {e}", flush=True)
+
+
 def correr_jefa(a):
     mem = Memoria(a.estado)
     preparar_riki(a.estado_riki)
@@ -3269,7 +3290,7 @@ def correr_jefa(a):
         if time.time() - mem.d.get("riki_t", 0) > 24 * 3600:
             preparar_riki(a.estado_riki)
             mem.d["riki_t"] = time.time()
-        time.sleep(seg - (time.time() % seg) + 2)                    # 2 s despues del cierre de la vela
+        esperar_con_s2(mem, a, seg)                                  # 2 s despues del cierre de la vela
 
 
 # Colores para distinguir de un vistazo quien habla en Telegram

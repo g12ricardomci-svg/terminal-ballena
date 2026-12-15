@@ -1315,6 +1315,54 @@ def ronda_forex(est, enviar, mandar=True, ahora=None, descargar=None, rng=None):
     return nuevas
 
 
+# ⚡ Pedido del usuario (15-dic-2026): "que cuando lo encuentre me mande el mensaje de una, sin esperar los 5 min".
+# Entre vuelta y vuelta, la jefa revisa SOLO el 2.º toque al cerrar cada vela de 3m. Para apagarlo: S2_RAPIDO = False.
+S2_RAPIDO = True
+
+
+def ronda_s2_rapida(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, rng=None):
+    """🎯 Revisión rápida del 2.º toque (gatillo de 3m) en todos los mercados abiertos. Abre la operación de papel y
+    avisa al momento; la vuelta normal de 5 min la sigue y la cierra. Devuelve cuántas avisó."""
+    import ballena_dorada as bd
+    import segundo_toque as st2
+    R = REGLAS.get("S2")
+    if not S2_RAPIDO or not R:
+        return 0
+    rng = rng or np.random.default_rng()
+    est = mem.d.setdefault("torneo", {"abiertas": [], "hechas": [], "visto": {}, "epi": {}, "ult": {}, "dia": ""})
+    n = 0
+    for nombre in nombres:
+        if (R.get("mercados") and nombre not in R["mercados"]) or nombre not in mercados \
+                or not bd.mercado_abierto(mercados[nombre][3], ahora):
+            continue
+        if any(o["regla"] == "S2" and o["m"] == nombre for o in est["abiertas"]):
+            continue
+        try:
+            clave = registrar(nombre)
+            h1 = bd.solo_cerradas(h1_largo(clave, bd), "1h", ahora)
+            d15 = bd.solo_cerradas(bd.historial(clave, "15m"), "15m", ahora)
+            dg = st2.velas_3m(bd.MERCADOS[clave], bd)
+            s = st2.senal_ultima(d15, dg, h1, R["v"][0])
+        except Exception as ex:  # noqa: BLE001
+            print(f"  ! 🎯 2.º toque rápido {nombre}: {ex}", flush=True)
+            continue
+        if not s or est.setdefault("s2_gatillos", {}).get(nombre) == s[3]["t_gatillo"]:
+            continue
+        d, sl, tp, x = s
+        est["s2_gatillos"][nombre] = x["t_gatillo"]
+        cierre = pd.Timestamp(x["t_gatillo"]) + pd.Timedelta(minutes=3)
+        t = str(cierre.floor("5min") - pd.Timedelta(minutes=5))      # la vuelta de 5m la sigue desde aquí
+        op = dict(regla="S2", m=nombre, tf=R["tf"], t=t, d=d, e=x["e"], sl=sl, tp=tp, atr=float(atr_w(dg)[-1]), vol=1.0,
+                  da=int(rng.choice([-1, 1])), r_azar=None, vela="", vh=float(dg.high.iloc[-1]),
+                  vl=float(dg.low.iloc[-1]), s2=x, avisado=True)
+        est["abiertas"].append(op)
+        est.setdefault("ult", {})[f"S2|{nombre}"] = t
+        n += 1
+        if R.get("avisar"):
+            enviar(mensaje_entrada(R, op), mandar)
+    return n
+
+
 def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), mercados=None, spreads=None, rng=None):
     import ballena_dorada as bd
     rng = rng or np.random.default_rng()

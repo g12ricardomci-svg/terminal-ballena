@@ -109,6 +109,7 @@ def velas_3m(m, bd=None):
             x = x.rename(columns=str.lower)[["open", "high", "low", "close"]].astype(float).dropna()
             x.index = pd.to_datetime(x.index, utc=True)
             d = x.resample("3min").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+            d = d[d.index + pd.Timedelta(minutes=3) <= x.index[-1]]   # completa: ya existe el minuto siguiente
         except Exception:  # noqa: BLE001
             d = None
     if d is None or d.empty:
