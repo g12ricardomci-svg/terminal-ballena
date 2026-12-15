@@ -1,5 +1,5 @@
 # 🎯 Escáner EN VIVO tipo MasterYoel · 2.º TOQUE de la línea de tendencia + gatillo en 3 minutos (idea del usuario).
-# Tendencia: medias 30/50/100 del 1h y del 4h (vela anterior cerrada) apuntando al mismo lado.
+# Tendencia: medias 30/50/100 del 4h (vela anterior cerrada). Medido: el 4h solo gana más que H1+4h (estudio_masteryoel_2toque.py).
 # 2.º toque (alcista): 1.er toque = último bajo confirmado (pivote de 15m) L1 → impulso hace un alto nuevo H → el precio
 #   vuelve a bajar hacia la línea que sale de L1: zona del 2.º toque = entre el 50 % y el 100 % del retroceso, sin perder L1.
 #   Gatillo 3m: vela verde de 3m cierra sobre el máximo de las 3 velas de 3m anteriores. SL bajo el mínimo del toque. Bajista al revés.
@@ -26,7 +26,7 @@ for nom, fuente, tk in [(n, "yf", t) for n, t in esc["YF"].items()] + [(n, "cx",
         else:
             d1h = esc["kuc"](tk, "1h", 4800); d15 = esc["kuc"](tk, "15m", 2000); m3 = m3_cx(tk)
         h1, h4 = tend(d1h); P = d15.close.iloc[-1]; A = atr(d15.iloc[:-1]).iloc[-1]
-        if h1 != h4 or h4 == 0:
+        if h4 == 0:
             filas.append(dict(m=nom, tend="—", estado=f"sin tendencia clara (1h {h1:+d} · 4h {h4:+d})", P=P)); continue
         d_ = h4; c = d15.iloc[:-1]; H, Lo = c.high.values, c.low.values
         pv = piv(Lo, False) if d_ > 0 else piv(H, True)
