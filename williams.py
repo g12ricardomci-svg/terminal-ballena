@@ -52,6 +52,7 @@ MARCA_BB, BB_UMBRAL = True, 0.51
 # 24 h siguientes (en ATR) y lo pasa a precios de hoy. Validado con 2 años reales (KuCoin): cuando dice 7/5/3 de 10,
 # llegó 68 % / 48 % / 29 %; y "en contra 5 de 10" se cumplió 50 %. Para quitarlo: RECORRIDO = False
 RECORRIDO, REC_VELAS, REC_MIN = True, 48, 30
+REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
 
@@ -159,6 +160,10 @@ def mensaje_cruce(mercado, dd, px, rec=None, fmt=str):
            f"{'↗️ Subió de −80 · tendencia alcista' if dd > 0 else '↘️ Bajó de −20 · tendencia bajista'} ({px})\n")
     if rec:
         v = "subió" if dd > 0 else "bajó"
+        if not REC_DETALLE:
+            return txt + (f"🎯 En promedio {'sube' if dd > 0 else 'baja'} hasta: {fmt(rec['p50'])}\n"
+                          f"⚠️ Antes puede ir en contra hasta: {fmt(rec['contra'])}\n"
+                          "Espera la vela de giro: te aviso.")
         txt += (f"📐 Últimos {rec['n']} cruces, en 24 h {v}:\n"
                 f"• 7 de 10 → {fmt(rec['p70'])}\n• 5 de 10 → {fmt(rec['p50'])}\n• 3 de 10 → {fmt(rec['p30'])}\n"
                 f"⚠️ 5 de 10 antes fue en contra hasta {fmt(rec['contra'])}\n")
