@@ -247,7 +247,7 @@ def test_torneo_en_papel(monkeypatch):
     monkeypatch.setattr(dl, "senal_ultima", lambda df, tpr=2.0: (1, float(df.close.iloc[-1]) * 0.99, float(df.close.iloc[-1]) * 1.02))
     import segundo_toque as st
     monkeypatch.setattr(st, "velas_3m", lambda m, bd_=None: m15)
-    monkeypatch.setattr(st, "senal_ultima", lambda d15, dg, h1, tpr=3.0: (
+    monkeypatch.setattr(st, "senal_ultima", lambda d15, dg, h1, tpr=3.0, **k: (
         1, float(dg.close.iloc[-1]) * 0.99, float(dg.close.iloc[-1]) * 1.03,
         dict(e=float(dg.close.iloc[-1]), nivel=float(dg.close.iloc[-1]) * 0.985, ext=float(dg.close.iloc[-1]) * 1.01,
              zona=float(dg.close.iloc[-1]) * 0.998, tp2=float(dg.close.iloc[-1]) * 1.02, t_gatillo=str(dg.index[-1]),
@@ -842,6 +842,11 @@ def test_segundo_toque_gatillo_3m():
     d, sl, tp, x = s
     assert d == 1 and sl < x["e"] < x["tp2"] < tp and x["nivel"] < x["zona"] < x["ext"]
     assert abs((tp - x["e"]) - 3 * (x["e"] - sl)) < 1e-6
+    # en vivo con datos atrasados (ej. Yahoo con 15 min de retraso) NO avisa: nunca un mensaje tardío
+    cierre_g = i3[-1] + pd.Timedelta(minutes=3)
+    c15 = d15[d15.index + pd.Timedelta(minutes=15) <= cierre_g]
+    assert st.senal_ultima(c15, d3, h1, ahora=cierre_g + pd.Timedelta(minutes=2)) is not None
+    assert st.senal_ultima(c15, d3, h1, ahora=cierre_g + pd.Timedelta(minutes=15)) is None
     # el mismo gatillo, 3 velas de 3m después, ya no se persigue
     i3b = pd.date_range(i3[-1] + pd.Timedelta(minutes=3), periods=3, freq="3min")
     d3b = pd.concat([d3, pd.DataFrame(dict(open=129.6, high=129.65, low=129.55, close=129.6), index=i3b)])
@@ -872,7 +877,7 @@ def test_segundo_toque_aviso_al_momento(monkeypatch):
     monkeypatch.setitem(bd.MERCADOS, "Oro (XAU)", {"tipo": "oro", "yf": "GC=F", "spread": 0.3})
     monkeypatch.setattr(st, "velas_3m", lambda m, bd_=None: m15)
     e = float(m15.close.iloc[-1])
-    monkeypatch.setattr(st, "senal_ultima", lambda d15, dg, h1, tpr=3.0: (
+    monkeypatch.setattr(st, "senal_ultima", lambda d15, dg, h1, tpr=3.0, **k: (
         1, e * 0.99, e * 1.03, dict(e=e, nivel=e * 0.985, ext=e * 1.01, zona=e * 0.998, tp2=e * 1.02,
                                     t_gatillo=str(dg.index[-1]), segundo_toque=True)))
     msgs, mem = [], Mem()
@@ -886,3 +891,16 @@ def test_segundo_toque_aviso_al_momento(monkeypatch):
     assert len(op) == 1 and op[0]["avisado"] and op[0]["e"] == e
     monkeypatch.setattr(bt, "S2_RAPIDO", False)
     assert bt.ronda_s2_rapida(Mem(), envia, **kw) == 0            # apagado con la bandera
+
+
+def test_segundo_toque_indice_al_instante():
+    """⚡ Futuro atrasado 10 min + índice al instante → velas hasta el último minuto, en precio del futuro."""
+    import segundo_toque as st
+    i = pd.date_range("2026-12-15 13:00", periods=100, freq="1min", tz="UTC")
+    cash = pd.DataFrame(dict(open=100.0, high=101.0, low=99.0, close=100.0), index=i)
+    cash["close"] = 100 + np.arange(100) * 0.1
+    fut = cash.iloc[:90] + 280.0                                     # el futuro llega 10 min tarde y 280 más arriba
+    x, base = st.unir_al_instante(fut, cash)
+    assert abs(base - 280.0) < 1e-9 and x.index[-1] == i[-1]
+    assert abs(x.close.iloc[-1] - (cash.close.iloc[-1] + 280.0)) < 1e-9
+    assert st.unir_al_instante(fut, None)[0] is fut                  # sin índice: queda el futuro

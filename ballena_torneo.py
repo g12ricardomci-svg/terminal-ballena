@@ -1342,7 +1342,9 @@ def ronda_s2_rapida(mem, enviar, mandar=True, ahora=None, registrar=None, nombre
             h1 = bd.solo_cerradas(h1_largo(clave, bd), "1h", ahora)
             d15 = bd.solo_cerradas(bd.historial(clave, "15m"), "15m", ahora)
             dg = st2.velas_3m(bd.MERCADOS[clave], bd)
-            s = st2.senal_ultima(d15, dg, h1, R["v"][0])
+            d15 = st2.completar_15m(d15, bd.MERCADOS[clave])                 # ⚡ minutos al instante (índices)
+            s = st2.senal_ultima(d15, dg, h1, R["v"][0],
+                                 ahora=pd.Timestamp(ahora) if ahora else pd.Timestamp.now(tz="UTC"))
         except Exception as ex:  # noqa: BLE001
             print(f"  ! 🎯 2.º toque rápido {nombre}: {ex}", flush=True)
             continue
@@ -1593,7 +1595,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                         s = None                           # pedido: solo cuando va acorde a la tendencia
                 elif R["tipo"] == "segundo_toque":
                     import segundo_toque as st2
-                    s = st2.senal_ultima(dfs.get("15m"), dfs.get("3m"), h1, R["v"][0])
+                    s = st2.senal_ultima(st2.completar_15m(dfs.get("15m"), bd.MERCADOS[clave]), dfs.get("3m"), h1, R["v"][0],
+                                         ahora=pd.Timestamp(ahora) if ahora else pd.Timestamp.now(tz="UTC"))
                     if s and est.setdefault("s2_gatillos", {}).get(nombre) == s[3]["t_gatillo"]:
                         s = None                           # ese gatillo de 3m ya se avisó
                     elif s:

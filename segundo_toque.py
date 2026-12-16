@@ -77,6 +77,50 @@ def armado(d15, d_, hasta):
     return nivel, ext, ext - d_ * ZONA * imp, float(a[tocada]), tocada
 
 
+# ⚡ DATOS AL INSTANTE (pedido del usuario 15-dic-2026: "la solución es buscar datos en vivo al momento"). Los futuros de
+# Yahoo (NQ=F, ES=F, YM=F) llegan con ~10 min de atraso; el índice (^NDX, ^GSPC, ^DJI) llega al instante en horario de
+# Nueva York. Se usa el futuro para la historia y el índice para los últimos minutos, corrido por la diferencia
+# futuro − índice medida en los minutos que coinciden: mismos precios que el CFD de Vantage (que sigue al futuro).
+# El Oro va por KuCoin (PAXG, al instante y pegado al oro spot) porque GC=F también llega con ~10 min de atraso.
+AL_INSTANTE = {"NQ=F": "^NDX", "ES=F": "^GSPC", "YM=F": "^DJI"}
+_C1 = {}
+
+
+def _yf_1m(tk):
+    import yfinance as yf
+    x = yf.download(tk, interval="1m", period="2d", progress=False, auto_adjust=False, threads=False)
+    if isinstance(x.columns, pd.MultiIndex):
+        x.columns = x.columns.get_level_values(0)
+    x = x.rename(columns=str.lower)[["open", "high", "low", "close"]].astype(float).dropna()
+    x.index = pd.to_datetime(x.index, utc=True)
+    return x
+
+
+def unir_al_instante(fut, cash):
+    """Velas de 1m del futuro + los minutos más nuevos del índice en vivo, corridos por la diferencia mediana de los
+    últimos 60 minutos comunes. Devuelve (velas, diferencia) o (fut, None) si no se puede."""
+    if cash is None or cash.empty or fut is None or fut.empty:
+        return fut, None
+    comunes = fut.index.intersection(cash.index)[-60:]
+    if len(comunes) < 15:
+        return fut, None
+    base = float((fut.close[comunes] - cash.close[comunes]).median())
+    nuevo = cash[cash.index > fut.index[-1]] + base
+    if nuevo.empty:
+        return fut, base
+    return pd.concat([fut, nuevo]).sort_index(), base
+
+
+def completar_15m(d15, m):
+    """Agrega a las velas de 15m las ya CERRADAS que se pueden armar con los minutos al instante (índices)."""
+    x = _C1.get(m.get("ccxt") or m.get("yf"))
+    if d15 is None or x is None or x.empty:
+        return d15
+    q = x.resample("15min").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    q = q[(q.index + pd.Timedelta(minutes=15) <= x.index[-1]) & (q.index > d15.index[-1])]
+    return d15 if q.empty else pd.concat([d15, q[d15.columns.intersection(q.columns)]]).sort_index()
+
+
 def velas_3m(m, bd=None):
     """Velas de 3 minutos CERRADAS del mercado m (dict de MERCADOS: 'ccxt' o 'yf'). Cache hasta la próxima vela."""
     clave = m.get("ccxt") or m.get("yf")
@@ -102,12 +146,13 @@ def velas_3m(m, bd=None):
                 d = None
     if (d is None or len(d) < 50) and m.get("yf"):
         try:
-            import yfinance as yf
-            x = yf.download(m["yf"], interval="1m", period="2d", progress=False, auto_adjust=False, threads=False)
-            if isinstance(x.columns, pd.MultiIndex):
-                x.columns = x.columns.get_level_values(0)
-            x = x.rename(columns=str.lower)[["open", "high", "low", "close"]].astype(float).dropna()
-            x.index = pd.to_datetime(x.index, utc=True)
+            x = _yf_1m(m["yf"])
+            if m["yf"] in AL_INSTANTE:
+                try:
+                    x, _ = unir_al_instante(x, _yf_1m(AL_INSTANTE[m["yf"]]))
+                except Exception:  # noqa: BLE001
+                    pass
+            _C1[clave] = x
             d = x.resample("3min").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
             d = d[d.index + pd.Timedelta(minutes=3) <= x.index[-1]]   # completa: ya existe el minuto siguiente
         except Exception:  # noqa: BLE001
@@ -119,9 +164,13 @@ def velas_3m(m, bd=None):
     return d
 
 
-def senal_ultima(d15, dg, h1, tpr=TPR, recientes=RECIENTES):
+FRESCO_MIN = 6          # en vivo: la vela del gatillo tiene que haber cerrado hace ≤ 6 min por el reloj real
+
+
+def senal_ultima(d15, dg, h1, tpr=TPR, recientes=RECIENTES, ahora=None):
     """(d, sl, tp, extra) si el PRIMER gatillo del 2.º toque (velas dg de 3m) a favor del 4H cayó en las `recientes`
-    últimas velas cerradas y desde entonces no tocó ni el SL ni el TP 2R; si no, None."""
+    últimas velas cerradas y desde entonces no tocó ni el SL ni el TP 2R; si no, None.
+    ahora (en vivo): si la vela del gatillo cerró hace más de FRESCO_MIN minutos (datos atrasados), NO se avisa."""
     if d15 is None or dg is None or h1 is None or len(d15) < 120 or len(dg) < 20:
         return None
     tg = dg.index[-1]
@@ -154,6 +203,8 @@ def senal_ultima(d15, dg, h1, tpr=TPR, recientes=RECIENTES):
                 continue
             if fin - g >= recientes:
                 return None                               # el primer gatillo ya pasó: no se persigue
+            if ahora is not None and dg.index[g] + pd.Timedelta(minutes=3) < pd.Timestamp(ahora) - pd.Timedelta(minutes=FRESCO_MIN):
+                return None                               # datos atrasados (ej. Yahoo en índices): nunca un aviso tardío
             extremo = Lg[lado:g + 1].min() if d_ > 0 else Hg[lado:g + 1].max()
             sl = extremo - d_ * 0.05 * atr15
             e = float(Cg[g])

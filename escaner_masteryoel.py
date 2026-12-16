@@ -6,9 +6,12 @@
 # Solo lee precios (Yahoo y KuCoin), no opera. Uso: python3 escaner_masteryoel.py
 import warnings, sys; warnings.filterwarnings("ignore")
 import numpy as np, pandas as pd, yfinance as yf, requests
+sys.path.insert(0, __file__.rsplit('/', 1)[0] if '/' in __file__ else '.')
+import segundo_toque as st
 src = open(__file__.replace("escaner_masteryoel.py", "escaner_3er_toque.py")).read().split("def escanear")[0]
 esc = {}; exec(src, esc)
 clean, atr, piv, estado = esc["clean"], esc["atr"], esc["piv"], esc["estado"]
+esc["YF"].pop("Oro XAU", None); esc["CX"]["Oro XAU"] = "PAXG/USDT"      # ⚡ Oro al instante (GC=F llega 10 min tarde)
 def m3_yf(tk): return clean(yf.download(tk, interval="1m", period="2d", progress=False, auto_adjust=False)).resample("3min").agg({"open":"first","high":"max","low":"min","close":"last"}).dropna()
 def m3_cx(s):
     r = requests.get("https://api.kucoin.com/api/v1/market/candles", params={"type": "3min", "symbol": s.replace("/", "-")}, timeout=20).json()["data"]
@@ -22,9 +25,10 @@ for nom, fuente, tk in [(n, "yf", t) for n, t in esc["YF"].items()] + [(n, "cx",
     try:
         if fuente == "yf":
             d1h = clean(yf.download(tk, interval="1h", period="200d", progress=False, auto_adjust=False))
-            d15 = clean(yf.download(tk, interval="15m", period="30d", progress=False, auto_adjust=False)); m3 = m3_yf(tk)
+            d15 = clean(yf.download(tk, interval="15m", period="30d", progress=False, auto_adjust=False))
+            m3 = st.velas_3m({"yf": tk}); d15 = st.completar_15m(d15, {"yf": tk})   # ⚡ al instante (índices)
         else:
-            d1h = esc["kuc"](tk, "1h", 4800); d15 = esc["kuc"](tk, "15m", 2000); m3 = m3_cx(tk)
+            d1h = esc["kuc"](tk, "1h", 4800); d15 = esc["kuc"](tk, "15m", 2000); m3 = st.velas_3m({"ccxt": tk})
         h1, h4 = tend(d1h); P = d15.close.iloc[-1]; A = atr(d15.iloc[:-1]).iloc[-1]
         if h4 == 0:
             filas.append(dict(m=nom, tend="—", estado=f"sin tendencia clara (1h {h1:+d} · 4h {h4:+d})", P=P)); continue
@@ -40,15 +44,24 @@ for nom, fuente, tk in [(n, "yf", t) for n, t in esc["YF"].items()] + [(n, "cx",
         elif (P - L1) * d_ <= 0: e["estado"] = "perdió el 1.er toque: la línea se rompió"
         elif ret < 0.5: e["estado"] = f"aún lejos del 2.º toque (zona {ext - d_*0.5*imp:.5g} a {L1:.5g})"
         else:
-            # gatillo 3m en las últimas 10 velas de 3m
-            H3, L3, C3, O3 = m3.high.values, m3.low.values, m3.close.values, m3.open.values; g = None
-            for j in range(len(C3) - 10, len(C3)):
-                pr = H3[j-3:j].max() if d_ > 0 else L3[j-3:j].min()
-                if (C3[j] > pr and C3[j] > O3[j]) if d_ > 0 else (C3[j] < pr and C3[j] < O3[j]): g = j
-            if g is not None:
-                sl = (L3[g-10:g+1].min() if d_ > 0 else H3[g-10:g+1].max())
-                e["estado"] = f"🎯 EN ZONA DEL 2.º TOQUE + GATILLO 3m ({m3.index[g]:%H:%M} UTC) · E {C3[g]:.5g} · SL {sl:.5g} · TP2R {C3[g] + 2*(C3[g]-sl):.5g}"
-            else: e["estado"] = "👀 EN ZONA DEL 2.º TOQUE: esperar gatillo en 3m"
+            # 🎯 MISMAS reglas que la jefa (segundo_toque.py): gatillo de 3m solo en la 1.ª hora tras tocar la zona,
+            # solo el primero, y con datos frescos por el reloj real (nada de entradas tardías).
+            ahora = pd.Timestamp.now(tz="UTC")
+            atraso = (ahora - (m3.index[-1] + pd.Timedelta(minutes=3))).total_seconds() / 60
+            c15 = d15[d15.index + pd.Timedelta(minutes=15) <= ahora]
+            s_ = st.senal_ultima(c15, m3, d1h[d1h.index + pd.Timedelta(hours=1) <= ahora], recientes=2, ahora=ahora)
+            a_ = st.armado(c15, d_, len(c15) - 1)
+            if atraso > st.FRESCO_MIN:
+                e["estado"] = f"⚠️ datos con {atraso:.0f} min de atraso: no sirve para entrar (míralo en tu gráfico)"
+            elif s_:
+                d2, sl2, tp2, x2 = s_
+                e["estado"] = (f"🎯 GATILLO 2.º TOQUE AHORA ({pd.Timestamp(x2['t_gatillo']).tz_convert('America/Bogota'):%H:%M} "
+                               f"Colombia) · E {x2['e']:.5g} · SL {sl2:.5g} · TP2R {x2['tp2']:.5g} · TP3R {tp2:.5g}")
+            elif a_ is not None and (ahora - c15.index[a_[4]]) > pd.Timedelta(hours=1, minutes=15):
+                e["estado"] = (f"⌛ tocó la zona a las {c15.index[a_[4]].tz_convert('America/Bogota'):%H:%M} Colombia: "
+                               "pasó la hora del gatillo, este 2.º toque ya venció (no entrar)")
+            else:
+                e["estado"] = "👀 EN ZONA DEL 2.º TOQUE: esperar gatillo en 3m (la jefa avisa al momento)"
         filas.append(e)
     except Exception as ex: print("ERR", nom, ex, file=sys.stderr)
 print("AHORA UTC", pd.Timestamp.now(tz="UTC"))
