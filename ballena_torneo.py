@@ -100,7 +100,8 @@ REGLAS = {
     # revés" · "intégralo al bot"). Aviso 🟡 al tocar el extremo; entrada ✅ al salir del extremo + vela de giro.
     # Velas reales + spread: +0,29R/op con TP 3R (mitades +0,17/+0,46R). Solo 9 mercados (los 3 que perdían fuera).
     # Reglas en williams.py. Mensajes cortos (pedido: "claro, no tanta letra"). Lote mínimo, se mide en vivo.
-    "W30": dict(nom="📉📈 Williams %R 30m · sale del extremo + vela de giro · a favor del 4H", tipo="williams",
+    # 🕐 16-dic: + filtro del %R en 4H (compra con 4H ≥ −30 · venta con 4H ≤ −70). Ver williams.py.
+    "W30": dict(nom="📉📈 Williams %R 30m · sale del extremo + vela de giro · a favor del 4H · %R 4H a favor", tipo="williams",
                 tf="30m", avisar=True, grupo="williams", v=(3.0,),
                 mercados=("Oro (XAU)", "Ethereum", "Bitcoin", "NZD/USD", "AUD/USD", "EUR/USD", "S&P 500", "NASDAQ 100",
                           "GBP/USD")),
@@ -1000,7 +1001,7 @@ def _mensaje_entrada(R, op):
                 f"📊 Datos reales (30 días, 18 mercados): +0,14R por op con TP 2R · +0,21R con TP 3R (1.273 ops).\n"
                 f"⚠️ Lote mínimo (1% o menos): habrá rachas de pérdidas.")
     if R.get("grupo") == "williams":                    # corto y claro (pedido del usuario)
-        return (f"✅ WILLIAMS %R · {op['m']} · 30m\n"
+        return (f"✅ WILLIAMS %R · {op['m']} · 30m · 4H a favor\n"
                 f"{lado} {_px(op['e'])}\n"
                 f"🛑 SL {_px(op['sl'])}\n"
                 f"🎯 TP {_px(op['tp'])} (3R)\n"
@@ -1628,8 +1629,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     import williams as wl
                     import segundo_toque as st2
                     tend = lambda t_: st2.tendencia_4h(h1, pd.Timestamp(t_) + pd.Timedelta(minutes=30))
-                    s = wl.senal_ultima(df, tend, R["v"][0])
-                    dt_ = wl.toque_ahora(df, tend(df.index[-1]))
+                    w4 = lambda t_: wl.wr_4h(h1, t_)              # 🕐 filtro del %R en 4H
+                    s = wl.senal_ultima(df, tend, R["v"][0], w4_en=w4)
+                    dt_ = wl.toque_ahora(df, tend(df.index[-1]), w4_en=w4)
                     if not s and dt_ and R.get("avisar"):  # 🟡 tocó el extremo: aviso corto para prepararse
                         enviar(wl.mensaje_preparate(nombre, dt_, _px(float(df.close.iloc[-1]))), mandar)
                 elif R["tipo"] == "adx":

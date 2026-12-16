@@ -253,7 +253,7 @@ def test_torneo_en_papel(monkeypatch):
              zona=float(dg.close.iloc[-1]) * 0.998, tp2=float(dg.close.iloc[-1]) * 1.02, t_gatillo=str(dg.index[-1]),
              segundo_toque=True)))
     import williams as wl
-    monkeypatch.setattr(wl, "senal_ultima", lambda d, tend, tpr=3.0: (
+    monkeypatch.setattr(wl, "senal_ultima", lambda d, tend, tpr=3.0, **k: (
         1, float(d.close.iloc[-1]) * 0.99, float(d.close.iloc[-1]) * 1.03, dict(williams=True)))
     monkeypatch.setattr(bt, "VELAS_AVISOS", False)
     monkeypatch.setattr(bt, "tend_triple", lambda df, h1: 1)
@@ -933,6 +933,16 @@ def test_williams_30m_toque_y_giro():
     assert s and s[0] == -1 and s[1] > d.high.iloc[-3] and s[2] < d.close.iloc[-1]
     assert wl.senal_ultima(d, lambda t: 1) is None                          # contra la tendencia: nada
     assert wl.senal_ultima(d, lambda t: 0) is None
+    # 🕐 filtro del %R en 4H: venta solo con el 4H ≤ −70
+    assert wl.senal_ultima(d, baja, w4_en=lambda t: -85.0) is not None
+    assert wl.senal_ultima(d, baja, w4_en=lambda t: -40.0) is None
+    assert wl.senal_ultima(d, baja, w4_en=lambda t: float("nan")) is None
+    assert wl.toque_ahora(d.iloc[:52], -1, w4_en=lambda t: -40.0) == 0
+    assert wl.ok_4h(1, -20.0) and not wl.ok_4h(1, -50.0) and wl.ok_4h(-1, -90.0)
+    h1 = pd.DataFrame(dict(open=np.arange(120.0), high=np.arange(120.0) + 1, low=np.arange(120.0) - 1, close=np.arange(120.0)),
+                      index=pd.date_range("2026-12-10", periods=120, freq="1h", tz="UTC"))
+    assert wl.wr_4h(h1, pd.Timestamp("2026-12-15 00:00", tz="UTC")) > -30            # subiendo: 4H arriba
+    assert np.isnan(wl.wr_4h(h1, pd.Timestamp("2026-12-10 03:00", tz="UTC")))       # aún sin 4H cerrada
     op = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, vela="texto largo de vela")
     txt = bt.mensaje_entrada(bt.REGLAS["W30"], op)
     assert "WILLIAMS %R" in txt and "texto largo" not in txt and txt.count("\n") <= 5

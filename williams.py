@@ -14,6 +14,11 @@ import numpy as np
 import pandas as pd
 
 N, ARRIBA, ABAJO, VENTANA, TPR = 14, -20.0, -80.0, 12, 3.0
+# 🕐 Filtro del %R en 4H (pedido 16-dic: "Añadir filtro 4H"). Compra solo si el %R(14) del 4H (última vela de 4H
+# cerrada) está ≥ −30; venta solo si está ≤ −70. Examen ciego con velas reales + spread (9 mercados):
+# 30m 37 %→49 % ganadoras (+0,45R→+0,92R) · 15m 29 %→38 % (+0,11R→+0,48R) · 1h 2 años 26 %→36 % (−0,02R→+0,41R).
+# Para apagarlo: FILTRO_4H = False
+FILTRO_4H, UMBRAL_4H = True, 30.0
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
 
@@ -36,24 +41,48 @@ def _atr(d, n=14):
     return tr.ewm(alpha=1 / n, adjust=False).mean().values
 
 
+def wr_4h(h1, t_cierre, n=N):
+    """%R(14) de la última vela de 4H YA cerrada en t_cierre (velas de 4H armadas con las de 1h)."""
+    if h1 is None or h1.empty:
+        return np.nan
+    d4 = h1.resample("4h", label="left", closed="left").agg(AGG).dropna()
+    w = pd.Series(wr(d4, n), index=d4.index + pd.Timedelta(hours=4))     # índice = hora de cierre
+    w = w[w.index <= pd.Timestamp(t_cierre)].dropna()
+    return float(w.iloc[-1]) if len(w) else np.nan
+
+
+def ok_4h(dd, w4):
+    """🕐 El 4H acompaña: compra con %R 4H ≥ −30 · venta con %R 4H ≤ −70 (sin dato → no)."""
+    if not FILTRO_4H:
+        return True
+    if w4 is None or np.isnan(w4):
+        return False
+    return w4 >= -UMBRAL_4H if dd > 0 else w4 <= -100 + UMBRAL_4H
+
+
 def _extremo(dd, w):
     return (w >= ARRIBA) if dd < 0 else (w <= ABAJO)
 
 
-def toque_ahora(d, tend):
+def toque_ahora(d, tend, w4_en=None):
     """🟡 ¿La ÚLTIMA vela cerrada acaba de entrar al extremo a favor de la tendencia? → dirección o 0."""
     if tend == 0 or d is None or len(d) < N + 2:
         return 0
     w = wr(d)
     if np.isnan(w[-2]) or np.isnan(w[-1]):
         return 0
-    return tend if _extremo(tend, w[-1]) and not _extremo(tend, w[-2]) else 0
+    if not (_extremo(tend, w[-1]) and not _extremo(tend, w[-2])):
+        return 0
+    if w4_en is not None and not ok_4h(tend, w4_en(d.index[-1] + (d.index[-1] - d.index[-2]))):
+        return 0                                           # 🕐 el 4H no acompaña: ni siquiera "prepárate"
+    return tend
 
 
-def senal_ultima(d, tend_en, tpr=TPR):
+def senal_ultima(d, tend_en, tpr=TPR, w4_en=None):
     """✅ Entrada en la ÚLTIMA vela cerrada: (d, sl, tp, extra) o None.
 
     tend_en(t) da la tendencia del 4H (+1/−1/0) en el momento del toque.
+    w4_en(t_cierre) da el %R del 4H (filtro 🕐); None = sin filtro.
     """
     if d is None or len(d) < N + VENTANA + 3:
         return None
@@ -75,6 +104,8 @@ def senal_ultima(d, tend_en, tpr=TPR):
                     vela = k
             if sale is None or vela is None or max(sale, vela) != j:
                 continue                                         # la entrada es SOLO en la vela que completa todo
+            if w4_en is not None and not ok_4h(dd, w4_en(d.index[j] + (d.index[j] - d.index[j - 1]))):
+                return None                                  # 🕐 el 4H no acompaña
             ext = H[i - 13:j + 1].max() if dd < 0 else L[i - 13:j + 1].min()
             e = float(C[j])
             sl = float(ext - dd * 0.1 * a[j])
