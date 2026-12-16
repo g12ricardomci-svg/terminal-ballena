@@ -939,10 +939,23 @@ def test_williams_30m_toque_y_giro():
     assert wl.senal_ultima(d, baja, w4_en=lambda t: float("nan")) is None
     assert wl.toque_ahora(d.iloc[:52], -1, w4_en=lambda t: -40.0) == 0
     assert wl.ok_4h(1, -20.0) and not wl.ok_4h(1, -50.0) and wl.ok_4h(-1, -90.0)
+    # 📅 filtro diario: venta pasa con diario ≥ −88 · ⭐ fuerte con ≥ −80 · agotado (−95) no entra
+    assert wl.senal_ultima(d, baja, w4_en=lambda t: -85.0, wd_en=lambda t: -95.0) is None
+    s12 = wl.senal_ultima(d, baja, w4_en=lambda t: -85.0, wd_en=lambda t: -85.0)
+    s20 = wl.senal_ultima(d, baja, w4_en=lambda t: -85.0, wd_en=lambda t: -50.0)
+    assert s12 and not s12[3]["fuerte"] and s20 and s20[3]["fuerte"]
+    assert [wl.nivel_diario(1, x) for x in (-5.0, -15.0, -40.0)] == [0, 1, 2]
+    assert wl.toque_ahora(d.iloc[:52], -1, wd_en=lambda t: -97.0) == 0
+    op2 = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, wr=dict(fuerte=True))
+    assert "⭐ FUERTE" in bt.mensaje_entrada(bt.REGLAS["W30"], op2)
     h1 = pd.DataFrame(dict(open=np.arange(120.0), high=np.arange(120.0) + 1, low=np.arange(120.0) - 1, close=np.arange(120.0)),
                       index=pd.date_range("2026-12-10", periods=120, freq="1h", tz="UTC"))
     assert wl.wr_4h(h1, pd.Timestamp("2026-12-15 00:00", tz="UTC")) > -30            # subiendo: 4H arriba
     assert np.isnan(wl.wr_4h(h1, pd.Timestamp("2026-12-10 03:00", tz="UTC")))       # aún sin 4H cerrada
+    hl = pd.DataFrame(dict(open=np.arange(400.0), high=np.arange(400.0) + 1, low=np.arange(400.0) - 1, close=np.arange(400.0)),
+                      index=pd.date_range("2026-11-20", periods=400, freq="1h", tz="UTC"))
+    assert wl.wr_diario(hl, pd.Timestamp("2026-12-06 00:00", tz="UTC")) > -12               # subiendo: diario arriba
+    assert np.isnan(wl.wr_diario(hl, pd.Timestamp("2026-11-25 00:00", tz="UTC")))          # aún sin 10 días
     op = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, vela="texto largo de vela")
     txt = bt.mensaje_entrada(bt.REGLAS["W30"], op)
     assert "WILLIAMS %R" in txt and "texto largo" not in txt and txt.count("\n") <= 5

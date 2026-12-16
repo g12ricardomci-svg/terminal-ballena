@@ -19,6 +19,13 @@ N, ARRIBA, ABAJO, VENTANA, TPR = 14, -20.0, -80.0, 12, 3.0
 # 30m 37 %→49 % ganadoras (+0,45R→+0,92R) · 15m 29 %→38 % (+0,11R→+0,48R) · 1h 2 años 26 %→36 % (−0,02R→+0,41R).
 # Para apagarlo: FILTRO_4H = False
 FILTRO_4H, UMBRAL_4H = True, 30.0
+# 📅 Filtro del %R DIARIO "no agotado" (pedido 16-dic: "integra los dos"). %R(10) del último día cerrado:
+#   pasa  → compra con diario ≤ −12 · venta con diario ≥ −88   (nivel 12)
+#   ⭐ FUERTE → compra con diario ≤ −20 · venta con diario ≥ −80 (nivel 20)
+# Examen (encima del filtro 4H, velas reales + spread, 9 mercados, gana en las dos mitades):
+#   nivel 12: 30m 61 % · 15m 47 % · 1h 43 % ganadoras · nivel 20: 30m 67 % · 15m 52 % · 1h 44 %.
+# Para apagarlo: FILTRO_DIARIO = False
+FILTRO_DIARIO, UMBRAL_DIARIO, UMBRAL_DIARIO_FUERTE, N_DIARIO = True, 12.0, 20.0, 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
 
@@ -51,6 +58,26 @@ def wr_4h(h1, t_cierre, n=N):
     return float(w.iloc[-1]) if len(w) else np.nan
 
 
+def wr_diario(h1, t_cierre, n=N_DIARIO):
+    """%R(10) del último día YA cerrado en t_cierre (velas diarias armadas con las de 1h, en UTC)."""
+    if h1 is None or h1.empty:
+        return np.nan
+    d1 = h1.resample("1D").agg(AGG).dropna()
+    w = pd.Series(wr(d1, n), index=d1.index + pd.Timedelta(days=1))
+    w = w[w.index <= pd.Timestamp(t_cierre)].dropna()
+    return float(w.iloc[-1]) if len(w) else np.nan
+
+
+def nivel_diario(dd, wd):
+    """📅 0 = el diario ya está agotado a favor (no entra) · 1 = pasa (nivel 12) · 2 = ⭐ fuerte (nivel 20)."""
+    if not FILTRO_DIARIO:
+        return 1
+    if wd is None or np.isnan(wd):
+        return 0
+    x = -wd if dd > 0 else wd + 100                        # distancia al extremo a favor
+    return 2 if x >= UMBRAL_DIARIO_FUERTE else 1 if x >= UMBRAL_DIARIO else 0
+
+
 def ok_4h(dd, w4):
     """🕐 El 4H acompaña: compra con %R 4H ≥ −30 · venta con %R 4H ≤ −70 (sin dato → no)."""
     if not FILTRO_4H:
@@ -64,7 +91,7 @@ def _extremo(dd, w):
     return (w >= ARRIBA) if dd < 0 else (w <= ABAJO)
 
 
-def toque_ahora(d, tend, w4_en=None):
+def toque_ahora(d, tend, w4_en=None, wd_en=None):
     """🟡 ¿La ÚLTIMA vela cerrada acaba de entrar al extremo a favor de la tendencia? → dirección o 0."""
     if tend == 0 or d is None or len(d) < N + 2:
         return 0
@@ -75,10 +102,12 @@ def toque_ahora(d, tend, w4_en=None):
         return 0
     if w4_en is not None and not ok_4h(tend, w4_en(d.index[-1] + (d.index[-1] - d.index[-2]))):
         return 0                                           # 🕐 el 4H no acompaña: ni siquiera "prepárate"
+    if wd_en is not None and not nivel_diario(tend, wd_en(d.index[-1] + (d.index[-1] - d.index[-2]))):
+        return 0                                           # 📅 el diario ya está agotado
     return tend
 
 
-def senal_ultima(d, tend_en, tpr=TPR, w4_en=None):
+def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None):
     """✅ Entrada en la ÚLTIMA vela cerrada: (d, sl, tp, extra) o None.
 
     tend_en(t) da la tendencia del 4H (+1/−1/0) en el momento del toque.
@@ -106,13 +135,17 @@ def senal_ultima(d, tend_en, tpr=TPR, w4_en=None):
                 continue                                         # la entrada es SOLO en la vela que completa todo
             if w4_en is not None and not ok_4h(dd, w4_en(d.index[j] + (d.index[j] - d.index[j - 1]))):
                 return None                                  # 🕐 el 4H no acompaña
+            niv = nivel_diario(dd, wd_en(d.index[j] + (d.index[j] - d.index[j - 1]))) if wd_en is not None else 1
+            if not niv:
+                return None                                  # 📅 el diario ya está agotado a favor
             ext = H[i - 13:j + 1].max() if dd < 0 else L[i - 13:j + 1].min()
             e = float(C[j])
             sl = float(ext - dd * 0.1 * a[j])
             r = (e - sl) * dd
             if not r > 0 or r > 4 * a[j]:
                 return None
-            return dd, sl, e + dd * tpr * r, dict(williams=True, t_toque=str(d.index[i]), wr=float(w[j]))
+            return dd, sl, e + dd * tpr * r, dict(williams=True, t_toque=str(d.index[i]), wr=float(w[j]),
+                                                     fuerte=niv == 2)
     return None
 
 
