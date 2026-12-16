@@ -948,9 +948,9 @@ def test_williams_30m_toque_y_giro():
     # 🔔 aviso al cruzar: bajista y el %R baja de −20 en la última vela
     assert wl.cruce_ahora(d, -1) == -1 and wl.cruce_ahora(d, 1) == 0 and wl.cruce_ahora(d.iloc[:52], -1) == 0
     assert "Bajó de −20" in wl.mensaje_cruce("Oro (XAU)", -1, "102.0")
-    rec = dict(n=40, p70=101.0, p50=100.0, p30=98.0, contra=103.0)
+    rec = dict(n=40, prom=99.5, p70=101.0, p50=100.0, p30=98.0, contra=103.0)
     mc = wl.mensaje_cruce("Oro (XAU)", -1, "102.0", rec)
-    assert "En promedio baja hasta: 100.0" in mc and "en contra hasta: 103.0" in mc
+    assert "En promedio baja hasta: 99.5" in mc and "en contra hasta: 103.0" in mc
     wl.REC_DETALLE = True
     mc = wl.mensaje_cruce("Oro (XAU)", -1, "102.0", rec)
     wl.REC_DETALLE = False
@@ -963,6 +963,7 @@ def test_williams_30m_toque_y_giro():
         assert r_ and wl.REC_MIN <= r_["n"] < 60
         assert (r_["p70"] - zr[-1]) * dd_ <= (r_["p50"] - zr[-1]) * dd_ <= (r_["p30"] - zr[-1]) * dd_
         assert (r_["contra"] - zr[-1]) * dd_ <= 0
+        assert abs(r_["prom"] - (r_["p70"] + r_["p50"] + r_["p30"]) / 3) < 1e-9
     assert wl.recorrido(dr.iloc[:100], -1) is None
     op3 = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, wr=dict(ops=True))
     assert "🧲 En nivel OPS" in bt.mensaje_entrada(bt.REGLAS["W30"], op3)
