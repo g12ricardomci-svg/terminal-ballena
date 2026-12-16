@@ -31,6 +31,15 @@ FILTRO_DIARIO, UMBRAL_DIARIO, UMBRAL_DIARIO_FUERTE, N_DIARIO = True, 12.0, 20.0,
 # 2 años de velas reales de 5m (KuCoin: BTC, ETH, oro PAXG), 30m con 4H + diario: +0,11R → +0,25R por op
 # (29 % → 33 % ganadoras; +0,26R y +0,25R en cada año). Sin dato de 5m → no entra. Para apagarlo: FILTRO_EMA5 = False
 FILTRO_EMA5, EMA5_N = True, 50
+# 🔔 Aviso al CRUZAR el nivel (pedido 16-dic: "envíame la señal cuando pase −20 con tendencia bajista y pase −80 con
+# tendencia alcista"): %R(14) 30m baja de −20 con tendencia bajista / sube de −80 con alcista. Usa los mismos filtros
+# de 4H y diario que la entrada (para no llenar el chat). La entrada ✅ sigue esperando vela de giro + EMA50 5m.
+AVISO_CRUCE = True
+# 🎯 OPS = Opening Price Strength [AlgoNorth] reconstruido: aperturas de cada media hora del día de Nueva York, con
+# puntaje = % de veces que el precio las respetó en los 60 días previos; se usan las 3 mejores del día. Si el extremo
+# del retroceso está a ≤ 0,5 ATR de una, la entrada lleva "🧲 En nivel OPS". 2 años reales (KuCoin BTC/ETH/oro, 30m):
+# +0,25R → +0,43R por op (37 % ganadoras, +0,43/+0,44R por año). Marca, no filtro. Para quitarla: MARCA_OPS = False
+MARCA_OPS, OPS_DIST_ATR, OPS_DIAS = True, 0.5, 60
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
 
@@ -94,6 +103,73 @@ def ema5_ok(d5, dd, t_cierre, n=EMA5_N):
         return False
     em = x.close.ewm(span=n, adjust=False).mean().iloc[-1]
     return bool(x.close.iloc[-1] >= em) if dd > 0 else bool(x.close.iloc[-1] <= em)
+
+
+def cruce_ahora(d, tend):
+    """🔔 ¿La ÚLTIMA vela cerrada cruzó −20 hacia abajo (bajista) o −80 hacia arriba (alcista)? → dirección o 0."""
+    if tend == 0 or d is None or len(d) < N + 2:
+        return 0
+    w = wr(d)
+    if np.isnan(w[-2]) or np.isnan(w[-1]):
+        return 0
+    if tend < 0 and w[-1] < ARRIBA <= w[-2]:
+        return -1
+    if tend > 0 and w[-1] > ABAJO >= w[-2]:
+        return 1
+    return 0
+
+
+def mensaje_cruce(mercado, dd, px):
+    return (f"🔔 WILLIAMS %R · {mercado} · 30m\n"
+            f"{'↗️ Subió de −80 · tendencia alcista' if dd > 0 else '↘️ Bajó de −20 · tendencia bajista'} ({px})\n"
+            f"Espera la vela de giro: te aviso.")
+
+
+def ops_niveles(d5, t, top=3, dias=OPS_DIAS):
+    """🎯 Las `top` aperturas de media hora (Nueva York) del día de t más respetadas en los `dias` previos."""
+    if d5 is None or len(d5) < 500:
+        return []
+    x = d5[d5.index < pd.Timestamp(t)]
+    ny = x.index.tz_convert("America/New_York")
+    dia = ny.normalize()
+    slot = ny.hour * 2 + ny.minute // 30
+    H, L, C, O = x.high.values, x.low.values, x.close.values, x.open.values
+    hoy = dia[-1]
+    resp, abiertas = {}, {}
+    for dd_, idx in pd.Series(np.arange(len(x))).groupby(dia).groups.items():
+        idx = np.asarray(idx)
+        sl = slot[idx]
+        for s_ in np.unique(sl):
+            k = idx[sl == s_]
+            lvl = O[k[0]]
+            if dd_ == hoy:
+                abiertas[s_] = lvl
+                continue
+            if (hoy - dd_).days > dias:
+                continue
+            resto = idx[idx > k[-1]]
+            if len(resto) < 6:
+                continue
+            lado = np.sign(C[k[-1]] - lvl)
+            if lado == 0:
+                continue
+            toca = np.where((L[resto] <= lvl) & (H[resto] >= lvl))[0]
+            if len(toca):
+                q = resto[toca[0]]
+                resp.setdefault(s_, []).append(float(np.sign(C[q] - lvl) == lado))
+    pts = sorted(((np.mean(v), s_) for s_, v in resp.items() if len(v) >= 10 and s_ in abiertas), reverse=True)
+    return [abiertas[s_] for _, s_ in pts[:top]]
+
+
+def cerca_ops(d5, t, extremo, atr):
+    """🎯 ¿El extremo del retroceso está a ≤ 0,5 ATR de un nivel OPS fuerte del día?"""
+    if not MARCA_OPS or not atr or np.isnan(atr):
+        return False
+    try:
+        niv = ops_niveles(d5, t)
+    except Exception:  # noqa: BLE001
+        return False
+    return any(abs(v - extremo) <= OPS_DIST_ATR * atr for v in niv)
 
 
 def ok_4h(dd, w4):
@@ -166,7 +242,7 @@ def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
             if not r > 0 or r > 4 * a[j]:
                 return None
             return dd, sl, e + dd * tpr * r, dict(williams=True, t_toque=str(d.index[i]), wr=float(w[j]),
-                                                     fuerte=niv == 2)
+                                                     fuerte=niv == 2, ext=float(ext), atr=float(a[j]))
     return None
 
 
