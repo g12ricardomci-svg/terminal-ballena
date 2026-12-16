@@ -1005,7 +1005,8 @@ def _mensaje_entrada(R, op):
     if R.get("grupo") == "williams":                    # corto y claro (pedido del usuario)
         return (f"✅ WILLIAMS %R · {op['m']} · 30m{' · ⭐ FUERTE' if (op.get('wr') or {}).get('fuerte') else ''}\n"
                 f"{lado} {_px(op['e'])}\n"
-                + ("🧲 En nivel OPS\n" if (op.get('wr') or {}).get('ops') else "") +
+                + ("🧲 En nivel OPS\n" if (op.get('wr') or {}).get('ops') else "")
+                + ("📏 Bollinger apretado\n" if (op.get('wr') or {}).get('bb') else "") +
                 f"🛑 SL {_px(op['sl'])}\n"
                 f"🎯 TP {_px(op['tp'])} (3R)\n"
                 f"Lote mínimo.")

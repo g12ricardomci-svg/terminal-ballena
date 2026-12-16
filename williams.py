@@ -40,6 +40,13 @@ AVISO_CRUCE = True
 # del retroceso está a ≤ 0,5 ATR de una, la entrada lleva "🧲 En nivel OPS". 2 años reales (KuCoin BTC/ETH/oro, 30m):
 # +0,25R → +0,43R por op (37 % ganadoras, +0,43/+0,44R por año). Marca, no filtro. Para quitarla: MARCA_OPS = False
 MARCA_OPS, OPS_DIST_ATR, OPS_DIAS = True, 0.5, 60
+# 📏 AYUDA Bollinger apretado (pedido 16-dic: "indicadores que sirvieran como ayuda, no como filtro"). Se revisaron
+# ~115 indicadores (clásicos, comunidad, familia Larry Williams, ATR) en 545 variantes con 2 años de velas reales
+# (KuCoin BTC/ETH/oro). La que mejor marca las buenas entradas en las 6 pruebas (30m y 15m, cada año y la jefa hoy):
+# ancho de Bollinger(20,2) ≤ 0,51 × su promedio de 100 velas (mercado comprimido). Jefa hoy 30m: con ayuda 43 %
+# ganadoras (+0,64R) vs 30 % (+0,13R) sin ella · 15m: 37 % (+0,36R) vs 30 % (+0,08R). Marca, no filtro.
+# Para quitarla: MARCA_BB = False
+MARCA_BB, BB_UMBRAL = True, 0.51
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
 
@@ -172,6 +179,16 @@ def cerca_ops(d5, t, extremo, atr):
     return any(abs(v - extremo) <= OPS_DIST_ATR * atr for v in niv)
 
 
+def bollinger_apretado(d, j=-1):
+    """📏 ¿El ancho de Bollinger(20,2) de la vela j está a ≤ 0,51 de su promedio de 100 velas?"""
+    if not MARCA_BB or d is None or len(d) < 125:
+        return False
+    ma, sd = d.close.rolling(20).mean(), d.close.rolling(20).std()
+    bw = 4 * sd / ma
+    x = (bw / bw.rolling(100).mean()).iloc[j]
+    return bool(x <= BB_UMBRAL) if not np.isnan(x) else False
+
+
 def ok_4h(dd, w4):
     """🕐 El 4H acompaña: compra con %R 4H ≥ −30 · venta con %R 4H ≤ −70 (sin dato → no)."""
     if not FILTRO_4H:
@@ -242,7 +259,8 @@ def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
             if not r > 0 or r > 4 * a[j]:
                 return None
             return dd, sl, e + dd * tpr * r, dict(williams=True, t_toque=str(d.index[i]), wr=float(w[j]),
-                                                     fuerte=niv == 2, ext=float(ext), atr=float(a[j]))
+                                                     fuerte=niv == 2, ext=float(ext), atr=float(a[j]),
+                                                     bb=bollinger_apretado(d, j))
     return None
 
 

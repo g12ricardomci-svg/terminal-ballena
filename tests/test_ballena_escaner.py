@@ -950,6 +950,12 @@ def test_williams_30m_toque_y_giro():
     assert "Bajó de −20" in wl.mensaje_cruce("Oro (XAU)", -1, "102.0")
     op3 = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, wr=dict(ops=True))
     assert "🧲 En nivel OPS" in bt.mensaje_entrada(bt.REGLAS["W30"], op3)
+    op4 = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, wr=dict(bb=True))
+    assert "📏 Bollinger apretado" in bt.mensaje_entrada(bt.REGLAS["W30"], op4)
+    ib = pd.date_range("2026-12-01", periods=300, freq="30min", tz="UTC")
+    ruido = np.r_[np.sin(np.arange(260)) * 3, np.sin(np.arange(40)) * 0.3] + 100      # se comprime al final
+    db = pd.DataFrame(dict(open=ruido, high=ruido + 0.1, low=ruido - 0.1, close=ruido), index=ib)
+    assert wl.bollinger_apretado(db) and not wl.bollinger_apretado(db, 200) and not wl.bollinger_apretado(db.iloc[:50])
     # 🧲 OPS: un nivel de apertura que el precio respeta todos los días
     i5 = pd.date_range("2026-11-01", periods=288 * 30, freq="5min", tz="UTC")
     ola = 100 + np.abs(np.sin(np.arange(len(i5)) * np.pi / 288)) * 2     # cada día sube desde 100 y vuelve a 100
