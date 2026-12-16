@@ -52,6 +52,9 @@ MARCA_BB, BB_UMBRAL = True, 0.51
 # 24 h siguientes (en ATR) y lo pasa a precios de hoy. Validado con 2 años reales (KuCoin): cuando dice 7/5/3 de 10,
 # llegó 68 % / 48 % / 29 %; y "en contra 5 de 10" se cumplió 50 %. Para quitarlo: RECORRIDO = False
 RECORRIDO, REC_VELAS, REC_MIN = True, 48, 30
+# Pedido 16-dic: "que tome los datos de siete días atrás". Validado 2 años: con 7 días (~19 cruces) llega al promedio
+# 48 % de las veces (con 60 días 50 %). REC_DIAS = None vuelve a usar todo el historial cargado.
+REC_DIAS, REC_MIN = 7, 8
 REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
@@ -140,7 +143,10 @@ def recorrido(d, dd):
     w, a = wr(d), _atr(d)
     H, L, C = d.high.values, d.low.values, d.close.values
     fav, con = [], []
+    desde = d.index[-1] - pd.Timedelta(days=REC_DIAS) if REC_DIAS else None
     for j in range(N + 1, len(d) - REC_VELAS - 1):        # solo cruces que ya cumplieron sus 24 h
+        if desde is not None and d.index[j] < desde:
+            continue
         if np.isnan(w[j - 1]) or np.isnan(w[j]) or not a[j] > 0:
             continue
         if (dd < 0 and w[j] < ARRIBA <= w[j - 1]) or (dd > 0 and w[j] > ABAJO >= w[j - 1]):

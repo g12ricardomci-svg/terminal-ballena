@@ -960,7 +960,7 @@ def test_williams_30m_toque_y_giro():
     dr = pd.DataFrame(dict(open=zr, high=zr + 0.4, low=zr - 0.4, close=zr), index=ir)
     for dd_ in (-1, 1):
         r_ = wl.recorrido(dr, dd_)
-        assert r_ and r_["n"] >= 30
+        assert r_ and wl.REC_MIN <= r_["n"] < 60
         assert (r_["p70"] - zr[-1]) * dd_ <= (r_["p50"] - zr[-1]) * dd_ <= (r_["p30"] - zr[-1]) * dd_
         assert (r_["contra"] - zr[-1]) * dd_ <= 0
     assert wl.recorrido(dr.iloc[:100], -1) is None
