@@ -96,6 +96,14 @@ REGLAS = {
     # TP 3R +0,21R/op (n=1.273); en contra del 4H pierde. Se mide en vivo con su marcador. Lote mínimo.
     "S2": dict(nom="🎯 2.º toque · estructura 15m · gatillo 3m · a favor del 4H", tipo="segundo_toque", tf="5m",
                avisar=True, grupo="segundo_toque", v=(3.0,)),
+    # 📉📈 WILLIAMS %R 30m a favor del 4H (pedido: "si el %R está en lo más alto y la tendencia bajista, señal; y al
+    # revés" · "intégralo al bot"). Aviso 🟡 al tocar el extremo; entrada ✅ al salir del extremo + vela de giro.
+    # Velas reales + spread: +0,29R/op con TP 3R (mitades +0,17/+0,46R). Solo 9 mercados (los 3 que perdían fuera).
+    # Reglas en williams.py. Mensajes cortos (pedido: "claro, no tanta letra"). Lote mínimo, se mide en vivo.
+    "W30": dict(nom="📉📈 Williams %R 30m · sale del extremo + vela de giro · a favor del 4H", tipo="williams",
+                tf="30m", avisar=True, grupo="williams", v=(3.0,),
+                mercados=("Oro (XAU)", "Ethereum", "Bitcoin", "NZD/USD", "AUD/USD", "EUR/USD", "S&P 500", "NASDAQ 100",
+                          "GBP/USD")),
     "A1": dict(nom="📈 Oro 1H · ADX a favor de la tendencia (aprobada, pasado lejano plano)", tipo="adx", tf="1h",
                avisar=True, grupo="adx", mercados=("Oro (XAU)",), v=(20.0, 2.0, 3.0)),
     # 🐘 VÉLEZ · VELA ELEFANTE (estudio_velez + estudio_confirmaciones, pedido del usuario 12-dic-2026: "activa los
@@ -940,6 +948,8 @@ def _espera_conf(op):
 
 def mensaje_entrada(R, op):
     txt = _mensaje_entrada(R, op)
+    if R.get("grupo") == "williams":
+        return txt                                     # corto: sin el texto de la vela
     return txt + (f"\n{op['vela']}" if op.get("vela") else "")
 
 
@@ -989,6 +999,12 @@ def _mensaje_entrada(R, op):
                 f"❌ Se anula si una vela de 15m cierra {'bajo' if op['d'] > 0 else 'sobre'} {_px(x.get('nivel', op['sl']))}\n"
                 f"📊 Datos reales (30 días, 18 mercados): +0,14R por op con TP 2R · +0,21R con TP 3R (1.273 ops).\n"
                 f"⚠️ Lote mínimo (1% o menos): habrá rachas de pérdidas.")
+    if R.get("grupo") == "williams":                    # corto y claro (pedido del usuario)
+        return (f"✅ WILLIAMS %R · {op['m']} · 30m\n"
+                f"{lado} {_px(op['e'])}\n"
+                f"🛑 SL {_px(op['sl'])}\n"
+                f"🎯 TP {_px(op['tp'])} (3R)\n"
+                f"Lote mínimo.")
     if R.get("grupo") == "adx":
         return (f"📈 ORO · 1H · ADX · REGLA APROBADA (examen ciego 2026: +0,62R por operación)\n"
                 f"📈 +DI {'sobre' if op['d'] > 0 else 'bajo'} −DI con ADX > 20 y subiendo · tendencia a favor en 1H, 4H y "
@@ -1104,6 +1120,9 @@ def mensaje_cierre(op, r, marcador_f6):
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP 3R' if ok else 'tocó el SL'} · "
                 f"{r:+.2f}R\n"
                 f"📊 Marcador 2.º TOQUE en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
+    if REGLAS.get(op.get("regla"), {}).get("grupo") == "williams":
+        return (f"{'✅ GANÓ' if ok else '❌ PERDIÓ'} · WILLIAMS %R · {op['m']} · {r:+.1f}R\n"
+                f"Marcador: {m['n']} ops · {m['total']:+.1f}R")
     if REGLAS.get(op.get("regla"), {}).get("grupo") == "adx":
         return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 📈 ORO ADX · 1H\n"
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
@@ -1386,6 +1405,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     dfs["5m"] = bd.solo_cerradas(bd.historial(clave, "5m"), "5m", ahora)
                 except Exception as ex5:  # noqa: BLE001
                     print(f"  ! 🏆 Torneo {nombre} 5m: {ex5}", flush=True)
+            if any(R.get("tipo") == "williams" for R in REGLAS.values()) and dfs.get("15m") is not None:
+                import williams as wl                     # 📉📈 30m armadas con las de 15m cerradas
+                dfs["30m"] = wl.velas_30m(dfs["15m"])
             if any(R.get("tipo") == "segundo_toque" for R in REGLAS.values()):
                 try:                                      # 🎯 velas de 3 minutos para el gatillo del 2.º toque
                     import segundo_toque as st2
@@ -1601,6 +1623,14 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                         s = None                           # ese gatillo de 3m ya se avisó
                     elif s:
                         est["s2_gatillos"][nombre] = s[3]["t_gatillo"]
+                elif R["tipo"] == "williams":
+                    import williams as wl
+                    import segundo_toque as st2
+                    tend = lambda t_: st2.tendencia_4h(h1, pd.Timestamp(t_) + pd.Timedelta(minutes=30))
+                    s = wl.senal_ultima(df, tend, R["v"][0])
+                    dt_ = wl.toque_ahora(df, tend(df.index[-1]))
+                    if not s and dt_ and R.get("avisar"):  # 🟡 tocó el extremo: aviso corto para prepararse
+                        enviar(wl.mensaje_preparate(nombre, dt_, _px(float(df.close.iloc[-1]))), mandar)
                 elif R["tipo"] == "adx":
                     s = senal_adx(df.iloc[-3000:], h1, R["v"])
                 elif R["tipo"] == "velez":
@@ -1629,6 +1659,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                                         vela=_vela(df, d), vh=float(df.high.iloc[-1]), vl=float(df.low.iloc[-1])))
             if extra and extra.get("segundo_toque"):    # 🎯 entra al cierre de la vela de 3m del gatillo
                 est["abiertas"][-1].update(e=extra["e"], s2=extra)
+            elif extra and extra.get("williams"):     # 📉📈 entra al cierre de la vela de giro (ya es la entrada)
+                est["abiertas"][-1].update(wr=extra)
             elif extra:
                 est["abiertas"][-1].update(crt=extra, vl=extra["ext"] if d > 0 else float(df.low.iloc[-1]),
                                            vh=extra["ext"] if d < 0 else float(df.high.iloc[-1]), conf=None)

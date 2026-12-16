@@ -252,6 +252,9 @@ def test_torneo_en_papel(monkeypatch):
         dict(e=float(dg.close.iloc[-1]), nivel=float(dg.close.iloc[-1]) * 0.985, ext=float(dg.close.iloc[-1]) * 1.01,
              zona=float(dg.close.iloc[-1]) * 0.998, tp2=float(dg.close.iloc[-1]) * 1.02, t_gatillo=str(dg.index[-1]),
              segundo_toque=True)))
+    import williams as wl
+    monkeypatch.setattr(wl, "senal_ultima", lambda d, tend, tpr=3.0: (
+        1, float(d.close.iloc[-1]) * 0.99, float(d.close.iloc[-1]) * 1.03, dict(williams=True)))
     monkeypatch.setattr(bt, "VELAS_AVISOS", False)
     monkeypatch.setattr(bt, "tend_triple", lambda df, h1: 1)
     monkeypatch.setattr(bt, "_diario_yf", lambda t: None)       # 💱 Forex diario: sin red en el test
@@ -331,6 +334,15 @@ def test_torneo_senales_reales_sin_error():
             m3 = velas(g.normal(0, 0.0005, 600))
             s = st.senal_ultima(m15, m3, h1, R["v"][0])
             assert s is None or (s[0] in (1, -1) and (s[2] - s[3]["e"]) * s[0] > 0)
+            continue
+        elif R["tipo"] == "williams":
+            import williams as wl
+            m30 = wl.velas_30m(velas(g.normal(0, 0.001, 3000)))
+            for fin in range(200, len(m30), 7):                  # muchas velas: ninguna revienta y las señales cuadran
+                d_ = m30.iloc[:fin]
+                s = wl.senal_ultima(d_, lambda t: 1 if fin % 2 else -1, R["v"][0])
+                assert s is None or (s[0] in (1, -1) and (s[2] - d_.close.iloc[-1]) * s[0] > 0
+                                     and (d_.close.iloc[-1] - s[1]) * s[0] > 0)
             continue
         elif R["tipo"] == "ibs_diario":
             s = bt.senal_ibs_diario(h1.resample("1D").agg({"open": "first", "high": "max", "low": "min",
@@ -904,3 +916,27 @@ def test_segundo_toque_indice_al_instante():
     assert abs(base - 280.0) < 1e-9 and x.index[-1] == i[-1]
     assert abs(x.close.iloc[-1] - (cash.close.iloc[-1] + 280.0)) < 1e-9
     assert st.unir_al_instante(fut, None)[0] is fut                  # sin índice: queda el futuro
+
+
+def test_williams_30m_toque_y_giro():
+    """📉 %R 30m: bajista → toca arriba (🟡 prepárate) → sale del extremo con vela de giro (✅ venta). Mensajes cortos."""
+    import williams as wl
+    import ballena_torneo as bt
+    i = pd.date_range("2026-12-10", periods=60, freq="30min", tz="UTC")
+    c = np.r_[np.linspace(110, 100, 50), [101.5, 103.0, 104.0, 102.0]]     # baja, rebota hasta arriba y gira
+    o = np.r_[c[0], c[:-1]]
+    d = pd.DataFrame(dict(open=o, close=c, high=np.maximum(o, c) + 0.2, low=np.minimum(o, c) - 0.2), index=i[:len(c)])
+    baja = lambda t: -1
+    assert wl.toque_ahora(d.iloc[:52], -1) == -1                            # 🟡 tocó el extremo de arriba
+    assert wl.senal_ultima(d.iloc[:53], baja) is None                       # aún en el extremo: no entra
+    s = wl.senal_ultima(d, baja)
+    assert s and s[0] == -1 and s[1] > d.high.iloc[-3] and s[2] < d.close.iloc[-1]
+    assert wl.senal_ultima(d, lambda t: 1) is None                          # contra la tendencia: nada
+    assert wl.senal_ultima(d, lambda t: 0) is None
+    op = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, vela="texto largo de vela")
+    txt = bt.mensaje_entrada(bt.REGLAS["W30"], op)
+    assert "WILLIAMS %R" in txt and "texto largo" not in txt and txt.count("\n") <= 5
+    assert "WILLIAMS %R" in wl.mensaje_preparate("Oro (XAU)", -1, "102.0")
+    v = wl.velas_30m(pd.DataFrame(dict(open=1.0, high=1.0, low=1.0, close=1.0),
+                                  index=pd.date_range("2026-12-10", periods=5, freq="15min", tz="UTC")))
+    assert len(v) == 2                                                      # la 30m a medias no cuenta

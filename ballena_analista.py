@@ -2520,7 +2520,7 @@ SOLO_OPERAR = True
 # SOLO llegan los mensajes de 🧭 F4 (entrada, ✔️ confirmación y cierre) y de 🎯 2.º TOQUE (entrada y cierre). Todo lo
 # demás se sigue calculando y queda en el registro, pero no se manda. Para volver a como estaba: SOLO_F4_Y_2TOQUE = False
 SOLO_F4_Y_2TOQUE = True
-AVISOS_PERMITIDOS = ("🧭 F4 ·", "✔️ F4 CONFIRMADO", "· F4 ·", "2.º TOQUE")
+AVISOS_PERMITIDOS = ("🧭 F4 ·", "✔️ F4 CONFIRMADO", "· F4 ·", "2.º TOQUE", "WILLIAMS %R")   # + %R 30m (pedido)
 
 
 def aviso_permitido(msg):
