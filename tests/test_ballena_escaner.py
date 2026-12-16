@@ -950,6 +950,10 @@ def test_williams_30m_toque_y_giro():
     assert "Bajó de −20" in wl.mensaje_cruce("Oro (XAU)", -1, "102.0")
     rec = dict(n=40, p70=101.0, p50=100.0, p30=98.0, contra=103.0)
     mc = wl.mensaje_cruce("Oro (XAU)", -1, "102.0", rec)
+    assert "En promedio baja hasta: 100.0" in mc and "en contra hasta: 103.0" in mc
+    wl.REC_DETALLE = True
+    mc = wl.mensaje_cruce("Oro (XAU)", -1, "102.0", rec)
+    wl.REC_DETALLE = False
     assert "7 de 10 → 101.0" in mc and "en contra hasta 103.0" in mc and "Últimos 40 cruces" in mc
     ir = pd.date_range("2026-10-01", periods=3000, freq="30min", tz="UTC")
     zr = 100 + np.cumsum(np.random.default_rng(3).normal(0, 0.5, 3000))
