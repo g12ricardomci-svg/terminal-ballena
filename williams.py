@@ -26,6 +26,11 @@ FILTRO_4H, UMBRAL_4H = True, 30.0
 #   nivel 12: 30m 61 % · 15m 47 % · 1h 43 % ganadoras · nivel 20: 30m 67 % · 15m 52 % · 1h 44 %.
 # Para apagarlo: FILTRO_DIARIO = False
 FILTRO_DIARIO, UMBRAL_DIARIO, UMBRAL_DIARIO_FUERTE, N_DIARIO = True, 12.0, 20.0, 10
+# 5️⃣ Confirmación en 5m (pedido 16-dic: "Añadir EMA50 5m", idea del modelo de 3 temporalidades). Al cierre de la
+# vela de entrada, la última vela de 5m cerrada debe estar del lado bueno de su EMA 50 (compra: cierre ≥ EMA50).
+# 2 años de velas reales de 5m (KuCoin: BTC, ETH, oro PAXG), 30m con 4H + diario: +0,11R → +0,25R por op
+# (29 % → 33 % ganadoras; +0,26R y +0,25R en cada año). Sin dato de 5m → no entra. Para apagarlo: FILTRO_EMA5 = False
+FILTRO_EMA5, EMA5_N = True, 50
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
 
@@ -78,6 +83,19 @@ def nivel_diario(dd, wd):
     return 2 if x >= UMBRAL_DIARIO_FUERTE else 1 if x >= UMBRAL_DIARIO else 0
 
 
+def ema5_ok(d5, dd, t_cierre, n=EMA5_N):
+    """5️⃣ ¿La última vela de 5m cerrada en t_cierre está del lado bueno de su EMA 50?"""
+    if not FILTRO_EMA5:
+        return True
+    if d5 is None or len(d5) < n + 5:
+        return False
+    x = d5[d5.index + pd.Timedelta(minutes=5) <= pd.Timestamp(t_cierre)]
+    if len(x) < n + 5:
+        return False
+    em = x.close.ewm(span=n, adjust=False).mean().iloc[-1]
+    return bool(x.close.iloc[-1] >= em) if dd > 0 else bool(x.close.iloc[-1] <= em)
+
+
 def ok_4h(dd, w4):
     """🕐 El 4H acompaña: compra con %R 4H ≥ −30 · venta con %R 4H ≤ −70 (sin dato → no)."""
     if not FILTRO_4H:
@@ -107,11 +125,12 @@ def toque_ahora(d, tend, w4_en=None, wd_en=None):
     return tend
 
 
-def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None):
+def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
     """✅ Entrada en la ÚLTIMA vela cerrada: (d, sl, tp, extra) o None.
 
     tend_en(t) da la tendencia del 4H (+1/−1/0) en el momento del toque.
     w4_en(t_cierre) da el %R del 4H (filtro 🕐); None = sin filtro.
+    wd_en(t_cierre) da el %R diario (filtro 📅) · e5_en(dd, t_cierre) confirma en 5m (filtro 5️⃣).
     """
     if d is None or len(d) < N + VENTANA + 3:
         return None
@@ -138,6 +157,8 @@ def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None):
             niv = nivel_diario(dd, wd_en(d.index[j] + (d.index[j] - d.index[j - 1]))) if wd_en is not None else 1
             if not niv:
                 return None                                  # 📅 el diario ya está agotado a favor
+            if e5_en is not None and not e5_en(dd, d.index[j] + (d.index[j] - d.index[j - 1])):
+                return None                                  # 5️⃣ el 5m no confirma (lado malo de la EMA 50)
             ext = H[i - 13:j + 1].max() if dd < 0 else L[i - 13:j + 1].min()
             e = float(C[j])
             sl = float(ext - dd * 0.1 * a[j])

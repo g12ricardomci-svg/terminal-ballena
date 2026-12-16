@@ -100,6 +100,7 @@ REGLAS = {
     # revés" · "intégralo al bot"). Aviso 🟡 al tocar el extremo; entrada ✅ al salir del extremo + vela de giro.
     # Velas reales + spread: +0,29R/op con TP 3R (mitades +0,17/+0,46R). Solo 9 mercados (los 3 que perdían fuera).
     # Reglas en williams.py. Mensajes cortos (pedido: "claro, no tanta letra"). Lote mínimo, se mide en vivo.
+    # 5️⃣ 16-dic: + confirmación con la EMA 50 de 5m (2 años de velas reales: +0,11R → +0,25R). Ver williams.py.
     # 📅 16-dic: + filtro del %R diario "no agotado" (nivel 12 pasa · nivel 20 = ⭐ FUERTE). Ver williams.py.
     # 🕐 16-dic: + filtro del %R en 4H (compra con 4H ≥ −30 · venta con 4H ≤ −70). Ver williams.py.
     "W30": dict(nom="📉📈 Williams %R 30m · sale del extremo + vela de giro · a favor del 4H · %R 4H a favor", tipo="williams",
@@ -1403,7 +1404,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 dfs["15m"] = bd.solo_cerradas(bd.historial(clave, "15m"), "15m", ahora)
             if (any(R.get("tf") == "5m" for R in REGLAS.values()) or (VELAS_AVISOS and "15m" in VELAS_AVISOS_TFS)
                     or any(isinstance(v, tuple) and v[0] == "5m" for v in CONFIRMA_REGLAS.values())
-                    or any(R.get("tipo") == "crt_rango" for R in REGLAS.values())):
+                    or any(R.get("tipo") in ("crt_rango", "williams") for R in REGLAS.values())):   # 5️⃣ Williams usa 5m
                 try:
                     dfs["5m"] = bd.solo_cerradas(bd.historial(clave, "5m"), "5m", ahora)
                 except Exception as ex5:  # noqa: BLE001
@@ -1632,7 +1633,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     tend = lambda t_: st2.tendencia_4h(h1, pd.Timestamp(t_) + pd.Timedelta(minutes=30))
                     w4 = lambda t_: wl.wr_4h(h1, t_)              # 🕐 filtro del %R en 4H
                     wd = lambda t_: wl.wr_diario(h1, t_)          # 📅 filtro del %R diario (nivel 12 · ⭐ 20)
-                    s = wl.senal_ultima(df, tend, R["v"][0], w4_en=w4, wd_en=wd)
+                    e5 = lambda dd_, t_: wl.ema5_ok(dfs.get("5m"), dd_, t_)   # 5️⃣ confirmación EMA 50 en 5m
+                    s = wl.senal_ultima(df, tend, R["v"][0], w4_en=w4, wd_en=wd, e5_en=e5)
                     dt_ = wl.toque_ahora(df, tend(df.index[-1]), w4_en=w4, wd_en=wd)
                     if not s and dt_ and R.get("avisar"):  # 🟡 tocó el extremo: aviso corto para prepararse
                         enviar(wl.mensaje_preparate(nombre, dt_, _px(float(df.close.iloc[-1]))), mandar)

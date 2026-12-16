@@ -945,6 +945,15 @@ def test_williams_30m_toque_y_giro():
     s20 = wl.senal_ultima(d, baja, w4_en=lambda t: -85.0, wd_en=lambda t: -50.0)
     assert s12 and not s12[3]["fuerte"] and s20 and s20[3]["fuerte"]
     assert [wl.nivel_diario(1, x) for x in (-5.0, -15.0, -40.0)] == [0, 1, 2]
+    # 5️⃣ confirmación EMA 50 en 5m
+    assert wl.senal_ultima(d, baja, e5_en=lambda dd_, t: False) is None
+    assert wl.senal_ultima(d, baja, e5_en=lambda dd_, t: dd_ == -1) is not None
+    i5 = pd.date_range("2026-12-10", periods=200, freq="5min", tz="UTC")
+    baja5 = pd.DataFrame(dict(open=0.0, high=0.0, low=0.0, close=np.linspace(110, 100, 200)), index=i5)
+    t_fin = i5[-1] + pd.Timedelta(minutes=5)
+    assert wl.ema5_ok(baja5, -1, t_fin) and not wl.ema5_ok(baja5, 1, t_fin)
+    assert not wl.ema5_ok(None, -1, t_fin) and not wl.ema5_ok(baja5.iloc[:30], -1, t_fin)
+    assert not wl.ema5_ok(baja5, -1, i5[40])                      # aún no hay 55 velas de 5m cerradas
     assert wl.toque_ahora(d.iloc[:52], -1, wd_en=lambda t: -97.0) == 0
     op2 = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, wr=dict(fuerte=True))
     assert "⭐ FUERTE" in bt.mensaje_entrada(bt.REGLAS["W30"], op2)
