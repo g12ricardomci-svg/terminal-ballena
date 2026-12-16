@@ -2520,7 +2520,15 @@ SOLO_OPERAR = True
 # SOLO llegan los mensajes de 🧭 F4 (entrada, ✔️ confirmación y cierre) y de 🎯 2.º TOQUE (entrada y cierre). Todo lo
 # demás se sigue calculando y queda en el registro, pero no se manda. Para volver a como estaba: SOLO_F4_Y_2TOQUE = False
 SOLO_F4_Y_2TOQUE = True
-AVISOS_PERMITIDOS = ("🧭 F4 ·", "✔️ F4 CONFIRMADO", "· F4 ·", "2.º TOQUE", "WILLIAMS %R")   # + %R 30m (pedido)
+# 16-dic-2026: "que solo lleguen los mensajes de William y cuáles más que son buenos" → se suman 📉📈 Williams %R 30m,
+# 🥇 Oro cansancio con Williams %R(10) (O2: aprobó 3 exámenes y sigue +0,19R/op en las dos mitades de oct→dic) y
+# ✅ F6 (+0,38R/op, positivo en las dos mitades). F4 (+0,31R) y 2.º toque (+0,21R) siguen.
+AVISOS_AMPLIOS = ("🧭 F4 ·", "✔️ F4 CONFIRMADO", "· F4 ·", "2.º TOQUE", "WILLIAMS %R", "Williams %R(10)",
+                  "✅ F6 ·", "· F6 ·")              # lista amplia (se guarda; para usarla: AVISOS_PERMITIDOS = AVISOS_AMPLIOS)
+AVISOS_WILLIAMS_Y_2TOQUE = ("WILLIAMS %R", "2.º TOQUE")
+# 16-dic: "solo deja William y vamos a perfeccionarla" → a Telegram SOLO llega 📉📈 Williams %R 30m.
+# Lo demás se sigue midiendo en papel. Para volver: AVISOS_PERMITIDOS = AVISOS_WILLIAMS_Y_2TOQUE (o AVISOS_AMPLIOS)
+AVISOS_PERMITIDOS = ("WILLIAMS %R",)
 
 
 def aviso_permitido(msg):

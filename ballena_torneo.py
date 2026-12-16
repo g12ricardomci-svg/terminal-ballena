@@ -1106,7 +1106,8 @@ def mensaje_cierre(op, r, marcador_f6):
                 f"{r:+.2f}R\n"
                 f"📊 Marcador FOREX en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
     if REGLAS.get(op.get("regla"), {}).get("grupo") == "oro":
-        return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 🥇 ORO cansancio · 15m\n"
+        gat_ = GATILLO.get(REGLAS.get(op.get("regla"), {}).get("v", ("",))[0], "")
+        return (f"{'✅ SE CUMPLIÓ' if ok else '❌ FALLÓ'} · 🥇 ORO cansancio · 15m{' · ' + gat_ if gat_ else ''}\n"
                 f"📍 {'COMPRA' if op['d'] > 0 else 'VENTA'} de {_px(op['e'])} · {'tocó el TP' if ok else 'tocó el SL'} · "
                 f"{r:+.2f}R\n"
                 f"📊 Marcador ORO en vivo: {m['n']} operaciones · gana {m['gana'] * 100:.0f}% · total {m['total']:+.1f}R")
