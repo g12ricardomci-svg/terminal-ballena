@@ -58,6 +58,9 @@ REC_DIAS, REC_MIN = 7, 8
 # Pedido 16-dic: "suma los tres niveles (7, 5 y 3 de 10) y saca el promedio". Validado 2 años con 7 días: llega
 # el 46 % de las veces (la mediana sola, 48 %). REC_PROMEDIO_3 = False vuelve a la mediana.
 REC_PROMEDIO_3 = True
+# Pedido 16-dic: "mídelo en distancia: cuánto % del precio baja desde que cruzó". True = cada cruce pasado se mide en
+# % de su precio y se aplica al precio de ahora; el mensaje muestra el % y el precio. False = en ATR (como antes).
+REC_EN_PCT = True
 REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
@@ -154,13 +157,15 @@ def recorrido(d, dd):
             continue
         if (dd < 0 and w[j] < ARRIBA <= w[j - 1]) or (dd > 0 and w[j] > ABAJO >= w[j - 1]):
             hi, lo = H[j + 1:j + 1 + REC_VELAS].max(), L[j + 1:j + 1 + REC_VELAS].min()
-            fav.append(((C[j] - lo) if dd < 0 else (hi - C[j])) / a[j])
-            con.append(((hi - C[j]) if dd < 0 else (C[j] - lo)) / a[j])
+            base = C[j] / 100 if REC_EN_PCT else a[j]          # en % del precio (o en ATR)
+            fav.append(((C[j] - lo) if dd < 0 else (hi - C[j])) / base)
+            con.append(((hi - C[j]) if dd < 0 else (C[j] - lo)) / base)
     if len(fav) < REC_MIN:
         return None
     q70, q50, q30 = np.quantile(fav, [0.3, 0.5, 0.7])
-    e, x = float(C[-1]), float(a[-1])
-    return dict(n=len(fav), prom=e + dd * (q70 + q50 + q30) / 3 * x, p70=e + dd * q70 * x, p50=e + dd * q50 * x, p30=e + dd * q30 * x,
+    e = float(C[-1]); x = e / 100 if REC_EN_PCT else float(a[-1])
+    return dict(n=len(fav), pct=(q70 + q50 + q30) / 3 * x / e * 100, pct_contra=float(np.median(con)) * x / e * 100,
+                prom=e + dd * (q70 + q50 + q30) / 3 * x, p70=e + dd * q70 * x, p50=e + dd * q50 * x, p30=e + dd * q30 * x,
                 contra=e - dd * float(np.median(con)) * x)
 
 
@@ -170,8 +175,11 @@ def mensaje_cruce(mercado, dd, px, rec=None, fmt=str):
     if rec:
         v = "subió" if dd > 0 else "bajó"
         if not REC_DETALLE:
-            return txt + (f"🎯 En promedio {'sube' if dd > 0 else 'baja'} hasta: {fmt(rec['prom'] if REC_PROMEDIO_3 and 'prom' in rec else rec['p50'])}\n"
-                          f"⚠️ Antes puede ir en contra hasta: {fmt(rec['contra'])}\n"
+            obj = rec['prom'] if REC_PROMEDIO_3 and 'prom' in rec else rec['p50']
+            pc = f" {rec['pct']:.1f} %".replace(".", ",") if "pct" in rec else ""
+            pcc = f" {rec['pct_contra']:.1f} %".replace(".", ",") if "pct_contra" in rec else ""
+            return txt + (f"🎯 En promedio {'sube' if dd > 0 else 'baja'}{pc} → {fmt(obj)}\n"
+                          f"⚠️ Antes puede ir en contra{pcc} → {fmt(rec['contra'])}\n"
                           "Espera la vela de giro: te aviso.")
         txt += (f"📐 Últimos {rec['n']} cruces, en 24 h {v}:\n"
                 f"• 7 de 10 → {fmt(rec['p70'])}\n• 5 de 10 → {fmt(rec['p50'])}\n• 3 de 10 → {fmt(rec['p30'])}\n"
