@@ -55,6 +55,9 @@ RECORRIDO, REC_VELAS, REC_MIN = True, 48, 30
 # Pedido 16-dic: "que tome los datos de siete días atrás". Validado 2 años: con 7 días (~19 cruces) llega al promedio
 # 48 % de las veces (con 60 días 50 %). REC_DIAS = None vuelve a usar todo el historial cargado.
 REC_DIAS, REC_MIN = 7, 8
+# Pedido 16-dic: "suma los tres niveles (7, 5 y 3 de 10) y saca el promedio". Validado 2 años con 7 días: llega
+# el 46 % de las veces (la mediana sola, 48 %). REC_PROMEDIO_3 = False vuelve a la mediana.
+REC_PROMEDIO_3 = True
 REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
@@ -157,7 +160,7 @@ def recorrido(d, dd):
         return None
     q70, q50, q30 = np.quantile(fav, [0.3, 0.5, 0.7])
     e, x = float(C[-1]), float(a[-1])
-    return dict(n=len(fav), p70=e + dd * q70 * x, p50=e + dd * q50 * x, p30=e + dd * q30 * x,
+    return dict(n=len(fav), prom=e + dd * (q70 + q50 + q30) / 3 * x, p70=e + dd * q70 * x, p50=e + dd * q50 * x, p30=e + dd * q30 * x,
                 contra=e - dd * float(np.median(con)) * x)
 
 
@@ -167,7 +170,7 @@ def mensaje_cruce(mercado, dd, px, rec=None, fmt=str):
     if rec:
         v = "subió" if dd > 0 else "bajó"
         if not REC_DETALLE:
-            return txt + (f"🎯 En promedio {'sube' if dd > 0 else 'baja'} hasta: {fmt(rec['p50'])}\n"
+            return txt + (f"🎯 En promedio {'sube' if dd > 0 else 'baja'} hasta: {fmt(rec['prom'] if REC_PROMEDIO_3 and 'prom' in rec else rec['p50'])}\n"
                           f"⚠️ Antes puede ir en contra hasta: {fmt(rec['contra'])}\n"
                           "Espera la vela de giro: te aviso.")
         txt += (f"📐 Últimos {rec['n']} cruces, en 24 h {v}:\n"
