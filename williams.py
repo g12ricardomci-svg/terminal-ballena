@@ -47,6 +47,11 @@ MARCA_OPS, OPS_DIST_ATR, OPS_DIAS = True, 0.5, 60
 # ganadoras (+0,64R) vs 30 % (+0,13R) sin ella · 15m: 37 % (+0,36R) vs 30 % (+0,08R). Marca, no filtro.
 # Para quitarla: MARCA_BB = False
 MARCA_BB, BB_UMBRAL = True, 0.51
+# 📐 RECORRIDO al cruzar −20/−80 (pedido 16-dic: "cuando cruza −20 dime según el comportamiento anterior hasta dónde baja").
+# Con los cruces del mismo tipo del historial (≈60 días de 30m) mide cuánto fue el precio a favor y en contra en las
+# 24 h siguientes (en ATR) y lo pasa a precios de hoy. Validado con 2 años reales (KuCoin): cuando dice 7/5/3 de 10,
+# llegó 68 % / 48 % / 29 %; y "en contra 5 de 10" se cumplió 50 %. Para quitarlo: RECORRIDO = False
+RECORRIDO, REC_VELAS, REC_MIN = True, 48, 30
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
 
@@ -126,10 +131,38 @@ def cruce_ahora(d, tend):
     return 0
 
 
-def mensaje_cruce(mercado, dd, px):
-    return (f"🔔 WILLIAMS %R · {mercado} · 30m\n"
-            f"{'↗️ Subió de −80 · tendencia alcista' if dd > 0 else '↘️ Bajó de −20 · tendencia bajista'} ({px})\n"
-            f"Espera la vela de giro: te aviso.")
+def recorrido(d, dd):
+    """📐 Tras los cruces anteriores del mismo tipo: precios a los que llegó a favor 7, 5 y 3 de cada 10 veces
+    (y en contra 5 de 10) en las 24 h siguientes, escalados al ATR de ahora. None si hay pocos cruces."""
+    if not RECORRIDO or d is None or len(d) < 200:
+        return None
+    w, a = wr(d), _atr(d)
+    H, L, C = d.high.values, d.low.values, d.close.values
+    fav, con = [], []
+    for j in range(N + 1, len(d) - REC_VELAS - 1):        # solo cruces que ya cumplieron sus 24 h
+        if np.isnan(w[j - 1]) or np.isnan(w[j]) or not a[j] > 0:
+            continue
+        if (dd < 0 and w[j] < ARRIBA <= w[j - 1]) or (dd > 0 and w[j] > ABAJO >= w[j - 1]):
+            hi, lo = H[j + 1:j + 1 + REC_VELAS].max(), L[j + 1:j + 1 + REC_VELAS].min()
+            fav.append(((C[j] - lo) if dd < 0 else (hi - C[j])) / a[j])
+            con.append(((hi - C[j]) if dd < 0 else (C[j] - lo)) / a[j])
+    if len(fav) < REC_MIN:
+        return None
+    q70, q50, q30 = np.quantile(fav, [0.3, 0.5, 0.7])
+    e, x = float(C[-1]), float(a[-1])
+    return dict(n=len(fav), p70=e + dd * q70 * x, p50=e + dd * q50 * x, p30=e + dd * q30 * x,
+                contra=e - dd * float(np.median(con)) * x)
+
+
+def mensaje_cruce(mercado, dd, px, rec=None, fmt=str):
+    txt = (f"🔔 WILLIAMS %R · {mercado} · 30m\n"
+           f"{'↗️ Subió de −80 · tendencia alcista' if dd > 0 else '↘️ Bajó de −20 · tendencia bajista'} ({px})\n")
+    if rec:
+        v = "subió" if dd > 0 else "bajó"
+        txt += (f"📐 Últimos {rec['n']} cruces, en 24 h {v}:\n"
+                f"• 7 de 10 → {fmt(rec['p70'])}\n• 5 de 10 → {fmt(rec['p50'])}\n• 3 de 10 → {fmt(rec['p30'])}\n"
+                f"⚠️ 5 de 10 antes fue en contra hasta {fmt(rec['contra'])}\n")
+    return txt + "Espera la vela de giro: te aviso."
 
 
 def ops_niveles(d5, t, top=3, dias=OPS_DIAS):

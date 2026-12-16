@@ -1644,7 +1644,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     tc_ = tend(df.index[-1])
                     dc_ = wl.cruce_ahora(df, tc_) if wl.AVISO_CRUCE else 0
                     if (not s and dc_ and R.get("avisar") and wl.ok_4h(dc_, w4(t_c)) and wl.nivel_diario(dc_, wd(t_c))):
-                        enviar(wl.mensaje_cruce(nombre, dc_, _px(float(df.close.iloc[-1]))), mandar)   # 🔔 cruzó
+                        enviar(wl.mensaje_cruce(nombre, dc_, _px(float(df.close.iloc[-1])), wl.recorrido(df, dc_), _px), mandar)   # 🔔 cruzó
                     if not s and dt_ and R.get("avisar"):  # 🟡 tocó el extremo: aviso corto para prepararse
                         enviar(wl.mensaje_preparate(nombre, dt_, _px(float(df.close.iloc[-1]))), mandar)
                 elif R["tipo"] == "adx":

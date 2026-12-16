@@ -948,6 +948,18 @@ def test_williams_30m_toque_y_giro():
     # 🔔 aviso al cruzar: bajista y el %R baja de −20 en la última vela
     assert wl.cruce_ahora(d, -1) == -1 and wl.cruce_ahora(d, 1) == 0 and wl.cruce_ahora(d.iloc[:52], -1) == 0
     assert "Bajó de −20" in wl.mensaje_cruce("Oro (XAU)", -1, "102.0")
+    rec = dict(n=40, p70=101.0, p50=100.0, p30=98.0, contra=103.0)
+    mc = wl.mensaje_cruce("Oro (XAU)", -1, "102.0", rec)
+    assert "7 de 10 → 101.0" in mc and "en contra hasta 103.0" in mc and "Últimos 40 cruces" in mc
+    ir = pd.date_range("2026-10-01", periods=3000, freq="30min", tz="UTC")
+    zr = 100 + np.cumsum(np.random.default_rng(3).normal(0, 0.5, 3000))
+    dr = pd.DataFrame(dict(open=zr, high=zr + 0.4, low=zr - 0.4, close=zr), index=ir)
+    for dd_ in (-1, 1):
+        r_ = wl.recorrido(dr, dd_)
+        assert r_ and r_["n"] >= 30
+        assert (r_["p70"] - zr[-1]) * dd_ <= (r_["p50"] - zr[-1]) * dd_ <= (r_["p30"] - zr[-1]) * dd_
+        assert (r_["contra"] - zr[-1]) * dd_ <= 0
+    assert wl.recorrido(dr.iloc[:100], -1) is None
     op3 = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, wr=dict(ops=True))
     assert "🧲 En nivel OPS" in bt.mensaje_entrada(bt.REGLAS["W30"], op3)
     op4 = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, wr=dict(bb=True))
