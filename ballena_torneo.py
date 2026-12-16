@@ -1005,6 +1005,7 @@ def _mensaje_entrada(R, op):
     if R.get("grupo") == "williams":                    # corto y claro (pedido del usuario)
         return (f"✅ WILLIAMS %R · {op['m']} · 30m{' · ⭐ FUERTE' if (op.get('wr') or {}).get('fuerte') else ''}\n"
                 f"{lado} {_px(op['e'])}\n"
+                + ("🧲 En nivel OPS\n" if (op.get('wr') or {}).get('ops') else "") +
                 f"🛑 SL {_px(op['sl'])}\n"
                 f"🎯 TP {_px(op['tp'])} (3R)\n"
                 f"Lote mínimo.")
@@ -1636,6 +1637,13 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     e5 = lambda dd_, t_: wl.ema5_ok(dfs.get("5m"), dd_, t_)   # 5️⃣ confirmación EMA 50 en 5m
                     s = wl.senal_ultima(df, tend, R["v"][0], w4_en=w4, wd_en=wd, e5_en=e5)
                     dt_ = wl.toque_ahora(df, tend(df.index[-1]), w4_en=w4, wd_en=wd)
+                    t_c = df.index[-1] + (df.index[-1] - df.index[-2])
+                    if s and s[3].get("ext") is not None:  # 🧲 ¿el extremo cayó sobre un nivel OPS fuerte?
+                        s[3]["ops"] = wl.cerca_ops(dfs.get("5m"), t_c, s[3]["ext"], s[3].get("atr"))
+                    tc_ = tend(df.index[-1])
+                    dc_ = wl.cruce_ahora(df, tc_) if wl.AVISO_CRUCE else 0
+                    if (not s and dc_ and R.get("avisar") and wl.ok_4h(dc_, w4(t_c)) and wl.nivel_diario(dc_, wd(t_c))):
+                        enviar(wl.mensaje_cruce(nombre, dc_, _px(float(df.close.iloc[-1]))), mandar)   # 🔔 cruzó
                     if not s and dt_ and R.get("avisar"):  # 🟡 tocó el extremo: aviso corto para prepararse
                         enviar(wl.mensaje_preparate(nombre, dt_, _px(float(df.close.iloc[-1]))), mandar)
                 elif R["tipo"] == "adx":

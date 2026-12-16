@@ -945,6 +945,17 @@ def test_williams_30m_toque_y_giro():
     s20 = wl.senal_ultima(d, baja, w4_en=lambda t: -85.0, wd_en=lambda t: -50.0)
     assert s12 and not s12[3]["fuerte"] and s20 and s20[3]["fuerte"]
     assert [wl.nivel_diario(1, x) for x in (-5.0, -15.0, -40.0)] == [0, 1, 2]
+    # 🔔 aviso al cruzar: bajista y el %R baja de −20 en la última vela
+    assert wl.cruce_ahora(d, -1) == -1 and wl.cruce_ahora(d, 1) == 0 and wl.cruce_ahora(d.iloc[:52], -1) == 0
+    assert "Bajó de −20" in wl.mensaje_cruce("Oro (XAU)", -1, "102.0")
+    op3 = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=94.5, wr=dict(ops=True))
+    assert "🧲 En nivel OPS" in bt.mensaje_entrada(bt.REGLAS["W30"], op3)
+    # 🧲 OPS: un nivel de apertura que el precio respeta todos los días
+    i5 = pd.date_range("2026-11-01", periods=288 * 30, freq="5min", tz="UTC")
+    ola = 100 + np.abs(np.sin(np.arange(len(i5)) * np.pi / 288)) * 2     # cada día sube desde 100 y vuelve a 100
+    d5 = pd.DataFrame(dict(open=ola, high=ola + 0.05, low=ola - 0.05, close=ola), index=i5)
+    niv = wl.ops_niveles(d5, i5[-1])
+    assert 1 <= len(niv) <= 3 and wl.cerca_ops(d5, i5[-1], niv[0] + 0.1, 1.0) and not wl.cerca_ops(d5, i5[-1], niv[0] + 5, 1.0)
     # 5️⃣ confirmación EMA 50 en 5m
     assert wl.senal_ultima(d, baja, e5_en=lambda dd_, t: False) is None
     assert wl.senal_ultima(d, baja, e5_en=lambda dd_, t: dd_ == -1) is not None
