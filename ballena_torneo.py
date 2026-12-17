@@ -1007,6 +1007,7 @@ def _mensaje_entrada(R, op):
                 f"{lado} {_px(op['e'])}\n"
                 + ("🧲 En nivel OPS\n" if (op.get('wr') or {}).get('ops') else "")
                 + ("📏 Bollinger apretado\n" if (op.get('wr') or {}).get('bb') else "")
+                + (("〰️ Doble suelo (W)\n" if op['d'] > 0 else "〰️ Doble techo (M)\n") if (op.get('wr') or {}).get('wm') else "")
                 + (f"🔵 Rechazó el número redondo {_px(op['wr']['redondo'])}\n" if (op.get('wr') or {}).get('redondo') is not None else "") +
                 f"🛑 SL {_px(op['sl'])}\n"
                 + (f"🎯 TP DOL {_px(op['tp'])}\n" if (op.get('wr') or {}).get('dol') else f"🎯 TP {_px(op['tp'])} (3R)\n")

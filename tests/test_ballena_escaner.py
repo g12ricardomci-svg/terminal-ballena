@@ -943,6 +943,17 @@ def test_williams_30m_toque_y_giro():
     assert s[3].get("dol") in (True, False)
     op_d = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=95.0, wr=dict(dol=True))
     assert "🎯 TP DOL 95" in bt.mensaje_entrada(bt.REGLAS["W30"], op_d)
+    # 〰️ W / M: el extremo repite un suelo/techo anterior a la misma altura
+    iw = pd.date_range("2026-12-01", periods=88, freq="30min", tz="UTC")
+    cw = np.r_[np.linspace(110, 100, 60), np.linspace(100, 104, 10), np.linspace(104, 100.1, 10), np.linspace(100.1, 102, 8)]
+    dw = pd.DataFrame(dict(open=cw, close=cw, high=cw + 0.3, low=cw - 0.3), index=iw)
+    assert wl.doble_wm(dw, 1, -1) is True                                  # dos suelos ~100 → W
+    assert wl.doble_wm(dw, -1, -1) is False                                # no hay M arriba
+    cw2 = np.r_[np.linspace(110, 100, 60), np.linspace(100, 104, 10), np.linspace(104, 96, 10), np.linspace(96, 98, 8)]
+    dw2 = pd.DataFrame(dict(open=cw2, close=cw2, high=cw2 + 0.3, low=cw2 - 0.3), index=iw)
+    assert wl.doble_wm(dw2, 1, -1) is False                                # el 2.º suelo quedó muy abajo → no es W
+    op_w = dict(m="Oro (XAU)", d=1, e=101.0, sl=99.5, tp=105.0, wr=dict(wm=True))
+    assert "〰️ Doble suelo (W)" in bt.mensaje_entrada(bt.REGLAS["W30"], op_w)
     # 🔵 número redondo: la mecha atravesó el redondo y volvió (marca de ayuda)
     assert wl.redondo("Oro (XAU)", -1, 3712.0, 3695.0) == 3700.0             # venta: subió a 3712 y volvió bajo 3700
     assert wl.redondo("Oro (XAU)", -1, 3698.0, 3690.0) is None               # no llegó al 3700
