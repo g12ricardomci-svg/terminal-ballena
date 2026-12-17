@@ -263,7 +263,7 @@ def test_torneo_en_papel(monkeypatch):
               rng=np.random.default_rng(1))
     envia = lambda m, mandar=True: msgs.append(m)
     n = bt.ronda(mem, envia, ahora=pd.Timestamp("2026-12-10 10:00", tz="UTC"), **kw)
-    assert n == len(bt.REGLAS) - 1                              # una operación de papel por regla (X1 va aparte)
+    assert n == len(bt.REGLAS) - 2                              # una operación de papel por regla (X1 va aparte; 🧪 W30P no mira el oro)
     assert sum("REGLA VALIDADA" in m and "F6" in m and "SL" in m and "TP" in m for m in msgs) == 1   # ✅ F6 avisa de verdad
     assert sum("ORO" in m and "REGLA VALIDADA" in m for m in msgs) == 1    # 🥇 tres gatillos a la vez → UN solo aviso
     assert sum("ORO · 1H · ADX" in m and "SL" in m and "TP" in m for m in msgs) == 1   # 📈 A1 avisa aparte
@@ -1083,3 +1083,11 @@ def test_williams_tendencia_4h_y_diario():
         assert wl.tendencia(h2, t) == -1                       # apagado: vuelve a solo 4H
     finally:
         wl.TEND_DIARIO = viejo
+
+
+def test_williams_prueba_9_mercados_silencio():
+    """🧪 W30P: Williams en 9 mercados nuevos, en papel y SIN avisar."""
+    import ballena_torneo as bt
+    R = bt.REGLAS["W30P"]
+    assert R["avisar"] is False and R["tipo"] == "williams" and R["grupo"] != "williams"
+    assert len(R["mercados"]) == 9 and not set(R["mercados"]) & set(bt.REGLAS["W30"]["mercados"])
