@@ -1008,8 +1008,8 @@ def _mensaje_entrada(R, op):
                 + ("🧲 En nivel OPS\n" if (op.get('wr') or {}).get('ops') else "")
                 + ("📏 Bollinger apretado\n" if (op.get('wr') or {}).get('bb') else "") +
                 f"🛑 SL {_px(op['sl'])}\n"
-                f"🎯 TP {_px(op['tp'])} (3R)\n"
-                f"Lote mínimo.")
+                + (f"🎯 TP DOL {_px(op['tp'])}\n" if (op.get('wr') or {}).get('dol') else f"🎯 TP {_px(op['tp'])} (3R)\n")
+                + "Lote mínimo.")
     if R.get("grupo") == "adx":
         return (f"📈 ORO · 1H · ADX · REGLA APROBADA (examen ciego 2026: +0,62R por operación)\n"
                 f"📈 +DI {'sobre' if op['d'] > 0 else 'bajo'} −DI con ADX > 20 y subiendo · tendencia a favor en 1H, 4H y "
