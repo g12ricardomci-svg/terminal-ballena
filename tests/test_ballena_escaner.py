@@ -1154,3 +1154,20 @@ def test_williams_tope_riesgo_usd():
 def test_williams_plan_limpio_tp3r_y_suelo_sl():
     import williams as wl
     assert wl.TP_DOL is False and wl.SL_MIN_ATR == 0.5
+
+
+def test_williams_precio_vantage_indices(monkeypatch):
+    """🏦 Índices: los avisos de Williams dan el precio de Vantage (contado) y no el del futuro."""
+    import time
+    import williams as wl
+    import ballena_torneo as bt
+    monkeypatch.setattr(wl, "BASE_VANTAGE", True)
+    monkeypatch.setitem(wl._BASE, "S&P 500", (time.time(), -60.0))
+    op = dict(m="S&P 500", d=-1, e=7035.25, sl=7060.75, tp=6958.75, wr={})
+    txt = bt.mensaje_entrada({"grupo": "williams"}, op)
+    assert "VENTA 6,975.25" in txt and "SL 7,000.75" in txt and "TP 6,898.75" in txt and "🏦 Precios de Vantage" in txt
+    assert "7,058.00 en Vantage" in wl.mensaje_preparate("S&P 500", -1, "7,118.00")
+    assert wl.a_vantage("Oro (XAU)", 2000.0) == 2000.0          # lo que no es índice de futuro, igual
+    monkeypatch.setattr(wl, "BASE_VANTAGE", False)
+    txt = bt.mensaje_entrada({"grupo": "williams"}, op)
+    assert "VENTA 7,035.25" in txt and "🏦" not in txt
