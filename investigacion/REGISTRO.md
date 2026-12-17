@@ -163,3 +163,14 @@ Archivos: `investigacion/revision_aronson_criterios.md`, `investigacion/revision
   barrido y volumen fuera de la regla, enseñanza dic-2024→dic-2026 / examen Binance 2019→nov-2024 BTC/ETH una sola vez,
   revisión a ciegas 10 de la regla + 10 al azar, umbral p99 contra rival en su terreno + 5 requisitos, oro sin examen).
 - Riesgo con 0,01 lote (1 ATR, mediana 60 días): oro 5m $3,2 · 30m $10,2 · BTC 5m $1,1 · 30m $3,1.
+
+## 17-dic-2026 · Revisión visual a ciegas: regla "inicio de tendencia" v1 (13 casos)
+`investigacion/casos_inicio_*.png`. Regla congelada en scratchpad/aronson_crit/regla_v1.py (Aronson corrigió antes un
+fallo: el retroceso se medía desde el final del impulso y hacía entrar tarde).
+La dueña: "Ahora sí, están correctas, esa es la forma correcta". Marcó los 13 como buenos:
+- los 10 que la regla acepta: 10/10 (umbral ≥ 7/10) ✅;
+- los 3 que la regla rechaza (5: cerró de vuelta dentro del rango · 6: impulso flojo · 9: retroceso hondo) también le
+  parecieron buenos → la regla es más estricta que su ojo en esos 3 pasos. Se mantiene la regla (más estricta = más
+  segura); no se afloja sin prerregistro.
+Pendiente de Prado: la comparación con 10 casos al azar no se hizo en esta tanda.
+Siguiente paso: prerregistro y examen único con datos nunca usados (Binance BTC/ETH 2019 → nov-2024).
