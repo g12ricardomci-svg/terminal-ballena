@@ -1633,7 +1633,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 elif R["tipo"] == "williams":
                     import williams as wl
                     import segundo_toque as st2
-                    tend = lambda t_: st2.tendencia_4h(h1, pd.Timestamp(t_) + pd.Timedelta(minutes=30))
+                    ed_ = wl.estado_diario(h1)                    # 📆 tendencia del día (una vez por ronda)
+                    tend = lambda t_: wl.tendencia(h1, t_, ed_)   # 4H + diario en la misma dirección
                     w4 = lambda t_: wl.wr_4h(h1, t_)              # 🕐 filtro del %R en 4H
                     wd = lambda t_: wl.wr_diario(h1, t_)          # 📅 filtro del %R diario (nivel 12 · ⭐ 20)
                     e5 = lambda dd_, t_: wl.ema5_ok(dfs.get("5m"), dd_, t_)   # 5️⃣ confirmación EMA 50 en 5m

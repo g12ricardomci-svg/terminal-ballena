@@ -71,6 +71,10 @@ TP_DOL, DOL_VELAS, DOL_PIVOTE, DOL_MIN_R = True, 50, 5, 0.5
 # NO quita señales: apertura del día de Nueva York (Power of 3), vela de 4H que barrió la anterior (CRT/manipulación)
 # y objetivo diario pendiente (continuación) o ya cumplido (ojo reversión). Para quitarla: LECTURA = False
 LECTURA = True
+# 📆 Tendencia 4H + diario: Williams solo opera cuando la tendencia del 4H y la del DÍA van para el mismo lado
+#    (2 años reales BTC/ETH/oro, 30m: solo 4H +0,36R · 43 % · 0,8/sem; 4H+diario +0,61R · 45 % · 0,4/sem;
+#    positivo los 2 años y los 3 mercados). False = vuelve a solo 4H.
+TEND_DIARIO = True
 REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
@@ -102,6 +106,27 @@ def wr_4h(h1, t_cierre, n=N):
     w = pd.Series(wr(d4, n), index=d4.index + pd.Timedelta(hours=4))     # índice = hora de cierre
     w = w[w.index <= pd.Timestamp(t_cierre)].dropna()
     return float(w.iloc[-1]) if len(w) else np.nan
+
+
+def estado_diario(h1):
+    """Tendencia (+1/−1/0) de cada vela diaria (UTC, armada con las de 1h), con la misma regla del 4H."""
+    import segundo_toque as st2
+    if h1 is None or h1.empty:
+        return pd.Series(dtype=int)
+    return st2._estado(h1.resample("1D").agg(AGG).dropna())
+
+
+def tendencia(h1, t, ed=None):
+    """La tendencia que usa Williams en la vela que empieza en t (30m): la del 4H, y si TEND_DIARIO,
+    solo cuando el último día YA cerrado va en la misma dirección (si no, 0 = no opera)."""
+    import segundo_toque as st2
+    t = pd.Timestamp(t) + pd.Timedelta(minutes=30)
+    t4 = st2.tendencia_4h(h1, t)
+    if not TEND_DIARIO or not t4:
+        return t4
+    ed = estado_diario(h1) if ed is None else ed
+    ed = ed[ed.index < t.floor("1D")]
+    return t4 if len(ed) and int(ed.iloc[-1]) == t4 else 0
 
 
 def wr_diario(h1, t_cierre, n=N_DIARIO):
