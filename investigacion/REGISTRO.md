@@ -19,11 +19,16 @@ Base: Williams %R(14) 30m a favor de 4H + diario. Datos: 2 años de velas 5m rea
 | 3 tipos de rompimiento (Pau) | Respeta la estructura +0,98R (n=64) · falso rompimiento −0,55R (n=8) | ❌ Sin cambios (muestra pequeña) |
 | Order block / origen del impulso (Pau) | No mejora: no llegó +0,93R · tocó +0,85R | ❌ |
 | "Recovery" / promediar en contra | Prohibido por las reglas | ⛔ Nunca |
-| Carrera contra el azar (2 años) | William +0,87R (n=87) vs azar con mismo terreno y gestión +0,69R (azar ≥ William 29 %); azar sin tendencia +0,21R | La ventaja está sobre todo en el terreno y la gestión |
-| Examen sorpresa (18 mercados, 2-nov→17-dic-2026) | William +0,63R (n=19) vs azar +0,04R (azar ≥ William 8,7 %) | Pendiente de la auditoría de Prado |
+| Carrera contra el azar (2 años) | William +0,87R (n=87) vs azar con mismo terreno y gestión +0,69R (azar ≥ William 29 %); azar sin tendencia +0,21R | ⚠️ Prado RECHAZA: había 11 entradas duplicadas (mismo mercado y hora). Sin duplicados William +0,68R (n=76) vs azar +0,73R → la entrada aún no supera al azar |
+| Examen sorpresa (18 mercados, 2-nov→17-dic-2026) | William +0,63R (n=19) vs azar +0,04R (azar ≥ William 8,7 %) | Prado: acepta con reservas. IC95 [−0,02, +1,21]; depende de 2-3 operaciones y las fechas se solapan con KuCoin (solo los 9 mercados nuevos son fuera de muestra) |
 | Gestión: breakeven 1R / 50 % en 1R / TP 2R (Aronson, prerregistrado) | Ninguna mejora: −0,38 a −0,43R vs DOL en los 2 años; breakeven año 2 = 0R | ❌ Se queda el TP en el DOL |
 
 ## Riesgo real con cuenta de $10 (lote mínimo 0,01; contratos estándar, SIN CONFIRMAR con Vantage)
 SL típico de William en 30m (mediana de los últimos 60 días) → $ en juego con 0,01 lote:
 Oro ≈ $22,6 · BTC ≈ $5,9 · NASDAQ ≈ $1,7 · GBP ≈ $1,4 · EUR ≈ $1,3 · AUD ≈ $1,1 · NZD ≈ $0,9 · S&P ≈ $0,3 · ETH ≈ $0,2.
 Con $10, el 1 % son $0,10: solo ETH y S&P se acercan. Se comprueba con `herramientas/cuanto_arriesgar.py`.
+
+## Avisos de la auditoría (Prado, 17-dic-2026)
+- Los estudios hechos con `w_comp.py` cuentan algunas entradas 2-3 veces (mismo mercado y hora); casi todas eran ganadoras grandes. Las cifras de arriba basadas en esos datos están algo infladas.
+- Los filtros se eligieron con los mismos 2 años de datos (más de 60 pruebas): riesgo de sobreajuste. Falta un examen de verdad fuera de muestra (señales en vivo desde hoy).
+- El +0,7R medio se apoya en pocas operaciones de +9/+10R en oro (PAXG, no el CFD de Vantage). La mediana por operación es −1R.
