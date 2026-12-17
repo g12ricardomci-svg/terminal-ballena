@@ -1006,7 +1006,8 @@ def _mensaje_entrada(R, op):
         return (f"✅ WILLIAMS %R · {op['m']} · 30m{' · ⭐ FUERTE' if (op.get('wr') or {}).get('fuerte') else ''}\n"
                 f"{lado} {_px(op['e'])}\n"
                 + ("🧲 En nivel OPS\n" if (op.get('wr') or {}).get('ops') else "")
-                + ("📏 Bollinger apretado\n" if (op.get('wr') or {}).get('bb') else "") +
+                + ("📏 Bollinger apretado\n" if (op.get('wr') or {}).get('bb') else "")
+                + (f"🔵 Rechazó el número redondo {_px(op['wr']['redondo'])}\n" if (op.get('wr') or {}).get('redondo') is not None else "") +
                 f"🛑 SL {_px(op['sl'])}\n"
                 + (f"🎯 TP DOL {_px(op['tp'])}\n" if (op.get('wr') or {}).get('dol') else f"🎯 TP {_px(op['tp'])} (3R)\n")
                 + "Lote mínimo."
@@ -1643,6 +1644,7 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     t_c = df.index[-1] + (df.index[-1] - df.index[-2])
                     if s:                                  # 📖 lectura del gráfico (solo informa)
                         s[3]["lec"] = wl.lectura(df, s[0])
+                        s[3]["redondo"] = wl.redondo(nombre, s[0], s[3].get("ext"), float(df.close.iloc[-1]))  # 🔵
                     if s and s[3].get("ext") is not None:  # 🧲 ¿el extremo cayó sobre un nivel OPS fuerte?
                         s[3]["ops"] = wl.cerca_ops(dfs.get("5m"), t_c, s[3]["ext"], s[3].get("atr"))
                     tc_ = tend(df.index[-1])
