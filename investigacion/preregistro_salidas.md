@@ -44,3 +44,15 @@ Las 11 salidas se miden con todas las entradas y solo con las que van a favor de
 6. n ≥ 300.
 
 **Si nada aprueba:** se dice así y se archiva. No se añaden salidas nuevas después de ver los números.
+
+## Añadido (17-dic-2026, antes de ver ningún resultado de este estudio)
+Pedido de la dueña, a raíz del video de Orion One. Se añade una salida:
+
+12. **TP escalonado:**
+    - el 50 % se cierra en TP 1R;
+    - el 30 % en TP 2R;
+    - el 20 % restante sigue con stop móvil (cada +1R, el SL sube 1R).
+    - Al llegar a +1R, el SL de lo que queda pasa a la entrada.
+    - El resultado es la media ponderada en R.
+
+Con ella hay 24 pruebas. El listón no cambia: p ≥ 99,8 y el resto de condiciones.
