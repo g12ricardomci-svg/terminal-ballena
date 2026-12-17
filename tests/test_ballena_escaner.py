@@ -1031,3 +1031,30 @@ def test_williams_30m_toque_y_giro():
     v = wl.velas_30m(pd.DataFrame(dict(open=1.0, high=1.0, low=1.0, close=1.0),
                                   index=pd.date_range("2026-12-10", periods=5, freq="15min", tz="UTC")))
     assert len(v) == 2                                                      # la 30m a medias no cuenta
+
+
+def test_williams_tendencia_4h_y_diario():
+    """📆 Williams opera solo si la tendencia del 4H y la del día coinciden (TEND_DIARIO)."""
+    import numpy as np
+    import pandas as pd
+    import segundo_toque as st2
+    import williams as wl
+    idx = pd.date_range("2025-01-01", periods=24 * 300, freq="1h", tz="UTC")
+    c = 100 + np.arange(len(idx)) * 0.05                       # sube 300 días seguidos
+    h1 = pd.DataFrame({"open": c, "high": c + 0.2, "low": c - 0.2, "close": c}, index=idx)
+    t = idx[-1]
+    assert st2.tendencia_4h(h1, t + pd.Timedelta(minutes=30)) == 1
+    assert wl.tendencia(h1, t) == 1                            # 4H y día al alza → compra
+    assert wl.tendencia(h1, t, wl.estado_diario(h1)) == 1
+    c2 = c.copy()
+    c2[-24 * 6:] = c[-24 * 6] - np.arange(24 * 6) * 0.4         # últimos 6 días: cae fuerte (4H baja, el día aún sube)
+    h2 = h1.assign(open=c2, high=c2 + 0.2, low=c2 - 0.2, close=c2)
+    t4 = st2.tendencia_4h(h2, t + pd.Timedelta(minutes=30))
+    assert t4 == -1 and int(wl.estado_diario(h2).iloc[-2]) == 1
+    assert wl.tendencia(h2, t) == 0                            # no coinciden → no opera
+    viejo = wl.TEND_DIARIO
+    try:
+        wl.TEND_DIARIO = False
+        assert wl.tendencia(h2, t) == -1                       # apagado: vuelve a solo 4H
+    finally:
+        wl.TEND_DIARIO = viejo
