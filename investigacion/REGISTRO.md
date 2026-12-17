@@ -183,3 +183,29 @@ PAXG ago-2020→nov-2024, días laborables, spread incluido, una posición por m
 - Contra el azar en su propio retroceso (Rival A): p13 → PEOR que entrar al azar. 17 de 18 variantes de sensibilidad negativas.
 - Rival B: no válido (miraba al futuro); Prado lo redefinirá.
 Veredicto según prerregistro: SUSPENDE en cripto. Parte 2 (forex, índices, XAU con Dukascopy) en curso.
+
+## 17-dic-2026 · Las 3 preguntas del video (ventaja o suerte, peor racha, auditor a ciegas) — William actual
+
+Lista: 68 operaciones cerradas del William del bot (terreno mayor), sin los duplicados de Yahoo en BTC y ETH. Van de abr-2025 a dic-2026.
+
+1. **¿Ventaja o suerte?** Sin ventaja, el acierto sería del 25 %, justo el empate con TP 3R.
+   - Todo el periodo: +20R, 22/68 aciertos (32 %). Sacar esto por suerte pasaría unas **11 de cada 100** veces (binomial; con bootstrap centrado, 12).
+   - Antes del corte: +24R en 28 ops, **1 de cada 100**. Pero es el tramo donde se ajustó la regla.
+   - Examen (desde el 6-feb): −4R en 40 ops, 22 % de aciertos, **70 de cada 100**. En datos nuevos no se distingue del azar.
+   - Restando el spread en R (de media 0,045R por op), el total queda en +17R y el examen en −0,15R por op.
+2. **Peor racha** (orden barajado 1.000 veces):
+
+   | | Caída real | Mediana | Peor 5 % | Arriesgando 1 %, peor 5 % |
+   |---|---|---|---|---|
+   | Todo el periodo | 11R | 9R | **16R** | ≈ 14 % de la cuenta |
+   | Solo examen | | | 17R | ≈ 16,5 % |
+
+3. **Auditor a ciegas** (agente nuevo que solo vio los resultados):
+   - Sesgos: sobreajuste (salto de +0,86R a −0,10R); muchas pruebas; dependencia de Bitcoin (+16R de +20R); pocas ops; datos KuCoin y Yahoo ≠ Vantage.
+   - Costes optimistas: spread fijo, sin swap, sin deslizamiento.
+   - Con una cuenta de 10 $ no se puede arriesgar el 1 %. Una racha de 11R supera el tope de 5 $ si 1R ≥ 0,5 $.
+   - Preguntas que deja: contar todas las variantes; 1R en dólares por mercado; qué pasa sin BTC; qué pasa cuando SL y TP caen en la misma vela; swap; contrastar con el historial real de Vantage; ops en demo.
+
+**Conclusión honesta:** la ventaja de William no está demostrada en el examen. No se cambia el bot; sigue midiéndose en vivo.
+
+Examen "inicio de tendencia", parte 2 (Dukascopy): **bloqueada**. Dukascopy devuelve 429 casi siempre, y no se usará un User-Agent de navegador para saltarse su límite. Opciones: HistData (forex y XAU) o dejarla "sin examen". La parte 1 ya suspende.
