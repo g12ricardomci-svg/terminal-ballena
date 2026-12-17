@@ -943,6 +943,19 @@ def test_williams_30m_toque_y_giro():
     assert s[3].get("dol") in (True, False)
     op_d = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=95.0, wr=dict(dol=True))
     assert "🎯 TP DOL 95" in bt.mensaje_entrada(bt.REGLAS["W30"], op_d)
+    # 📖 lectura: apertura del día, vela de 4H que barrió la anterior y objetivo diario
+    il = pd.date_range("2026-12-14 05:00", periods=96, freq="30min", tz="UTC")       # 2 días de Nueva York
+    zl = np.r_[np.linspace(100, 110, 48), np.linspace(110, 104, 40), [105, 105, 105, 111, 107, 105, 104, 103]]
+    ol = np.r_[zl[0], zl[:-1]]
+    dlc = pd.DataFrame(dict(open=ol, close=zl, high=np.maximum(ol, zl) + 0.1, low=np.minimum(ol, zl) - 0.1), index=il)
+    lv = wl.lectura(dlc, -1)
+    assert any("apertura del día" in x and "a favor" in x for x in lv)
+    assert any("4H barrió el máximo" in x for x in lv)
+    assert any("Objetivo diario" in x for x in lv)
+    assert wl.lectura(dlc.iloc[:10], -1) == [] and wl.lectura(dlc, 0) == []
+    assert wl.con_lectura("A", ["x", "y"]) == "A\n📖 x\n📖 y" and wl.con_lectura("A", []) == "A"
+    op_l = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=95.0, wr=dict(lec=["🕛 Debajo de la apertura"]))
+    assert "📖 🕛 Debajo de la apertura" in bt.mensaje_entrada(bt.REGLAS["W30"], op_l)
     assert wl.senal_ultima(d, lambda t: 0) is None
     # 🕐 filtro del %R en 4H: venta solo con el 4H ≤ −70
     assert wl.senal_ultima(d, baja, w4_en=lambda t: -85.0) is not None

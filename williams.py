@@ -67,6 +67,10 @@ REC_EN_PCT = True
 # 2 años reales (KuCoin): gana 44 % (vs 32 %) · +0,22R por op (vs +0,28R con 3R) · positivo los 2 años y los 3 mercados.
 # Para volver al TP 3R: TP_DOL = False
 TP_DOL, DOL_VELAS, DOL_PIVOTE, DOL_MIN_R = True, 50, 5, 0.5
+# 📖 LECTURA DEL GRÁFICO (pedido 17-dic: "no lo implementes como filtro, utilízalo para leer el gráfico"). Solo informa,
+# NO quita señales: apertura del día de Nueva York (Power of 3), vela de 4H que barrió la anterior (CRT/manipulación)
+# y objetivo diario pendiente (continuación) o ya cumplido (ojo reversión). Para quitarla: LECTURA = False
+LECTURA = True
 REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
@@ -193,6 +197,11 @@ def mensaje_cruce(mercado, dd, px, rec=None, fmt=str):
     return txt + "Espera la vela de giro: te aviso."
 
 
+def con_lectura(txt, lec):
+    """Añade la 📖 lectura al final del mensaje (si hay)."""
+    return txt + ("\n📖 " + "\n📖 ".join(lec) if lec else "")
+
+
 def ops_niveles(d5, t, top=3, dias=OPS_DIAS):
     """🎯 Las `top` aperturas de media hora (Nueva York) del día de t más respetadas en los `dias` previos."""
     if d5 is None or len(d5) < 500:
@@ -291,6 +300,42 @@ def dol(d, dd, j=-1, n=DOL_PIVOTE, velas=DOL_VELAS):
         if dd < 0 and L[k] == L[k - n:k + n + 1].min() and L[k] < e and L[k + 1:j + 1].min() > L[k]:
             vivos.append(L[k])
     return float(max(vivos) if dd > 0 else min(vivos)) if vivos else None
+
+
+def lectura(d, dd):
+    """📖 Lectura corta del gráfico (lista de líneas) para el lado dd, con las velas cerradas de d (30m)."""
+    if not LECTURA or d is None or len(d) < 60 or not dd:
+        return []
+    try:
+        ny = d.tz_convert("America/New_York")
+        hoy = ny.index[-1].normalize()
+        dia, ant = ny[ny.index.normalize() == hoy], ny[ny.index.normalize() < hoy]
+        ant = ant[ant.index.normalize() == ant.index[-1].normalize()] if len(ant) else ant
+        e, out = float(d.close.iloc[-1]), []
+        if len(dia):
+            ap = float(dia.open.iloc[0])
+            abajo = e < ap
+            out.append(f"🕛 {'Debajo' if abajo else 'Encima'} de la apertura del día ({_fmt(ap)}) → "
+                       + ("a favor ✔" if (abajo and dd < 0) or (not abajo and dd > 0) else "en contra ⚠️"))
+        v4 = d.resample("4h", offset="2h").agg(dict(open="first", high="max", low="min", close="last")).dropna()
+        if len(v4) >= 2:
+            p, c = v4.iloc[-2], v4.iloc[-1]
+            if dd > 0 and c.low < p.low and e > p.low:
+                out.append("🕯️ La vela de 4H barrió el mínimo anterior y volvió (manipulación) ✔")
+            elif dd < 0 and c.high > p.high and e < p.high:
+                out.append("🕯️ La vela de 4H barrió el máximo anterior y volvió (manipulación) ✔")
+        if len(ant) and len(dia):
+            obj = float(ant.high.max()) if dd > 0 else float(ant.low.min())
+            hecho = (dia.high.max() > obj) if dd > 0 else (dia.low.min() < obj)
+            out.append(f"🎯 Objetivo diario ({_fmt(obj)}) " + ("ya cumplido → ojo, posible reversión" if hecho
+                                                                  else "pendiente → continuación ✔"))
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _fmt(v):
+    return f"{v:,.5f}" if abs(v) < 10 else (f"{v:,.2f}" if abs(v) < 100000 else f"{v:,.0f}")
 
 
 def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
