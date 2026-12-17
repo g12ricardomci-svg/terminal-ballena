@@ -285,3 +285,25 @@ Preregistro: `preregistro_salidas.md`. 12 salidas × (todas las entradas / solo 
   - Su sistema **no se puede reconstruir** ni medir con nuestros datos.
   - El "historial auditado" es un backtest sin operaciones, presentado como si fuera una cuenta real auditada. Eso es una **señal de alerta**.
   - Lo único medible (SL por ATR y TP escalonado) ya se midió aquí y no dio ventaja.
+
+## 17-dic-2026 · Piezas de OrionONE en versión abierta: las 5 SUSPENDEN
+
+Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + HistData; el VIX diario sale de Yahoo). Listón: p ≥ 99 frente al rival de la misma semana.
+
+| Pieza (lo que describe OrionONE) | n | Media R | Aciertos | Spread doble | p rival | Mercados > 0 | Años > 0 | Veredicto |
+|---|---|---|---|---|---|---|---|---|
+| A · Ruptura tras compresión ("estrategia de Bitcoin") | 4906 | −0,10 | 30 % | −0,20 | p0 | 2/9 | 0/6 | SUSPENDE |
+| B · Vuelta al equilibrio en calma (agentes vectorial y de contexto) | 1118 | −0,18 | 25 % | −0,28 | p98 | 3/9 | 0/6 | SUSPENDE |
+| C · Ruptura + régimen 4H | 2702 | −0,09 | 30 % | −0,19 | p0 | 4/9 | 0/6 | SUSPENDE |
+| D · Miedo VIX → comprar S&P/Nasdaq (psico-índice) | 80 | +0,05 | 35 % | +0,05 | p91 | S&P +0,10 · Nasdaq 0,00 | 4/6 | SUSPENDE |
+| E · Rango esperado al 95 % (vender arriba, comprar abajo) | 2075 | −0,14 | 19 % | −0,22 | p100 (*) | 2/9 | 1/6 | SUSPENDE |
+
+- **(\*) B y E:** quedan por encima del rival solo porque el rival pierde aún más. Su media sigue siendo negativa.
+- **D, la única pieza en positivo:**
+  - n = 80, muy pocas operaciones;
+  - sin las 5 mejores, baja a −0,08;
+  - depende de 2023–2024 (+1,40 y +0,93), con 2020 y 2022 muy negativos;
+  - no llega al listón;
+  - de acuerdo con el prerregistro, no pasa ni a papel.
+- **Conclusión:** traducidas a reglas que se pueden comprobar, las piezas de OrionONE **no tienen ventaja** en 30m. Se archivan; no se añaden piezas nuevas.
+- NetBrut, el oscilador de intenciones y la macro no se pueden probar porque el vendedor no publica cómo se calculan.
