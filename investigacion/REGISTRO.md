@@ -209,3 +209,21 @@ Lista: 68 operaciones cerradas del William del bot (terreno mayor), sin los dupl
 **Conclusión honesta:** la ventaja de William no está demostrada en el examen. No se cambia el bot; sigue midiéndose en vivo.
 
 Examen "inicio de tendencia", parte 2 (Dukascopy): **bloqueada**. Dukascopy devuelve 429 casi siempre, y no se usará un User-Agent de navegador para saltarse su límite. Opciones: HistData (forex y XAU) o dejarla "sin examen". La parte 1 ya suspende.
+
+## 17-dic-2026 · Examen "inicio de tendencia" parte 2 (HistData, 2019 → nov-2024): SUSPENDE en todos los mercados
+
+Una sola pasada, con la regla congelada (regla_v1) y la fuente cambiada en el prerregistro antes de ver datos (HistData 1m, EST → UTC).
+
+| Grupo | n | Media R | Aciertos | Rival A (p) | Spread doble | Años > 0 | Veredicto |
+|---|---|---|---|---|---|---|---|
+| Forex (EUR, GBP, AUD, NZD) | 1674 | −0,29 | 17,7 % | p1 | −0,41 | 0/6 | SUSPENDE |
+| Índices (S&P, Nasdaq) | 829 | −0,02 | 24,6 % | p6 | −0,07 | 1/6 | SUSPENDE |
+| Oro (XAU + PAXG) | 614 | −0,07 | 23,3 % | p12 | −0,13 | 2/6 | SUSPENDE |
+| Cripto (BTC + ETH, parte 1) | 996 | −0,10 | 22,7 % | p13 | −0,20 | 2/6 | SUSPENDE |
+| **Total (9 mercados)** | **3906** | **−0,16** | 21,1 % | **p0,3** | −0,26 | 0/6 | **SUSPENDE** |
+
+- **Por mercado:** solo el S&P sale en positivo (+0,05R); los 8 restantes salen en negativo. EUR −0,34 · GBP −0,10 · AUD −0,39 · NZD −0,30 · XAU −0,05 · Nasdaq −0,09.
+- **Sensibilidad:** 6 variantes por mercado (42 en total). Solo salen algo positivas en el S&P (5 de 6) y en el oro (1 de 6, +0,01). No hay ninguna zona sólida.
+- **En forex el spread pesa mucho:** el SL de 30m es corto frente al spread fijo. Aun así, la regla queda por debajo del Rival A (p1).
+- **Conclusión:** ver bien el inicio de tendencia (10/10 en la revisión visual) no da ventaja con TP 3R en 30m, en ninguno de los 9 mercados. **Se archiva** y no se rescata con filtros.
+- Las operaciones están en `scratchpad/equipo/examen_inicio_tendencia_ops_parte2.csv` (privado).

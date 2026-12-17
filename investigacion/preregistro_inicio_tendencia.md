@@ -83,6 +83,17 @@ Si suspende, se archiva. No se rescata con filtros nuevos.
   - Total (los 9 mercados): las mismas condiciones, con "media > 0 en al menos 6 de los 9 mercados".
 - Un grupo que suspende se archiva; no se rescata con filtros.
 
+### Cambio de fuente, parte 2 (17-dic-2026, antes de ver ningún resultado)
+- **Motivo:** Dukascopy rechazó casi todas las descargas (error 429), así que no se pudo usar.
+- **Nueva fuente:** HistData (www.histdata.com), velas de 1 minuto con precio BID, en hora EST fija (UTC−5).
+  - Se pasan a UTC sumando 5 horas.
+  - Se agrupan en velas de 5 minutos para simular la salida y de 30 minutos para la regla.
+  - Periodo: de ene-2019 a nov-2024.
+- **Mercados:** EURUSD, GBPUSD, AUDUSD, NZDUSD, XAUUSD, SPXUSD (S&P 500) y NSXUSD (Nasdaq 100).
+- **Lo que no cambia:** la regla, los costes, los rivales, la semilla y el criterio.
+- **Rival B:** queda fuera porque Prado lo declaró no válido.
+- **Valor de 0,01 lote** (`VALOR_001` de williams.py): forex 1.000, XAU 1 e índices 0,01.
+
 ## Sensibilidad (solo dato, nunca para elegir)
 Seis variantes, de una en una, sin cambiar el código (solo el diccionario P):
 - rango 2,5 y 3,5 ATR;
