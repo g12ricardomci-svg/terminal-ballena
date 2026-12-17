@@ -32,3 +32,9 @@ Con $10, el 1 % son $0,10: solo ETH y S&P se acercan. Se comprueba con `herramie
 - Los estudios hechos con `w_comp.py` cuentan algunas entradas 2-3 veces (mismo mercado y hora); casi todas eran ganadoras grandes. Las cifras de arriba basadas en esos datos están algo infladas.
 - Los filtros se eligieron con los mismos 2 años de datos (más de 60 pruebas): riesgo de sobreajuste. Falta un examen de verdad fuera de muestra (señales en vivo desde hoy).
 - El +0,7R medio se apoya en pocas operaciones de +9/+10R en oro (PAXG, no el CFD de Vantage). La mediana por operación es −1R.
+
+## Estudio de frecuencia (Aronson 2, auditado por Prado, 17-dic-2026)
+- Entradas simples y frecuentes en buen terreno (B sin filtros, C cada cierre 4H, D toque EMA20 30m): 10× operaciones, caída en R 4-15× mayor. No cumplen el prerregistro.
+- Con SL mínimo 0,5 ATR y oro sin fin de semana (PAXG cotiza sábados, el XAU de Vantage no): William +0,43R (a1, n=21) / +0,36R (a2); azar ≥ William 27 % / 24 %. Aún sin ventaja demostrada de la entrada.
+- D: +0,21R / +0,13R con 0 % / 6 % de azar ≥ D; C: azar ≥ C 0 % sin explicación todavía (revisar antes de creerlo).
+- Tope de riesgo en el mensaje de William: 💵/⛔ con 0,01 lote frente a $5 (`TOPE_RIESGO`).
