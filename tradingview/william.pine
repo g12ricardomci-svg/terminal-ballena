@@ -1,0 +1,158 @@
+//@version=5
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+//  WILLIAM %R · 30m · "La jefa"   (copia de williams.py tal como está en el bot, 17-dic-2026)
+//  Úsalo en un gráfico de 30 MINUTOS.
+//  Reglas:
+//   1) Terreno: tendencia 4H (medias 30/50/100 ordenadas) = tendencia diaria, y ADX(14) 4H ≥ 20.
+//   2) Toque: el %R(14) de 30m entra en el extremo a favor (compra ≤ −80, venta ≥ −20).
+//   3) En ≤ 12 velas: el %R sale del extremo Y aparece la vela de giro
+//      (compra: vela verde que cierra sobre el máximo anterior · venta: roja que cierra bajo el mínimo anterior).
+//      Se entra al cierre de la vela que completa las dos cosas.
+//   4) Filtros: %R 4H (compra ≥ −30 · venta ≤ −70) · %R(10) diario (compra ≤ −12 · venta ≥ −88; ⭐ si pasa 20)
+//      · el cierre de 5m del lado bueno de su EMA 50.
+//   5) SL: extremo de las velas desde 13 antes del toque ∓ 0,1 ATR, nunca a menos de 0,5 ATR. Si el SL queda
+//      a más de 4 ATR, no se entra. TP: 3R.
+//   6) 💵 lo que se pierde con 0,01 lote si salta el SL; ⛔ si pasa tu tope (5 $).
+//  Diferencias con el bot: TradingView arma las velas de 4H y diarias según la sesión de cada mercado
+//  (el bot usa días/4H en UTC) y aquí no se cobra spread. Puede haber alguna señal distinta en los bordes.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+indicator("William %R 30m · La jefa", overlay = true, max_labels_count = 300, max_lines_count = 300)
+
+// ── Ajustes ──────────────────────────────────────────────────────────────────────────────────────
+lenW        = input.int(14, "Williams %R (30m)")
+nivArriba   = input.float(-20.0, "Extremo de venta (%R ≥)")
+nivAbajo    = input.float(-80.0, "Extremo de compra (%R ≤)")
+ventana     = input.int(12, "Velas para salir del extremo + vela de giro")
+usarTendD   = input.bool(true, "Tendencia diaria igual a la del 4H")
+usarRegimen = input.bool(true, "Régimen: ADX 4H ≥ mínimo")
+adxMin      = input.float(20.0, "ADX 4H mínimo")
+usar4H      = input.bool(true, "Filtro %R 4H")
+umb4H       = input.float(30.0, "Umbral %R 4H (compra ≥ −30 · venta ≤ −70)")
+usarDiario  = input.bool(true, "Filtro %R diario")
+lenD        = input.int(10, "Williams %R diario")
+umbD        = input.float(12.0, "Umbral diario")
+umbDF       = input.float(20.0, "Umbral diario ⭐ fuerte")
+usarEMA5    = input.bool(true, "Filtro EMA 50 de 5m")
+margenAtr   = input.float(0.1, "Margen del SL tras el extremo (ATR)")
+slMinAtr    = input.float(0.5, "SL mínimo (ATR)")
+rMaxAtr     = input.float(4.0, "SL máximo (ATR) · si pasa, no se entra")
+tpR         = input.float(3.0, "TP en R")
+valor001    = input.float(1.0, "$ que mueve 1,0 de precio con 0,01 lote (oro 1 · BTC/ETH 0,01 · EUR/GBP/AUD/NZD 1000 · índices 0,01)")
+cuenta      = input.float(10.0, "Cuenta ($)")
+tope        = input.float(5.0, "Tope de pérdida por señal ($)")
+
+// ── Funciones ────────────────────────────────────────────────────────────────────────────────────
+wr(len) =>
+    hh = ta.highest(high, len)
+    ll = ta.lowest(low, len)
+    -100 * (hh - close) / (hh - ll)
+
+// Tendencia del bot (segundo_toque._estado): medias 30/50/100 mezcla EMA/SMA según la volatilidad
+estado() =>
+    a  = ta.rma(ta.tr(true), 14)
+    pw = math.max(0.0, math.min(1.0, 1.5 - nz(a / ta.sma(a, 100), 1.0)))
+    m1 = pw * ta.ema(close, 30)  + (1 - pw) * ta.sma(close, 30)
+    m2 = pw * ta.ema(close, 50)  + (1 - pw) * ta.sma(close, 50)
+    m3 = pw * ta.ema(close, 100) + (1 - pw) * ta.sma(close, 100)
+    m1 > m2 and m2 > m3 ? 1 : m1 < m2 and m2 < m3 ? -1 : 0
+
+adxF() =>
+    [dip, dim, adx] = ta.dmi(14, 14)
+    adx
+
+txtTend(x) => x == 1 ? "▲ alcista" : x == -1 ? "▼ bajista" : "— sin tendencia"
+
+esExt(dd, x) => dd < 0 ? x >= nivArriba : x <= nivAbajo
+
+// ── Datos de temporalidades mayores (solo velas YA cerradas: sin repintar) ───────────────────────
+t4   = request.security(syminfo.tickerid, "240", estado()[1], lookahead = barmerge.lookahead_on)
+tD   = request.security(syminfo.tickerid, "D",   estado()[1], lookahead = barmerge.lookahead_on)
+adx4 = request.security(syminfo.tickerid, "240", adxF()[1],   lookahead = barmerge.lookahead_on)
+w4   = request.security(syminfo.tickerid, "240", wr(lenW)[1], lookahead = barmerge.lookahead_on)
+wD   = request.security(syminfo.tickerid, "D",   wr(lenD)[1], lookahead = barmerge.lookahead_on)
+e5   = request.security(syminfo.tickerid, "5",   close - ta.ema(close, 50))   // última vela de 5m de esta vela de 30m
+
+tend = t4 != 0 and (not usarTendD or tD == t4) and (not usarRegimen or adx4 >= adxMin) ? t4 : 0
+
+w     = wr(lenW)
+atr30 = ta.rma(ta.tr(true), 14)
+
+// ── Búsqueda de la señal en la vela actual ───────────────────────────────────────────────────────
+int   senal  = 0
+float slS    = na
+float tpS    = na
+bool  fuerte = false
+bool  hecho  = false
+for io = 1 to ventana                                     // toque más reciente primero
+    if hecho
+        break
+    for di = 0 to 1
+        dd = di == 0 ? 1 : -1
+        if not hecho and not na(w[io + 1]) and esExt(dd, w[io]) and not esExt(dd, w[io + 1]) and tend[io] == dd
+            int saleO = na
+            int velaO = na
+            for m = 0 to io - 1                           // velas después del toque, de la más vieja a la actual
+                ko = io - 1 - m
+                if na(saleO) and not esExt(dd, w[ko])
+                    saleO := ko
+                giro = dd < 0 ? (close[ko] < open[ko] and close[ko] < low[ko + 1]) : (close[ko] > open[ko] and close[ko] > high[ko + 1])
+                if na(velaO) and giro
+                    velaO := ko
+            if not na(saleO) and not na(velaO) and math.min(saleO, velaO) == 0
+                hecho := true                             // la secuencia se completa en ESTA vela
+                ok4 = not usar4H or (dd > 0 ? w4 >= -umb4H : w4 <= -100 + umb4H)
+                xD  = dd > 0 ? -wD : wD + 100
+                okD = not usarDiario or (not na(wD) and xD >= umbD)
+                ok5 = not usarEMA5 or (dd > 0 ? e5 >= 0 : e5 <= 0)
+                if ok4 and okD and ok5
+                    float ext = dd > 0 ? low : high
+                    for q = 0 to io + 13
+                        ext := dd > 0 ? math.min(ext, low[q]) : math.max(ext, high[q])
+                    sl = ext - dd * margenAtr * atr30
+                    if (close - sl) * dd < slMinAtr * atr30
+                        sl := close - dd * slMinAtr * atr30      // 🧹 suelo del SL
+                    r = (close - sl) * dd
+                    if r > 0 and r <= rMaxAtr * atr30
+                        senal  := dd
+                        slS    := sl
+                        tpS    := close + dd * tpR * r
+                        fuerte := usarDiario and xD >= umbDF
+
+// ── Dibujo, aviso y alerta ───────────────────────────────────────────────────────────────────────
+compra = senal == 1 and barstate.isconfirmed
+venta  = senal == -1 and barstate.isconfirmed
+riesgo = math.abs(close - slS) * valor001
+txtR   = riesgo > tope ? "⛔ 0,01 lote arriesga $" + str.tostring(riesgo, "#.##") + ": pasa tu tope → NO operar" :
+                         "💵 En juego con 0,01 lote: $" + str.tostring(riesgo, "#.##") + " (" + str.tostring(100 * riesgo / cuenta, "#") + " % de la cuenta)"
+if compra or venta
+    txt = (compra ? "🟢 WILLIAM COMPRA" : "🔴 WILLIAM VENTA") + (fuerte ? " ⭐" : "") +
+          "\nEntrada " + str.tostring(close, format.mintick) +
+          "\n🛑 SL " + str.tostring(slS, format.mintick) +
+          "\n🎯 TP " + str.tostring(tpS, format.mintick) + " (3R)\n" + txtR + "\nRiesgo 0,5 %"
+    label.new(bar_index, compra ? low : high, txt, style = compra ? label.style_label_up : label.style_label_down,
+              color = compra ? color.new(color.green, 0) : color.new(color.red, 0), textcolor = color.white, size = size.small)
+    line.new(bar_index, slS, bar_index + 20, slS, color = color.red, width = 2)
+    line.new(bar_index, tpS, bar_index + 20, tpS, color = color.green, width = 2)
+    line.new(bar_index, close, bar_index + 20, close, color = color.gray, style = line.style_dashed)
+    alert(txt, alert.freq_once_per_bar_close)
+
+alertcondition(compra, "William COMPRA", "🟢 William %R: COMPRA en {{ticker}} a {{close}}")
+alertcondition(venta,  "William VENTA",  "🔴 William %R: VENTA en {{ticker}} a {{close}}")
+
+// ── Panel del estado actual ──────────────────────────────────────────────────────────────────────
+var tabla = table.new(position.top_right, 2, 7, bgcolor = color.new(color.black, 15), border_width = 1)
+if barstate.islast
+    table.cell(tabla, 0, 0, "William 30m", text_color = color.white)
+    table.cell(tabla, 1, 0, tend == 0 ? "⏸️ no opera" : tend == 1 ? "busca COMPRAS" : "busca VENTAS", text_color = color.yellow)
+    table.cell(tabla, 0, 1, "Tendencia 4H", text_color = color.white)
+    table.cell(tabla, 1, 1, txtTend(t4), text_color = color.white)
+    table.cell(tabla, 0, 2, "Tendencia diaria", text_color = color.white)
+    table.cell(tabla, 1, 2, txtTend(tD), text_color = color.white)
+    table.cell(tabla, 0, 3, "ADX 4H", text_color = color.white)
+    table.cell(tabla, 1, 3, str.tostring(adx4, "#.#") + (adx4 >= adxMin ? " ✅" : " 😴 rango"), text_color = color.white)
+    table.cell(tabla, 0, 4, "%R 4H / diario", text_color = color.white)
+    table.cell(tabla, 1, 4, str.tostring(w4, "#") + " / " + str.tostring(wD, "#"), text_color = color.white)
+    table.cell(tabla, 0, 5, "%R 30m", text_color = color.white)
+    table.cell(tabla, 1, 5, str.tostring(w, "#"), text_color = color.white)
+    table.cell(tabla, 0, 6, "5m vs EMA 50", text_color = color.white)
+    table.cell(tabla, 1, 6, e5 >= 0 ? "encima" : "debajo", text_color = color.white)
