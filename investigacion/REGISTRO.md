@@ -38,3 +38,16 @@ Con $10, el 1 % son $0,10: solo ETH y S&P se acercan. Se comprueba con `herramie
 - Con SL mínimo 0,5 ATR y oro sin fin de semana (PAXG cotiza sábados, el XAU de Vantage no): William +0,43R (a1, n=21) / +0,36R (a2); azar ≥ William 27 % / 24 %. Aún sin ventaja demostrada de la entrada.
 - D: +0,21R / +0,13R con 0 % / 6 % de azar ≥ D; C: azar ≥ C 0 % sin explicación todavía (revisar antes de creerlo).
 - Tope de riesgo en el mensaje de William: 💵/⛔ con 0,01 lote frente a $5 (`TOPE_RIESGO`).
+
+## Re-auditoría completa con datos limpios (Prado, 17-dic-2026)
+Sin duplicados, oro sin fin de semana, SL ≥ 0,5 ATR. Rival: terreno sin restricciones +0,14R (n=7615). Mediana −1R en todo.
+| Pieza | Datos limpios | Veredicto |
+|---|---|---|
+| 4H + diario | +0,05R vs solo 4H 0,00 | Dudosa |
+| ADX 4H ≥ 20 | +0,10 vs −0,08 (los 2 años) | Se sostiene (débil) |
+| 3 filtros (%R 4H, %R diario, EMA50) | +0,16 (n=62) vs rechazadas +0,10; %R 4H resta; oro −0,39 | No se sostiene |
+| TP DOL vs 3R | DOL +0,10 · 3R +0,20 (2 años y 3 mercados) | DOL no se sostiene |
+| 🔵 redondo | con +0,04 / sin +0,14 | No se sostiene |
+| 〰️ W/M | con +0,18 / sin +0,05 (solo año 1) | Dudosa |
+| Calidad A/B/C | A +0,09 · B +0,15 · C +0,02 | No se sostiene |
+Las cifras anteriores de este registro (+0,61, +1,16, +1,43R…) estaban infladas. D (EMA20) suspendió el examen fuera de muestra (+0,01R). Ideas pendientes (Aronson): semanal ⭐, William 2H, Power of 3.
