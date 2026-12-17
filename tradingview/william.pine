@@ -140,10 +140,10 @@ alertcondition(compra, "William COMPRA", "🟢 William %R: COMPRA en {{ticker}} 
 alertcondition(venta,  "William VENTA",  "🔴 William %R: VENTA en {{ticker}} a {{close}}")
 
 // ── Panel del estado actual ──────────────────────────────────────────────────────────────────────
-var tabla = table.new(position.top_right, 2, 7, bgcolor = color.new(color.black, 15), border_width = 1)
+var tabla = table.new(position.top_right, 2, 8, bgcolor = color.new(color.black, 15), border_width = 1)
 if barstate.islast
     table.cell(tabla, 0, 0, "William 30m", text_color = color.white)
-    table.cell(tabla, 1, 0, tend == 0 ? "⏸️ no opera" : tend == 1 ? "busca COMPRAS" : "busca VENTAS", text_color = color.yellow)
+    table.cell(tabla, 1, 0, tend == 0 ? "⏸️ no opera" : tend == 1 ? "solo COMPRAS (dirección permitida)" : "solo VENTAS (dirección permitida)", text_color = color.yellow)
     table.cell(tabla, 0, 1, "Tendencia 4H", text_color = color.white)
     table.cell(tabla, 1, 1, txtTend(t4), text_color = color.white)
     table.cell(tabla, 0, 2, "Tendencia diaria", text_color = color.white)
@@ -156,3 +156,13 @@ if barstate.islast
     table.cell(tabla, 1, 5, str.tostring(w, "#"), text_color = color.white)
     table.cell(tabla, 0, 6, "5m vs EMA 50", text_color = color.white)
     table.cell(tabla, 1, 6, e5 >= 0 ? "encima" : "debajo", text_color = color.white)
+    f4 = tend == 0 or not usar4H or (tend > 0 ? w4 >= -umb4H : w4 <= -100 + umb4H)
+    fD = tend == 0 or not usarDiario or (tend > 0 ? -wD : wD + 100) >= umbD
+    f5 = tend == 0 or not usarEMA5 or (tend > 0 ? e5 >= 0 : e5 <= 0)
+    espera = tend == 0 ? "no: el terreno no acompaña" :
+             not f4 ? (tend > 0 ? "no: %R 4H debe ser ≥ −30" : "no: %R 4H debe ser ≤ −70") :
+             not fD ? "no: el diario ya está agotado" :
+             not f5 ? "no: 5m del lado malo de la EMA 50" :
+             "filtros OK: espera toque + vela de giro"
+    table.cell(tabla, 0, 7, "¿Puede entrar ya?", text_color = color.white)
+    table.cell(tabla, 1, 7, espera, text_color = color.orange)
