@@ -1171,3 +1171,23 @@ def test_williams_precio_vantage_indices(monkeypatch):
     monkeypatch.setattr(wl, "BASE_VANTAGE", False)
     txt = bt.mensaje_entrada({"grupo": "williams"}, op)
     assert "VENTA 7,035.25" in txt and "🏦" not in txt
+
+
+def test_williams_w30h_presente_en_silencio():
+    """🧪 W30H: presente (30m + ADX) manda y el 4H y el diario acompañan; en papel y SIN avisar."""
+    import numpy as np
+    import pandas as pd
+    import ballena_torneo as bt
+    import williams as wl
+    R = bt.REGLAS["W30H"]
+    assert R["avisar"] is False and R["tipo"] == "williams" and R["grupo"] != "williams" and R["terreno"] == "presente"
+    assert R["mercados"] == bt.REGLAS["W30"]["mercados"]
+    t = pd.date_range("2026-01-01", periods=24 * 400, freq="1h", tz="UTC")
+    x = np.linspace(100, 300, len(t)) + np.sin(np.arange(len(t)) / 3)
+    h1 = pd.DataFrame(dict(open=x, high=x + 1, low=x - 1, close=x + 0.5), index=t)
+    t3 = pd.date_range(t[-1000], t[-1], freq="30min", tz="UTC")
+    y = np.linspace(250, 300, len(t3)) + np.arange(len(t3)) % 4 * 0.1
+    d30 = pd.DataFrame(dict(open=y - 0.2, high=y + 0.5 + np.arange(len(t3)) % 3 * 0.2, low=y - 0.5, close=y), index=t3)
+    f = wl.tend_presente(d30, h1)
+    assert f(d30.index[-1]) == 1                                   # todo sube: los 3 a favor
+    assert f(d30.index[0]) == 0                                    # sin velas cerradas antes: no opera

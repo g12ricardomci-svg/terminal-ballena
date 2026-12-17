@@ -177,6 +177,10 @@ REGLAS["W30P"] = dict(REGLAS["W30"], nom="🧪 Williams 30m en prueba · 9 merca
                       grupo="williams_prueba",
                       mercados=("Dow Jones (US30)", "DAX (GER40)", "Russell 2000", "FTSE 100 (UK100)", "Plata (XAG)",
                                 "Petróleo WTI", "USD/JPY", "USD/CAD", "USD/CHF"))
+# 🧪 Pedido del usuario (17-dic-2026, "Medir en papel"): W30H = William con el terreno "presente manda, pasado
+# acompaña" (30m + ADX 30m ≥ 20 + 4H + diario a favor), en los 9 mercados de William, EN SILENCIO. Ver williams.py.
+REGLAS["W30H"] = dict(REGLAS["W30"], nom="🧪 Williams 30m · presente + pasado (sin avisar)", avisar=False,
+                      grupo="williams_prueba", terreno="presente")
 # 🕯️ Pedido del usuario (11-dic-2026, "Integra todos los patrones de velas en escáner"): cada aviso de entrada lleva
 # una línea con el patrón de velas japonesas de esa vela (los 15 del libro + 27 del Manual + DB Investing + indecisión),
 # a favor o en contra. Solo información: NINGÚN patrón pasó el examen solo, así que no generan avisos propios.
@@ -1514,9 +1518,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 est["abiertas"].remove(op)
                 est["hechas"].append(op)
                 Rr = REGLAS.get(op["regla"], {})
-                if op["regla"] in ("W30", "W30P"):         # 🧪/📒 examen en vivo: queda en el registro de Actions
+                if op["regla"] in ("W30", "W30P", "W30H"):  # 🧪/📒 examen en vivo: queda en el registro de Actions
                     mp = [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]
-                    print(f"  {'🧪' if op['regla'] == 'W30P' else '📒'} {op['regla']} {op['m']}: cerró {r:+.2f}R"
+                    print(f"  {'🧪' if op['regla'] in ('W30P', 'W30H') else '📒'} {op['regla']} {op['m']}: cerró {r:+.2f}R"
                           f" (azar {op['r_azar']:+.2f}R) · {len(mp)} ops · {sum(mp):+.2f}R", flush=True)
                 if Rr.get("avisar") and op.get("avisado", True):
                     if Rr.get("grupo"):
@@ -1669,7 +1673,10 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     w4 = lambda t_: wl.wr_4h(h1, t_)              # 🕐 filtro del %R en 4H
                     wd = lambda t_: wl.wr_diario(h1, t_)          # 📅 filtro del %R diario (nivel 12 · ⭐ 20)
                     e5 = lambda dd_, t_: wl.ema5_ok(dfs.get("5m"), dd_, t_)   # 5️⃣ confirmación EMA 50 en 5m
-                    s = wl.senal_ultima(df, tend, R["v"][0], w4_en=w4, wd_en=wd, e5_en=e5)
+                    if R.get("terreno") == "presente":    # 🧪 W30H: presente manda, pasado acompaña (papel)
+                        s = wl.senal_ultima(df, wl.tend_presente(df, h1), R["v"][0], e5_en=e5)
+                    else:
+                        s = wl.senal_ultima(df, tend, R["v"][0], w4_en=w4, wd_en=wd, e5_en=e5)
                     dt_ = wl.toque_ahora(df, tend(df.index[-1]), w4_en=w4, wd_en=wd)
                     t_c = df.index[-1] + (df.index[-1] - df.index[-2])
                     if s:                                  # 📖 lectura del gráfico (solo informa)
@@ -1714,8 +1721,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 est["abiertas"][-1].update(e=extra["e"], s2=extra)
             elif extra and extra.get("williams"):     # 📉📈 entra al cierre de la vela de giro (ya es la entrada)
                 est["abiertas"][-1].update(wr=extra)
-                if k in ("W30", "W30P"):                 # 🧪/📒 examen en vivo: queda en el registro de Actions
-                    print(f"  {'🧪' if k == 'W30P' else '📒'} {k} {nombre}: {'COMPRA' if d > 0 else 'VENTA'} {float(df.close.iloc[-1]):.5g} SL {sl:.5g} TP {tp:.5g}",
+                if k in ("W30", "W30P", "W30H"):         # 🧪/📒 examen en vivo: queda en el registro de Actions
+                    print(f"  {'🧪' if k in ('W30P', 'W30H') else '📒'} {k} {nombre}: {'COMPRA' if d > 0 else 'VENTA'} {float(df.close.iloc[-1]):.5g} SL {sl:.5g} TP {tp:.5g}",
                           flush=True)
             elif extra:
                 est["abiertas"][-1].update(crt=extra, vl=extra["ext"] if d > 0 else float(df.low.iloc[-1]),

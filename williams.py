@@ -232,6 +232,47 @@ def tendencia(h1, t, ed=None):
     return t4 if len(ed) and int(ed.iloc[-1]) == t4 else 0
 
 
+def _adx_serie(d, n=14):
+    """ADX(n) de Wilder de cada vela de d."""
+    up, dn = d.high.diff(), -d.low.diff()
+    pdm = pd.Series(np.where((up > dn) & (up > 0), up, 0.0), index=d.index)
+    ndm = pd.Series(np.where((dn > up) & (dn > 0), dn, 0.0), index=d.index)
+    tr = pd.concat([d.high - d.low, (d.high - d.close.shift()).abs(), (d.low - d.close.shift()).abs()], axis=1).max(axis=1)
+    atr = tr.ewm(alpha=1 / n, adjust=False).mean()
+    pdi = 100 * pdm.ewm(alpha=1 / n, adjust=False).mean() / atr
+    ndi = 100 * ndm.ewm(alpha=1 / n, adjust=False).mean() / atr
+    return (100 * (pdi - ndi).abs() / (pdi + ndi)).ewm(alpha=1 / n, adjust=False).mean()
+
+
+# 🧪 W30H · "presente manda, pasado acompaña" (pedido del usuario 17-dic-2026: "mirar desde donde estoy y hacia donde va
+# el precio en el presente sin olvidar el pasado" → "Medir en papel"). Misma entrada de William, pero el terreno es:
+# tendencia de 30m (medias 30/50/100) con ADX 30m ≥ 20 Y la del 4H Y la diaria en la misma dirección. Sin filtros de
+# %R 4H / diario (sí EMA 50 de 5m). Estudio con velas reales (Aronson + Prado, investigacion/REGISTRO.md): limpio
+# +0,43R / +0,31R pero NO le gana al azar en su terreno → solo papel silencioso. Prerregistro:
+# investigacion/preregistro_w30h.md. Para apagarlo: quitar "W30H" de REGLAS en ballena_torneo.py.
+def tend_presente(d30, h1, adx_min=ADX_MIN):
+    """Devuelve f(t) → +1/−1/0 con el terreno de W30H en la vela de 30m que empieza en t (solo velas ya cerradas)."""
+    import segundo_toque as st2
+    e30 = pd.Series(st2._estado(d30).values, index=d30.index + pd.Timedelta("30min"))
+    a30 = pd.Series(_adx_serie(d30).values, index=d30.index + pd.Timedelta("30min"))
+    h4 = h1.resample("4h", label="left", closed="left").agg(AGG).dropna()
+    e4 = pd.Series(st2._estado(h4).values, index=h4.index + pd.Timedelta("4h"))
+    d1 = h1.resample("1D").agg(AGG).dropna()
+    eD = pd.Series(st2._estado(d1).values, index=d1.index + pd.Timedelta("1D"))
+
+    def ult(s, t):
+        s = s[s.index <= t]
+        return s.iloc[-1] if len(s) else np.nan
+
+    def f(t):
+        t = pd.Timestamp(t)
+        x, a = ult(e30, t), ult(a30, t)
+        if np.isnan(x) or np.isnan(a) or x == 0 or a < adx_min:
+            return 0
+        return int(x) if ult(e4, t) == x and ult(eD, t) == x else 0
+    return f
+
+
 def wr_diario(h1, t_cierre, n=N_DIARIO):
     """%R(10) del último día YA cerrado en t_cierre (velas diarias armadas con las de 1h, en UTC)."""
     if h1 is None or h1.empty:
