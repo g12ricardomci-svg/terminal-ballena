@@ -1009,7 +1009,8 @@ def _mensaje_entrada(R, op):
                 + ("📏 Bollinger apretado\n" if (op.get('wr') or {}).get('bb') else "") +
                 f"🛑 SL {_px(op['sl'])}\n"
                 + (f"🎯 TP DOL {_px(op['tp'])}\n" if (op.get('wr') or {}).get('dol') else f"🎯 TP {_px(op['tp'])} (3R)\n")
-                + "Lote mínimo.")
+                + "Lote mínimo."
+                + "".join(f"\n📖 {x}" for x in ((op.get('wr') or {}).get('lec') or [])))
     if R.get("grupo") == "adx":
         return (f"📈 ORO · 1H · ADX · REGLA APROBADA (examen ciego 2026: +0,62R por operación)\n"
                 f"📈 +DI {'sobre' if op['d'] > 0 else 'bajo'} −DI con ADX > 20 y subiendo · tendencia a favor en 1H, 4H y "
@@ -1639,12 +1640,15 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                     s = wl.senal_ultima(df, tend, R["v"][0], w4_en=w4, wd_en=wd, e5_en=e5)
                     dt_ = wl.toque_ahora(df, tend(df.index[-1]), w4_en=w4, wd_en=wd)
                     t_c = df.index[-1] + (df.index[-1] - df.index[-2])
+                    if s:                                  # 📖 lectura del gráfico (solo informa)
+                        s[3]["lec"] = wl.lectura(df, s[0])
                     if s and s[3].get("ext") is not None:  # 🧲 ¿el extremo cayó sobre un nivel OPS fuerte?
                         s[3]["ops"] = wl.cerca_ops(dfs.get("5m"), t_c, s[3]["ext"], s[3].get("atr"))
                     tc_ = tend(df.index[-1])
                     dc_ = wl.cruce_ahora(df, tc_) if wl.AVISO_CRUCE else 0
                     if (not s and dc_ and R.get("avisar") and wl.ok_4h(dc_, w4(t_c)) and wl.nivel_diario(dc_, wd(t_c))):
-                        enviar(wl.mensaje_cruce(nombre, dc_, _px(float(df.close.iloc[-1])), wl.recorrido(df, dc_), _px), mandar)   # 🔔 cruzó
+                        enviar(wl.con_lectura(wl.mensaje_cruce(nombre, dc_, _px(float(df.close.iloc[-1])), wl.recorrido(df, dc_), _px),
+                                             wl.lectura(df, dc_)), mandar)   # 🔔 cruzó
                     if not s and dt_ and R.get("avisar"):  # 🟡 tocó el extremo: aviso corto para prepararse
                         enviar(wl.mensaje_preparate(nombre, dt_, _px(float(df.close.iloc[-1]))), mandar)
                 elif R["tipo"] == "adx":
