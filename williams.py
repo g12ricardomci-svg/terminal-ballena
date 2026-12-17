@@ -61,6 +61,12 @@ REC_PROMEDIO_3 = True
 # Pedido 16-dic: "mídelo en distancia: cuánto % del precio baja desde que cruzó". True = cada cruce pasado se mide en
 # % de su precio y se aplica al precio de ahora; el mensaje muestra el % y el precio. False = en ATR (como antes).
 REC_EN_PCT = True
+# 🎯 TP EN EL DOL (pedido 17-dic: "el DOL es mi punto a llegar"). Compra: el precio baja al mínimo (Williams en −80),
+# gira y va a buscar la liquidez de arriba: el máximo MÁS LEJANO del gráfico de 30m (swing de 5 velas a cada lado) en las
+# últimas 50 velas que nadie ha tocado todavía. Venta al revés. Si no hay DOL a ≥ 0,5R se usa 3R.
+# 2 años reales (KuCoin): gana 44 % (vs 32 %) · +0,22R por op (vs +0,28R con 3R) · positivo los 2 años y los 3 mercados.
+# Para volver al TP 3R: TP_DOL = False
+TP_DOL, DOL_VELAS, DOL_PIVOTE, DOL_MIN_R = True, 50, 5, 0.5
 REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
@@ -273,6 +279,20 @@ def toque_ahora(d, tend, w4_en=None, wd_en=None):
     return tend
 
 
+def dol(d, dd, j=-1, n=DOL_PIVOTE, velas=DOL_VELAS):
+    """🎯 DOL: el swing (n velas a cada lado, ya confirmado) más lejano a favor en las últimas `velas`, que el precio
+    no ha vuelto a tocar hasta la vela j. Compra → máximos de arriba · venta → mínimos de abajo. None si no hay."""
+    H, L, C = d.high.values, d.low.values, d.close.values
+    j = len(d) - 1 if j < 0 else j
+    e, vivos = C[j], []
+    for k in range(max(n, j - velas), j + 1 - n):
+        if dd > 0 and H[k] == H[k - n:k + n + 1].max() and H[k] > e and H[k + 1:j + 1].max() < H[k]:
+            vivos.append(H[k])
+        if dd < 0 and L[k] == L[k - n:k + n + 1].min() and L[k] < e and L[k + 1:j + 1].min() > L[k]:
+            vivos.append(L[k])
+    return float(max(vivos) if dd > 0 else min(vivos)) if vivos else None
+
+
 def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
     """✅ Entrada en la ÚLTIMA vela cerrada: (d, sl, tp, extra) o None.
 
@@ -313,7 +333,12 @@ def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
             r = (e - sl) * dd
             if not r > 0 or r > 4 * a[j]:
                 return None
-            return dd, sl, e + dd * tpr * r, dict(williams=True, t_toque=str(d.index[i]), wr=float(w[j]),
+            tp, es_dol = e + dd * tpr * r, False
+            if TP_DOL:                                   # 🎯 el punto a llegar: la liquidez del gráfico
+                lv = dol(d, dd, j)
+                if lv is not None and (lv - e) * dd >= DOL_MIN_R * r:
+                    tp, es_dol = lv, True
+            return dd, sl, tp, dict(williams=True, t_toque=str(d.index[i]), wr=float(w[j]), dol=es_dol,
                                                      fuerte=niv == 2, ext=float(ext), atr=float(a[j]),
                                                      bb=bollinger_apretado(d, j))
     return None

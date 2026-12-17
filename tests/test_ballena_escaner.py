@@ -932,6 +932,17 @@ def test_williams_30m_toque_y_giro():
     s = wl.senal_ultima(d, baja)
     assert s and s[0] == -1 and s[1] > d.high.iloc[-3] and s[2] < d.close.iloc[-1]
     assert wl.senal_ultima(d, lambda t: 1) is None                          # contra la tendencia: nada
+    # 🎯 DOL: el mínimo más lejano del gráfico que nadie ha tocado (venta) · sin DOL → 3R
+    idl = pd.date_range("2026-12-01", periods=40, freq="30min", tz="UTC")
+    cl = np.r_[np.full(10, 100.0), [99, 98, 95, 98, 99, 100, 101], np.full(6, 101.0), [100, 97, 100, 101], np.full(13, 102.0)]
+    dl_ = pd.DataFrame(dict(open=cl, close=cl, high=cl + 0.1, low=cl - 0.1), index=idl)
+    assert abs(wl.dol(dl_, -1) - 94.9) < 1e-9                               # el más lejano (95) gana al de 97
+    assert wl.dol(dl_, 1) is None                                           # arriba no hay liquidez viva
+    dl2 = dl_.copy(); dl2.iloc[-1, dl2.columns.get_loc("low")] = 94.0       # ya lo tocaron → no vale
+    assert wl.dol(dl2, -1) is None                                          # los dos ya fueron tocados
+    assert s[3].get("dol") in (True, False)
+    op_d = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=95.0, wr=dict(dol=True))
+    assert "🎯 TP DOL 95" in bt.mensaje_entrada(bt.REGLAS["W30"], op_d)
     assert wl.senal_ultima(d, lambda t: 0) is None
     # 🕐 filtro del %R en 4H: venta solo con el 4H ≤ −70
     assert wl.senal_ultima(d, baja, w4_en=lambda t: -85.0) is not None
