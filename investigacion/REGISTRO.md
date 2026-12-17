@@ -153,3 +153,13 @@ alineados, correlación 0,9975). Sin duplicados ni fines de semana, pero 55 pare
 Decisión: archivar volumen y horarios. Delta: solo volver a medir con prerregistro nuevo (6 velas, umbral 0) en datos
 nunca vistos (Binance 2019 → nov-2024). Nada en el bot ni en real.
 Informe: scratchpad/equipo/auditoria_prado_volumen_delta_horarios.md
+
+## 17-dic-2026 · Revisión del equipo a los criterios de la dueña ("inicio de tendencia"), ANTES de medir
+Archivos: `investigacion/revision_aronson_criterios.md`, `investigacion/revision_prado_criterios.md`. Sin resultados en R.
+- Aronson: los criterios 1, 2, 3, 5 y 6 se convierten en reglas; el 8 y parte del 4 solo se saben después (son etiqueta o
+  gestión, no entrada). Frecuencia con los números de Graham: en 30m ~5 señales/año/mercado (demasiado poco); el freno
+  es "pausa 12 velas en 2 ATR". Propone pausa ≥ 8 velas en ≤ 3 ATR.
+- Prado: rechaza el borrador tal cual; 12 condiciones obligatorias (nada con velas futuras, ~22 perillas fijadas antes,
+  barrido y volumen fuera de la regla, enseñanza dic-2024→dic-2026 / examen Binance 2019→nov-2024 BTC/ETH una sola vez,
+  revisión a ciegas 10 de la regla + 10 al azar, umbral p99 contra rival en su terreno + 5 requisitos, oro sin examen).
+- Riesgo con 0,01 lote (1 ATR, mediana 60 días): oro 5m $3,2 · 30m $10,2 · BTC 5m $1,1 · 30m $3,1.
