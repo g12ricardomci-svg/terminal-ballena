@@ -1023,15 +1023,18 @@ def _mensaje_entrada(R, op):
                 f"📊 Datos reales (30 días, 18 mercados): +0,14R por op con TP 2R · +0,21R con TP 3R (1.273 ops).\n"
                 f"⚠️ Lote mínimo (1% o menos): habrá rachas de pérdidas.")
     if R.get("grupo") == "williams":                    # corto y claro (pedido del usuario)
+        import williams as wl
+        _v = lambda x: _px(wl.a_vantage(op['m'], x))   # 🏦 índices: precio de Vantage (contado)
         return (f"✅ WILLIAMS %R · {op['m']} · 30m{' · ⭐ FUERTE' if (op.get('wr') or {}).get('fuerte') else ''}\n"
-                f"{lado} {_px(op['e'])}\n"
+                f"{lado} {_v(op['e'])}\n"
                 + (f"{_cal}\n" if (_cal := _calidad_w(op)) else "")
                 + ("🧲 En nivel OPS\n" if (op.get('wr') or {}).get('ops') else "")
                 + ("📏 Bollinger apretado\n" if (op.get('wr') or {}).get('bb') else "")
                 + (("〰️ Doble suelo (W)\n" if op['d'] > 0 else "〰️ Doble techo (M)\n") if (op.get('wr') or {}).get('wm') else "")
                 + (f"🔵 Rechazó el número redondo {_px(op['wr']['redondo'])}\n" if (op.get('wr') or {}).get('redondo') is not None else "") +
-                f"🛑 SL {_px(op['sl'])}\n"
-                + (f"🎯 TP DOL {_px(op['tp'])}\n" if (op.get('wr') or {}).get('dol') else f"🎯 TP {_px(op['tp'])} (3R)\n")
+                f"🛑 SL {_v(op['sl'])}\n"
+                + (f"🎯 TP DOL {_v(op['tp'])}\n" if (op.get('wr') or {}).get('dol') else f"🎯 TP {_v(op['tp'])} (3R)\n")
+                + (f"{_nv}\n" if (_nv := wl.nota_vantage(op['m'])) else "")
                 + (f"{_rg}\n" if (_rg := _riesgo_w(op)) else "")
                 + ("Riesgo según la calidad ☝️" if _calidad_w(op) else "Lote mínimo.")
                 + "".join(f"\n📖 {x}" for x in ((op.get('wr') or {}).get('lec') or [])))

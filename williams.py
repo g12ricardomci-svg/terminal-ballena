@@ -103,6 +103,52 @@ PASO_REDONDO = {"Oro (XAU)": 50, "Bitcoin": 1000, "Ethereum": 100, "NASDAQ 100":
                 "USD/CAD": 0.01, "AUD/USD": 0.01, "NZD/USD": 0.01, "USD/CHF": 0.01}
 # 💵 Tope de riesgo (pedido 17-dic: "máximo 5 dólares, pero la idea no es llegar a eso").
 # $ que mueve 1,0 de precio con 0,01 lote · contratos estándar, APROX.: confirmar en Vantage.
+# 🏦 Precio de Vantage en los índices (pedido del usuario, 17-dic-2026): el bot analiza el FUTURO (ES=F, NQ=F...),
+# que cotiza ~24 h, pero Vantage usa el CONTADO (cash), unos puntos más abajo (S&P ≈ −61, Nasdaq ≈ −284).
+# Los avisos muestran el precio corrido a Vantage: contado − futuro (mediana de las últimas 12 velas de 5m comunes).
+# El análisis no cambia. Para volver al precio del futuro: BASE_VANTAGE = False
+BASE_VANTAGE = True
+CONTADO = {"S&P 500": ("ES=F", "^GSPC"), "NASDAQ 100": ("NQ=F", "^NDX"),
+           "Dow Jones (US30)": ("YM=F", "^DJI"), "Russell 2000": ("RTY=F", "^RUT")}
+_BASE = {}
+
+
+def base_vantage(mercado):
+    """Puntos a sumar al precio del futuro para tener el de Vantage (contado), o None si no aplica / sin datos."""
+    if not BASE_VANTAGE or mercado not in CONTADO:
+        return None
+    import time
+    v = _BASE.get(mercado)
+    if v is not None and time.time() - v[0] < 3600:
+        return v[1]
+    b = None
+    try:
+        import ballena_dorada as bd
+        from datetime import datetime, timedelta, timezone
+        desde = datetime.now(timezone.utc) - timedelta(days=5)
+        fut, con = CONTADO[mercado]
+        f, c = bd.velas_yf(fut, "5m", desde=desde), bd.velas_yf(con, "5m", desde=desde)
+        j = f["close"].to_frame("f").join(c["close"].to_frame("c"), how="inner").dropna()
+        if len(j) >= 12:
+            b = float(np.median((j["c"] - j["f"]).iloc[-12:]))
+    except Exception:
+        b = None
+    _BASE[mercado] = (time.time(), b)
+    return b
+
+
+def a_vantage(mercado, x):
+    """El precio x (del futuro) llevado al de Vantage; igual si no aplica."""
+    b = base_vantage(mercado)
+    return x if b is None or x is None else float(x) + b
+
+
+def nota_vantage(mercado):
+    """🏦 línea corta que avisa que los precios son de Vantage (o None)."""
+    b = base_vantage(mercado)
+    return None if b is None else f"🏦 Precios de Vantage (contado = futuro {b:+.1f})"
+
+
 TOPE_RIESGO, CUENTA_USD, TOPE_USD = True, 10.0, 5.0
 VALOR_001 = {"Oro (XAU)": 1.0, "Plata (XAG)": 50.0, "Bitcoin": 0.01, "Ethereum": 0.01, "Petróleo WTI": 10.0,
              "EUR/USD": 1000.0, "GBP/USD": 1000.0, "AUD/USD": 1000.0, "NZD/USD": 1000.0,
@@ -261,7 +307,19 @@ def recorrido(d, dd):
                 contra=e - dd * float(np.median(con)) * x)
 
 
+def _px_vantage(mercado, px):
+    """El texto de precio llevado a Vantage en los índices (el resto, igual)."""
+    if base_vantage(mercado) is None:
+        return px
+    try:
+        x = a_vantage(mercado, float(str(px).replace(",", "")))
+        return f"{x:,.2f} en Vantage"
+    except ValueError:
+        return px
+
+
 def mensaje_cruce(mercado, dd, px, rec=None, fmt=str):
+    px = _px_vantage(mercado, px)
     txt = (f"🔔 WILLIAMS %R · {mercado} · 30m\n"
            f"{'↗️ Subió de −80 · tendencia alcista' if dd > 0 else '↘️ Bajó de −20 · tendencia bajista'} ({px})\n")
     if rec:
@@ -537,6 +595,7 @@ def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
 
 
 def mensaje_preparate(mercado, dd, px):
+    px = _px_vantage(mercado, px)
     return (f"🟡 WILLIAMS %R · {mercado} · 30m\n"
             f"Prepárate para {'COMPRAR 🟢' if dd > 0 else 'VENDER 🔴'} (precio {px})\n"
             f"Espera la vela de giro: te aviso.")
