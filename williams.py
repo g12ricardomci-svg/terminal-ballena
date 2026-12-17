@@ -75,6 +75,10 @@ LECTURA = True
 #    (2 años reales BTC/ETH/oro, 30m: solo 4H +0,36R · 43 % · 0,8/sem; 4H+diario +0,61R · 45 % · 0,4/sem;
 #    positivo los 2 años y los 3 mercados). False = vuelve a solo 4H.
 TEND_DIARIO = True
+# 📈 Filtro de régimen (podcast de Andrea Cimi: "no forzar operaciones cuando el régimen no está"): Williams solo opera
+#    si el ADX(14) de la última vela de 4H YA cerrada es ≥ ADX_MIN (hay tendencia). 2 años reales, 30m 4H + diario:
+#    4H en rango (ADX < 20) −0,13R (31 ops, pierde los 2 años) · ADX 20–30 +0,80R · ADX > 30 +0,95R. False = sin filtro.
+REGIMEN, ADX_MIN = True, 20.0
 # 🔵 Número redondo (clase de números institucionales): marca de AYUDA, no filtra. Sale cuando la mecha del extremo
 #    de Williams atravesó un número redondo y el precio volvió (rechazo). 2 años reales, 30m con 4H + diario:
 #    con 🔵 +1,16R (44 ops) · sin 🔵 +0,28R; sobre todo en oro. Solo probado en oro, Bitcoin y Ethereum.
@@ -133,13 +137,36 @@ def estado_diario(h1):
     return st2._estado(h1.resample("1D").agg(AGG).dropna())
 
 
+def adx_4h(h1, t, n=14):
+    """ADX(n) de Wilder de la última vela de 4H YA cerrada antes de t (velas de 4H armadas con las de 1h)."""
+    if h1 is None or h1.empty:
+        return np.nan
+    d = h1.resample("4h", label="left", closed="left").agg(AGG).dropna()
+    d = d[d.index < pd.Timestamp(t).floor("4h")]
+    if len(d) < 3 * n:
+        return np.nan
+    up, dn = d.high.diff(), -d.low.diff()
+    pdm = pd.Series(np.where((up > dn) & (up > 0), up, 0.0), index=d.index)
+    ndm = pd.Series(np.where((dn > up) & (dn > 0), dn, 0.0), index=d.index)
+    tr = pd.concat([d.high - d.low, (d.high - d.close.shift()).abs(), (d.low - d.close.shift()).abs()], axis=1).max(axis=1)
+    atr = tr.ewm(alpha=1 / n, adjust=False).mean()
+    pdi = 100 * pdm.ewm(alpha=1 / n, adjust=False).mean() / atr
+    ndi = 100 * ndm.ewm(alpha=1 / n, adjust=False).mean() / atr
+    dx = 100 * (pdi - ndi).abs() / (pdi + ndi)
+    return float(dx.ewm(alpha=1 / n, adjust=False).mean().iloc[-1])
+
+
 def tendencia(h1, t, ed=None):
     """La tendencia que usa Williams en la vela que empieza en t (30m): la del 4H, y si TEND_DIARIO,
     solo cuando el último día YA cerrado va en la misma dirección (si no, 0 = no opera)."""
     import segundo_toque as st2
     t = pd.Timestamp(t) + pd.Timedelta(minutes=30)
     t4 = st2.tendencia_4h(h1, t)
-    if not TEND_DIARIO or not t4:
+    if not t4:
+        return 0
+    if REGIMEN and not adx_4h(h1, t) >= ADX_MIN:       # 😴 4H en rango: no se opera
+        return 0
+    if not TEND_DIARIO:
         return t4
     ed = estado_diario(h1) if ed is None else ed
     ed = ed[ed.index < t.floor("1D")]

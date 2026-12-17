@@ -1077,6 +1077,15 @@ def test_williams_tendencia_4h_y_diario():
     t4 = st2.tendencia_4h(h2, t + pd.Timedelta(minutes=30))
     assert t4 == -1 and int(wl.estado_diario(h2).iloc[-2]) == 1
     assert wl.tendencia(h2, t) == 0                            # no coinciden → no opera
+    assert wl.adx_4h(h1, t + pd.Timedelta(minutes=30)) >= wl.ADX_MIN   # 📈 subida limpia: hay tendencia
+    adx_real = wl.adx_4h
+    try:
+        wl.adx_4h = lambda h1_, t_, n=14: 12.0                 # 😴 4H en rango → no opera
+        assert wl.tendencia(h1, t) == 0
+        wl.REGIMEN = False
+        assert wl.tendencia(h1, t) == 1                        # filtro apagado → vuelve a operar
+    finally:
+        wl.adx_4h, wl.REGIMEN = adx_real, True
     viejo = wl.TEND_DIARIO
     try:
         wl.TEND_DIARIO = False
