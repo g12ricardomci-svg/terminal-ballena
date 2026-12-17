@@ -79,6 +79,11 @@ TEND_DIARIO = True
 #    de Williams atravesó un número redondo y el precio volvió (rechazo). 2 años reales, 30m con 4H + diario:
 #    con 🔵 +1,16R (44 ops) · sin 🔵 +0,28R; sobre todo en oro. Solo probado en oro, Bitcoin y Ethereum.
 REDONDO = True
+# 〰️ W / M: marca de AYUDA, no filtra. El extremo de Williams es el 2.º suelo (W) o 2.º techo (M) a la misma altura
+#    (±0,5 ATR) que un suelo/techo de las 60 velas anteriores. 2 años reales, 30m 4H + diario (BTC/ETH/oro):
+#    con W/M +0,71R (72 ops, positivo 2 años y 3 mercados) · sin W/M +0,45R. La W sola como aviso aparte en
+#    los 9 mercados (1h) dio solo +0,07R → no se avisa aparte.
+MARCA_WM, WM_VELAS, WM_PIV, WM_ATR = True, 60, 3, 0.5
 PASO_REDONDO = {"Oro (XAU)": 50, "Bitcoin": 1000, "Ethereum": 100, "NASDAQ 100": 500, "Dow Jones (US30)": 1000,
                 "S&P 500": 100, "DAX (GER40)": 500, "Russell 2000": 100, "FTSE 100 (UK100)": 100,
                 "Plata (XAG)": 1, "Petróleo WTI": 5, "USD/JPY": 1, "EUR/USD": 0.01, "GBP/USD": 0.01,
@@ -228,6 +233,29 @@ def mensaje_cruce(mercado, dd, px, rec=None, fmt=str):
                 f"• 7 de 10 → {fmt(rec['p70'])}\n• 5 de 10 → {fmt(rec['p50'])}\n• 3 de 10 → {fmt(rec['p30'])}\n"
                 f"⚠️ 5 de 10 antes fue en contra hasta {fmt(rec['contra'])}\n")
     return txt + "Espera la vela de giro: te aviso."
+
+
+def doble_wm(d, dd, j=-1, ventana=15):
+    """〰️ True si el extremo (de las últimas `ventana` velas hasta j) repite un suelo (dd>0, W) o techo (dd<0, M)."""
+    if not MARCA_WM or d is None or len(d) < WM_VELAS + ventana:
+        return False
+    j = j % len(d)
+    X = (d.low if dd > 0 else d.high).to_numpy(float)
+    a = float(np.asarray(_atr(d), float)[j])
+    if not a > 0:
+        return False
+    w = X[j - ventana + 1:j + 1]
+    kx = j - ventana + 1 + int(np.argmin(w) if dd > 0 else np.argmax(w))
+    ex, n = X[kx], WM_PIV
+    for q in range(max(n, kx - WM_VELAS), kx - 4):
+        seg = X[q - n:q + n + 1]
+        piv = X[q] == (seg.min() if dd > 0 else seg.max())
+        if not piv or abs(X[q] - ex) > WM_ATR * a:
+            continue
+        medio = X[q + 1:kx]
+        if (medio.min() > min(ex, X[q])) if dd > 0 else (medio.max() < max(ex, X[q])):
+            return True
+    return False
 
 
 def redondo(mercado, dd, ext, e):
@@ -428,7 +456,7 @@ def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
                     tp, es_dol = lv, True
             return dd, sl, tp, dict(williams=True, t_toque=str(d.index[i]), wr=float(w[j]), dol=es_dol,
                                                      fuerte=niv == 2, ext=float(ext), atr=float(a[j]),
-                                                     bb=bollinger_apretado(d, j))
+                                                     bb=bollinger_apretado(d, j), wm=doble_wm(d, dd, j))
     return None
 
 
