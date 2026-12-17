@@ -169,6 +169,14 @@ PIP = {"EUR/USD": 0.0001, "GBP/USD": 0.0001, "AUD/USD": 0.0001, "NZD/USD": 0.000
 # de 15m +0,18R/op n=118 vs −0,10R sin ella).
 for _k in ("F2", "E3"):
     REGLAS[_k]["avisar"] = True
+# 🧪 Pedido del usuario (17-dic-2026, "probar 9 mercados más"): Williams en los otros 9 mercados, EN SILENCIO (no manda
+# nada). Con los datos que hay no se puede validar bien: 60 días reales de 30m dieron +0,28R/op (21 ops, USD/JPY 9 de 9)
+# vs +0,80R los 9 actuales (24 ops). Se mide en vivo en papel y se anota en el registro (🧪 W30P); si gana, se activa.
+# Para apagarlo: quitar "W30P" de REGLAS (o vaciar sus mercados). Para que avise: avisar=True y grupo="williams".
+REGLAS["W30P"] = dict(REGLAS["W30"], nom="🧪 Williams 30m en prueba · 9 mercados nuevos (sin avisar)", avisar=False,
+                      grupo="williams_prueba",
+                      mercados=("Dow Jones (US30)", "DAX (GER40)", "Russell 2000", "FTSE 100 (UK100)", "Plata (XAG)",
+                                "Petróleo WTI", "USD/JPY", "USD/CAD", "USD/CHF"))
 # 🕯️ Pedido del usuario (11-dic-2026, "Integra todos los patrones de velas en escáner"): cada aviso de entrada lleva
 # una línea con el patrón de velas japonesas de esa vela (los 15 del libro + 27 del Manual + DB Investing + indecisión),
 # a favor o en contra. Solo información: NINGÚN patrón pasó el examen solo, así que no generan avisos propios.
@@ -1489,6 +1497,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 est["abiertas"].remove(op)
                 est["hechas"].append(op)
                 Rr = REGLAS.get(op["regla"], {})
+                if op["regla"] == "W30P":                  # 🧪 marcador de la prueba en el registro
+                    mp = [x["r"] for x in est["hechas"] if x["regla"] == "W30P"]
+                    print(f"  🧪 W30P {op['m']}: cerró {r:+.2f}R · prueba: {len(mp)} ops · {sum(mp):+.2f}R", flush=True)
                 if Rr.get("avisar") and op.get("avisado", True):
                     if Rr.get("grupo"):
                         marc = [x["r"] for x in est["hechas"] if REGLAS.get(x["regla"], {}).get("grupo") == Rr["grupo"]
@@ -1685,6 +1696,9 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 est["abiertas"][-1].update(e=extra["e"], s2=extra)
             elif extra and extra.get("williams"):     # 📉📈 entra al cierre de la vela de giro (ya es la entrada)
                 est["abiertas"][-1].update(wr=extra)
+                if k == "W30P":                          # 🧪 en prueba: queda en el registro de Actions
+                    print(f"  🧪 W30P {nombre}: {'COMPRA' if d > 0 else 'VENTA'} {float(df.close.iloc[-1]):.5g} SL {sl:.5g} TP {tp:.5g}",
+                          flush=True)
             elif extra:
                 est["abiertas"][-1].update(crt=extra, vl=extra["ext"] if d > 0 else float(df.low.iloc[-1]),
                                            vh=extra["ext"] if d < 0 else float(df.high.iloc[-1]), conf=None)
