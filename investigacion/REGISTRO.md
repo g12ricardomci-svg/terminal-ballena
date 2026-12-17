@@ -83,3 +83,15 @@ Prerregistro: `investigacion/preregistro_paciencia.md`. Las mismas 74 ops limpia
 Veredicto: ninguna pasa (todas empeoran en la mitad que decide). El bot se queda como está.
 Nota: B mejora en el examen y con lote fijo arriesga ~30 % menos dinero por señal; se vigila, sin activar.
 William ya "espera": toque al extremo + salida del extremo + vela de giro + filtro %R 4H.
+
+## 17-dic-2026 · "Mirar el presente y no casarse con la temporalidad mayor" (idea del usuario)
+Misma regla de William; solo cambia de dónde sale la tendencia. Mismo corte decide/examen que la prueba de la paciencia.
+| Terreno | Decide | Examen | Total | Caída máx | Peor racha |
+|---|---|---|---|---|---|
+| Bot hoy (4H = diario + ADX 4H) | +0,86R (n=28) | +0,04R (n=46) | +26R | 11R | 11 |
+| 30m + filtros 4H/diario | +0,20R (n=229) | +0,06R (n=263) | +61R | 23R | — |
+| 1H + filtros | +0,31R (n=165) | +0,07R (n=169) | +63R | 22R | — |
+| Solo 30m (presente puro) | +0,17R (n=615) | +0,14R (n=675) | +197R | 51R | 18 |
+Lectura: el presente puro es más estable (positivo en las dos mitades, en BTC/ETH/oro y en Yahoo +0,19R, n=236;
+con spread doble +0,11R), pero gana poco por operación (igual que entrar al azar a favor, +0,14R) y sus rachas
+(18 pérdidas seguidas, caída 51R) no caben en una cuenta de $10. No se activa en real. Propuesta: medirlo en papel.
