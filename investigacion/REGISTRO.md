@@ -72,3 +72,14 @@ Lista de Aronson: 68 ops, +21,1R (+0,31R/op; KuCoin 56 ops, Yahoo 12). Pruebas d
 | 9 | Spread doble (+0,27R) | A favor | No vale: faltan swap, deslizamiento, spread de fin de semana |
 | 10 | Bajo llave = registro en vivo 📒 | Sin hacer | — |
 Marcador corregido: 0 a favor firmes, 2-3 en el borde, 3-4 en contra, 1 sin hacer. BTC aporta +16R de 21 (6 ops de fin de semana). 33 de 68 ops pasan el tope de $5 (oro y BTC). Recomendación del equipo: no operar dinero real todavía; registro en vivo + estudiar "terreno + salida".
+
+## 17-dic-2026 · "La clave es la paciencia" (idea del usuario tras la pérdida del S&P)
+Prerregistro: `investigacion/preregistro_paciencia.md`. Las mismas 74 ops limpias de William (TP 3R, SL suelo 0,5 ATR).
+| Versión | Decide (n=28, base +0,86R) | Examen (n=46, base +0,04R) | Todo (base +0,35R) | ¿Le gana al azar? |
+|---|---|---|---|---|
+| A · esperar a que el toque llegue a un nivel previo | +0,67R (n=12) | +0,17R (n=24) | +0,33R | no (20 % / 57 %) |
+| B · orden límite 0,3R más a favor | +0,43R (24 llenas) | +0,35R (40 llenas) | +0,38R | — (empeora donde decide) |
+| C · pausa 24 h tras una pérdida | +0,82R (n=22) | +0,11R (n=36) | +0,38R | no (26 % / 52 %) |
+Veredicto: ninguna pasa (todas empeoran en la mitad que decide). El bot se queda como está.
+Nota: B mejora en el examen y con lote fijo arriesga ~30 % menos dinero por señal; se vigila, sin activar.
+William ya "espera": toque al extremo + salida del extremo + vela de giro + filtro %R 4H.
