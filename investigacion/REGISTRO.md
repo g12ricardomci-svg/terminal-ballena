@@ -51,3 +51,8 @@ Sin duplicados, oro sin fin de semana, SL ≥ 0,5 ATR. Rival: terreno sin restri
 | 〰️ W/M | con +0,18 / sin +0,05 (solo año 1) | Dudosa |
 | Calidad A/B/C | A +0,09 · B +0,15 · C +0,02 | No se sostiene |
 Las cifras anteriores de este registro (+0,61, +1,16, +1,43R…) estaban infladas. D (EMA20) suspendió el examen fuera de muestra (+0,01R). Ideas pendientes (Aronson): semanal ⭐, William 2H, Power of 3.
+
+## TP 3R vs DOL con SL ≥ 0,5 ATR (Aronson 4 + Prado, 17-dic-2026)
+- Examen limpio (16 mercados Yahoo, 2-nov→17-dic, oro GC=F), señales en terreno n=232: 3R +0,39R vs DOL +0,23R; diferencia +0,12, IC95 [−0,00, +0,26].
+- KuCoin año 1 +0,18 (significativo), año 2 +0,02 (no). Con los 3 filtros de William (n=13) va al revés (−0,53, muestra diminuta).
+- Prado: ACEPTO CON RESERVAS. 3R solo vale junto con el suelo de SL 0,5 ATR. Pendiente: decisión de la dueña (cambiar o prueba silenciosa).
