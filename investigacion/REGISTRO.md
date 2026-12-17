@@ -140,3 +140,16 @@ Veredicto: el horario no mejora a William. No entra.
 **Idea 1 · 10 casos dibujados ANTES del resultado:** `investigacion/casos_william_1.png` y `_2.png` (10 entradas reales
 al azar de William, BTC/ETH/oro, días laborables, sin mostrar si ganaron). La dueña marca sí/no y por qué.
 **Idea 2:** con sus porqués se escriben sus criterios ocultos y se prueban (apuesta antes, examen, azar).
+
+## 17-dic-2026 · Auditoría de Prado: volumen, delta y horarios
+Reproduce las cifras de Graham. Sin mirada al futuro (la ventana cierra ≥ 30 min antes de entrar; Binance y KuCoin
+alineados, correlación 0,9975). Sin duplicados ni fines de semana, pero 55 pares BTC/ETH a la misma hora (n real menor).
+- Delta: rival justo en su terreno p98 (decide) / p76 (examen) → no pasa. Quitando las 10 mejores, el examen cae a −0,28R.
+  Con ventana de 8-12 velas o umbral +0,05 se da la vuelta: es una isla, no una meseta. ETH se invierte en el examen.
+- Volumen: la mejora del examen viene de 6 semanas de índices de Yahoo; en KuCoin apenas +0,07R / −0,02R.
+- Horarios: reproducidos; moviendo ±1 h, "fuera de horario" igual o mejor.
+- Dardos del día: 13 pruebas × 2 mitades; un ≥ p97 por suerte ≈ 55 %. Bonferroni pediría p99,6.
+- En vivo: no hay delta en tiempo real en este entorno (Binance publica el archivo diario al día siguiente).
+Decisión: archivar volumen y horarios. Delta: solo volver a medir con prerregistro nuevo (6 velas, umbral 0) en datos
+nunca vistos (Binance 2019 → nov-2024). Nada en el bot ni en real.
+Informe: scratchpad/equipo/auditoria_prado_volumen_delta_horarios.md
