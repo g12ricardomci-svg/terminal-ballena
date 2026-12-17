@@ -129,3 +129,14 @@ Siguiente paso: el order flow de verdad (volumen comprador vs vendedor por vela 
 Veredicto: la mejor pista de hoy (mejor en las dos mitades y fuerte en la primera), pero no pasa en el examen. No entra.
 Además, en vivo haría falta el delta en tiempo real de Binance (api.binance.com), que este entorno no tiene.
 Datos guardados en scratchpad/bn y esc/w_delta.pkl para volver a medir con más meses.
+
+## 17-dic-2026 · Video "enseñarle a ver a la IA" (3 ideas)
+**Idea 3 · Horarios fijados antes de medir** (`investigacion/preregistro_horarios.md`, datos limpios):
+| Conjunto | Decide: en horario / fuera | Examen: en horario / fuera | ¿Gana al azar? |
+|---|---|---|---|
+| William | +1,40R (n=10) / −0,20R (n=10) | −0,50R (n=16) / −0,16R (n=19) | p91 / p12 → no |
+| Presente puro | +0,12R (n=308) / +0,27R (n=183) | +0,09R (n=298) / +0,06R (n=263) | p18 / p57 → no |
+Veredicto: el horario no mejora a William. No entra.
+**Idea 1 · 10 casos dibujados ANTES del resultado:** `investigacion/casos_william_1.png` y `_2.png` (10 entradas reales
+al azar de William, BTC/ETH/oro, días laborables, sin mostrar si ganaron). La dueña marca sí/no y por qué.
+**Idea 2:** con sus porqués se escriben sus criterios ocultos y se prueban (apuesta antes, examen, azar).
