@@ -174,3 +174,12 @@ La dueña: "Ahora sí, están correctas, esa es la forma correcta". Marcó los 1
   segura); no se afloja sin prerregistro.
 Pendiente de Prado: la comparación con 10 casos al azar no se hizo en esta tanda.
 Siguiente paso: prerregistro y examen único con datos nunca usados (Binance BTC/ETH 2019 → nov-2024).
+
+## 17-dic-2026 · EXAMEN único "inicio de tendencia" v1 · parte 1 cripto (Binance, datos nunca usados)
+Prerregistro: `investigacion/preregistro_inicio_tendencia.md` (regla sha256 7c00255e…, sin tocar). BTC/ETH ene-2019→nov-2024,
+PAXG ago-2020→nov-2024, días laborables, spread incluido, una posición por mercado, salida por tiempo 4 días.
+- BTC+ETH: n=996 · −0,095R/op · suma −94R · acierto 22,7 % · caída máx 106R · peor racha 21.
+- BTC −0,12R · ETH −0,08R · PAXG −0,11R · positivos solo 2 de 6 años · spread doble −0,20R · sin las 5 mejores −0,11R.
+- Contra el azar en su propio retroceso (Rival A): p13 → PEOR que entrar al azar. 17 de 18 variantes de sensibilidad negativas.
+- Rival B: no válido (miraba al futuro); Prado lo redefinirá.
+Veredicto según prerregistro: SUSPENDE en cripto. Parte 2 (forex, índices, XAU con Dukascopy) en curso.
