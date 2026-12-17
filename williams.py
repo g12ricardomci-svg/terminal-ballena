@@ -66,7 +66,11 @@ REC_EN_PCT = True
 # últimas 50 velas que nadie ha tocado todavía. Venta al revés. Si no hay DOL a ≥ 0,5R se usa 3R.
 # 2 años reales (KuCoin): gana 44 % (vs 32 %) · +0,22R por op (vs +0,28R con 3R) · positivo los 2 años y los 3 mercados.
 # Para volver al TP 3R: TP_DOL = False
-TP_DOL, DOL_VELAS, DOL_PIVOTE, DOL_MIN_R = True, 50, 5, 0.5
+# 🧹 PLAN LIMPIO (17-dic, la dueña: "cambiar ya"): con datos limpios (sin duplicados, oro sin fin de semana, SL ≥ 0,5 ATR)
+# el TP 3R gana al DOL: examen 16 mercados +0,39R vs +0,23R (IC95 −0,00…+0,26; Prado: acepto con reservas).
+# El 3R solo vale con el SL mínimo de 0,5 ATR. Para volver al DOL: TP_DOL = True (y SL_MIN_ATR = 0 para quitar el suelo).
+TP_DOL, DOL_VELAS, DOL_PIVOTE, DOL_MIN_R = False, 50, 5, 0.5
+SL_MIN_ATR = 0.5
 # 📖 LECTURA DEL GRÁFICO (pedido 17-dic: "no lo implementes como filtro, utilízalo para leer el gráfico"). Solo informa,
 # NO quita señales: apertura del día de Nueva York (Power of 3), vela de 4H que barrió la anterior (CRT/manipulación)
 # y objetivo diario pendiente (continuación) o ya cumplido (ojo reversión). Para quitarla: LECTURA = False
@@ -516,6 +520,8 @@ def senal_ultima(d, tend_en, tpr=TPR, w4_en=None, wd_en=None, e5_en=None):
             ext = H[i - 13:j + 1].max() if dd < 0 else L[i - 13:j + 1].min()
             e = float(C[j])
             sl = float(ext - dd * 0.1 * a[j])
+            if SL_MIN_ATR and (e - sl) * dd < SL_MIN_ATR * a[j]:
+                sl = float(e - dd * SL_MIN_ATR * a[j])   # 🧹 suelo del SL: nunca a menos de 0,5 ATR
             r = (e - sl) * dd
             if not r > 0 or r > 4 * a[j]:
                 return None
