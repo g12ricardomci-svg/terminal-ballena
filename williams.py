@@ -92,6 +92,7 @@ MARCA_WM, WM_VELAS, WM_PIV, WM_ATR = True, 60, 3, 0.5
 #    2 años reales, 30m 4H + diario: A (2+) +1,43R · gana 55 % (80 ops, 2 años y 3 mercados +) · B (1) +0,18R · C (0) −0,09R.
 #    Solo informa el tamaño del lote: no quita señales. CALIDAD = False la apaga.
 CALIDAD = True
+RIESGO_IGUAL = True   # plan limpio 17-dic: con datos limpios la A no es mejor → 0,5 % para todas hasta que haya prueba
 PASO_REDONDO = {"Oro (XAU)": 50, "Bitcoin": 1000, "Ethereum": 100, "NASDAQ 100": 500, "Dow Jones (US30)": 1000,
                 "S&P 500": 100, "DAX (GER40)": 500, "Russell 2000": 100, "FTSE 100 (UK100)": 100,
                 "Plata (XAG)": 1, "Petróleo WTI": 5, "USD/JPY": 1, "EUR/USD": 0.01, "GBP/USD": 0.01,
@@ -302,6 +303,8 @@ def calidad(x):
     if not CALIDAD or not x:
         return None
     pts = int(bool(x.get("wm"))) + int(x.get("redondo") is not None) + int(bool(x.get("fuerte")))
+    if RIESGO_IGUAL:
+        return f"{'🅰️ Calidad A' if pts >= 2 else '🅱️ Calidad B' if pts == 1 else '©️ Calidad C'} · riesgo 0,5 % (igual para todas)"
     return ("🅰️ Calidad A · lote normal (1 %)" if pts >= 2 else
             "🅱️ Calidad B · medio lote (0,5 %)" if pts == 1 else "©️ Calidad C · medio lote (0,5 %)")
 

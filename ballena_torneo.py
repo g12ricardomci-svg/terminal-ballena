@@ -1511,9 +1511,10 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 est["abiertas"].remove(op)
                 est["hechas"].append(op)
                 Rr = REGLAS.get(op["regla"], {})
-                if op["regla"] == "W30P":                  # 🧪 marcador de la prueba en el registro
-                    mp = [x["r"] for x in est["hechas"] if x["regla"] == "W30P"]
-                    print(f"  🧪 W30P {op['m']}: cerró {r:+.2f}R · prueba: {len(mp)} ops · {sum(mp):+.2f}R", flush=True)
+                if op["regla"] in ("W30", "W30P"):         # 🧪/📒 examen en vivo: queda en el registro de Actions
+                    mp = [x["r"] for x in est["hechas"] if x["regla"] == op["regla"]]
+                    print(f"  {'🧪' if op['regla'] == 'W30P' else '📒'} {op['regla']} {op['m']}: cerró {r:+.2f}R"
+                          f" (azar {op['r_azar']:+.2f}R) · {len(mp)} ops · {sum(mp):+.2f}R", flush=True)
                 if Rr.get("avisar") and op.get("avisado", True):
                     if Rr.get("grupo"):
                         marc = [x["r"] for x in est["hechas"] if REGLAS.get(x["regla"], {}).get("grupo") == Rr["grupo"]
@@ -1710,8 +1711,8 @@ def ronda(mem, enviar, mandar=True, ahora=None, registrar=None, nombres=(), merc
                 est["abiertas"][-1].update(e=extra["e"], s2=extra)
             elif extra and extra.get("williams"):     # 📉📈 entra al cierre de la vela de giro (ya es la entrada)
                 est["abiertas"][-1].update(wr=extra)
-                if k == "W30P":                          # 🧪 en prueba: queda en el registro de Actions
-                    print(f"  🧪 W30P {nombre}: {'COMPRA' if d > 0 else 'VENTA'} {float(df.close.iloc[-1]):.5g} SL {sl:.5g} TP {tp:.5g}",
+                if k in ("W30", "W30P"):                 # 🧪/📒 examen en vivo: queda en el registro de Actions
+                    print(f"  {'🧪' if k == 'W30P' else '📒'} {k} {nombre}: {'COMPRA' if d > 0 else 'VENTA'} {float(df.close.iloc[-1]):.5g} SL {sl:.5g} TP {tp:.5g}",
                           flush=True)
             elif extra:
                 est["abiertas"][-1].update(crt=extra, vl=extra["ext"] if d > 0 else float(df.low.iloc[-1]),
