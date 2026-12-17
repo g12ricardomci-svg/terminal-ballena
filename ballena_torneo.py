@@ -957,6 +957,12 @@ def _espera_conf(op):
             f"{lado} de esta vela.\n")
 
 
+def _calidad_w(op):
+    """🅰️🅱️©️ línea de calidad de una entrada de Williams (o None)."""
+    import williams as wl
+    return wl.calidad(op.get("wr"))
+
+
 def mensaje_entrada(R, op):
     txt = _mensaje_entrada(R, op)
     if R.get("grupo") == "williams":
@@ -1013,13 +1019,14 @@ def _mensaje_entrada(R, op):
     if R.get("grupo") == "williams":                    # corto y claro (pedido del usuario)
         return (f"✅ WILLIAMS %R · {op['m']} · 30m{' · ⭐ FUERTE' if (op.get('wr') or {}).get('fuerte') else ''}\n"
                 f"{lado} {_px(op['e'])}\n"
+                + (f"{_cal}\n" if (_cal := _calidad_w(op)) else "")
                 + ("🧲 En nivel OPS\n" if (op.get('wr') or {}).get('ops') else "")
                 + ("📏 Bollinger apretado\n" if (op.get('wr') or {}).get('bb') else "")
                 + (("〰️ Doble suelo (W)\n" if op['d'] > 0 else "〰️ Doble techo (M)\n") if (op.get('wr') or {}).get('wm') else "")
                 + (f"🔵 Rechazó el número redondo {_px(op['wr']['redondo'])}\n" if (op.get('wr') or {}).get('redondo') is not None else "") +
                 f"🛑 SL {_px(op['sl'])}\n"
                 + (f"🎯 TP DOL {_px(op['tp'])}\n" if (op.get('wr') or {}).get('dol') else f"🎯 TP {_px(op['tp'])} (3R)\n")
-                + "Lote mínimo."
+                + ("Riesgo según la calidad ☝️" if _calidad_w(op) else "Lote mínimo.")
                 + "".join(f"\n📖 {x}" for x in ((op.get('wr') or {}).get('lec') or [])))
     if R.get("grupo") == "adx":
         return (f"📈 ORO · 1H · ADX · REGLA APROBADA (examen ciego 2026: +0,62R por operación)\n"

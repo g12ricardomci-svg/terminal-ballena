@@ -84,6 +84,10 @@ REDONDO = True
 #    con W/M +0,71R (72 ops, positivo 2 años y 3 mercados) · sin W/M +0,45R. La W sola como aviso aparte en
 #    los 9 mercados (1h) dio solo +0,07R → no se avisa aparte.
 MARCA_WM, WM_VELAS, WM_PIV, WM_ATR = True, 60, 3, 0.5
+# 🅰️🅱️©️ Calidad (idea de Fabio Valentini: más riesgo en el mejor setup). Cuenta las ayudas: 〰️ W/M, 🔵 redondo, ⭐ fuerte.
+#    2 años reales, 30m 4H + diario: A (2+) +1,43R · gana 55 % (80 ops, 2 años y 3 mercados +) · B (1) +0,18R · C (0) −0,09R.
+#    Solo informa el tamaño del lote: no quita señales. CALIDAD = False la apaga.
+CALIDAD = True
 PASO_REDONDO = {"Oro (XAU)": 50, "Bitcoin": 1000, "Ethereum": 100, "NASDAQ 100": 500, "Dow Jones (US30)": 1000,
                 "S&P 500": 100, "DAX (GER40)": 500, "Russell 2000": 100, "FTSE 100 (UK100)": 100,
                 "Plata (XAG)": 1, "Petróleo WTI": 5, "USD/JPY": 1, "EUR/USD": 0.01, "GBP/USD": 0.01,
@@ -256,6 +260,15 @@ def doble_wm(d, dd, j=-1, ventana=15):
         if (medio.min() > min(ex, X[q])) if dd > 0 else (medio.max() < max(ex, X[q])):
             return True
     return False
+
+
+def calidad(x):
+    """🅰️/🅱️/©️ la calidad de una señal según sus ayudas (dict extra de senal_ultima), o None si CALIDAD está apagada."""
+    if not CALIDAD or not x:
+        return None
+    pts = int(bool(x.get("wm"))) + int(x.get("redondo") is not None) + int(bool(x.get("fuerte")))
+    return ("🅰️ Calidad A · lote normal (1 %)" if pts >= 2 else
+            "🅱️ Calidad B · medio lote (0,5 %)" if pts == 1 else "©️ Calidad C · medio lote (0,5 %)")
 
 
 def redondo(mercado, dd, ext, e):

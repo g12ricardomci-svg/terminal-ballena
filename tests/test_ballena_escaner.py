@@ -1091,3 +1091,20 @@ def test_williams_prueba_9_mercados_silencio():
     R = bt.REGLAS["W30P"]
     assert R["avisar"] is False and R["tipo"] == "williams" and R["grupo"] != "williams"
     assert len(R["mercados"]) == 9 and not set(R["mercados"]) & set(bt.REGLAS["W30"]["mercados"])
+
+
+def test_williams_calidad_abc():
+    """🅰️🅱️©️ calidad según las ayudas (W/M, redondo, ⭐): solo informa el lote."""
+    import ballena_torneo as bt
+    import williams as wl
+    assert wl.calidad(dict(wm=True, redondo=3700.0)).startswith("🅰️ Calidad A")
+    assert wl.calidad(dict(fuerte=True, redondo=None)).startswith("🅱️ Calidad B")
+    assert wl.calidad(dict(wm=False, redondo=None, fuerte=False)).startswith("©️ Calidad C")
+    op = dict(m="Oro (XAU)", d=-1, e=3695.0, sl=3714.0, tp=3640.0, wr=dict(wm=True, fuerte=True, dol=True))
+    assert "🅰️ Calidad A · lote normal" in bt.mensaje_entrada(bt.REGLAS["W30"], op)
+    viejo = wl.CALIDAD
+    try:
+        wl.CALIDAD = False
+        assert "Calidad" not in bt.mensaje_entrada(bt.REGLAS["W30"], op)
+    finally:
+        wl.CALIDAD = viejo
