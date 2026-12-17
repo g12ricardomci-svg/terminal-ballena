@@ -36,7 +36,7 @@ Las 11 salidas se miden con todas las entradas y solo con las que van a favor de
 - Semilla 20261217, 1.000 sorteos.
 
 ## Listón (TODO a la vez, en el total de los 9 mercados)
-1. **p ≥ 99,8 frente al Rival A.** Es el 99 corregido por 22 pruebas.
+1. **p ≥ 99,8 frente al Rival A.** Es el 95 corregido por 22–24 pruebas (0,05 / 24 ≈ 0,2 %); corrección de Prado.
 2. Media > 0 con spread doble.
 3. Media > 0 en ≥ 6 de los 9 mercados.
 4. Media > 0 en ≥ 4 de los 6 años.
