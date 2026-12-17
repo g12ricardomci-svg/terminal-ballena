@@ -121,3 +121,11 @@ Yahoo futuros de índices (desde 2-nov). Sin cripto en fin de semana. Ratio = vo
 Veredicto: va en la dirección de la idea en BTC/ETH/índices, pero no supera al azar. No entra al bot.
 Siguiente paso: el order flow de verdad (volumen comprador vs vendedor por vela = delta) está gratis en Binance
 (data.binance.vision, columnas "taker buy volume"); desde este entorno ese host está bloqueado.
+**Parte 2 · Delta real (Binance, data.binance.vision, taker buy volume, BTC/ETH 5m, dic-2024→16-dic-2026):**
+| Conjunto | Decide: retroceso sin agresores / con agresores | Examen | ¿Gana al azar? |
+|---|---|---|---|
+| Presente puro BTC+ETH | +0,42R (n=111) / +0,02R (n=228) | +0,13R (n=80) / −0,02R (n=151) | p97 / p73 → no (examen) |
+| William (pocas ops) | +1,67R (n=3) / 0,00R (n=8) | −0,33R (n=6) / −0,11R (n=9) | p73 / p17 → no |
+Veredicto: la mejor pista de hoy (mejor en las dos mitades y fuerte en la primera), pero no pasa en el examen. No entra.
+Además, en vivo haría falta el delta en tiempo real de Binance (api.binance.com), que este entorno no tiene.
+Datos guardados en scratchpad/bn y esc/w_delta.pkl para volver a medir con más meses.
