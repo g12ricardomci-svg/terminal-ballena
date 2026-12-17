@@ -1110,7 +1110,12 @@ def test_williams_calidad_abc():
     assert wl.calidad(dict(fuerte=True, redondo=None)).startswith("🅱️ Calidad B")
     assert wl.calidad(dict(wm=False, redondo=None, fuerte=False)).startswith("©️ Calidad C")
     op = dict(m="Oro (XAU)", d=-1, e=3695.0, sl=3714.0, tp=3640.0, wr=dict(wm=True, fuerte=True, dol=True))
-    assert "🅰️ Calidad A · lote normal" in bt.mensaje_entrada(bt.REGLAS["W30"], op)
+    assert "🅰️ Calidad A · riesgo 0,5 % (igual" in bt.mensaje_entrada(bt.REGLAS["W30"], op)   # plan limpio
+    wl.RIESGO_IGUAL = False
+    try:
+        assert "🅰️ Calidad A · lote normal" in bt.mensaje_entrada(bt.REGLAS["W30"], op)
+    finally:
+        wl.RIESGO_IGUAL = True
     viejo = wl.CALIDAD
     try:
         wl.CALIDAD = False
