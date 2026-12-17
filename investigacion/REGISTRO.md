@@ -95,3 +95,17 @@ Misma regla de William; solo cambia de dónde sale la tendencia. Mismo corte dec
 Lectura: el presente puro es más estable (positivo en las dos mitades, en BTC/ETH/oro y en Yahoo +0,19R, n=236;
 con spread doble +0,11R), pero gana poco por operación (igual que entrar al azar a favor, +0,14R) y sus rachas
 (18 pérdidas seguidas, caída 51R) no caben en una cuenta de $10. No se activa en real. Propuesta: medirlo en papel.
+
+## 17-dic-2026 · Equipo: "presente manda, pasado aconseja" (Aronson + auditoría de Prado)
+Aronson (prerregistro + informe en scratchpad/equipo/*_hibrido.md), 3 versiones; ninguna cumple todo lo prerregistrado:
+V1 presente 30m + veto solo si el 4H va en contra (+0,17 / +0,26R) · V2 doble riesgo si el pasado acompaña (+0,24 / +0,19R)
+· V3 sin entrar pegado a nivel del pasado (+0,15 / +0,19R). Subgrupo descriptivo "30m + 4H + diario a favor": +0,60 / +0,39R.
+Prado — marcador 2 a favor, 1 borde, 5 en contra:
+- ⚠️ Duplicados: 37 de 40 ops BTC/ETH del tramo Yahoo repiten las de KuCoin (también afectan a las tablas de "paciencia"
+  y "presente" de hoy y a ops_william.csv: 6 ops). Sin duplicados ni cripto en fin de semana: subgrupo +0,43 / +0,31R.
+- Limpio, el subgrupo NO gana al azar en su propio terreno (p80 / p79; azar +0,28 / +0,05R). V1 limpio p50 / p86.
+- Sin mirada al futuro; SL no diminutos (mediana 1,72 ATR). Estabilidad en el borde (sin oro, decide +0,16R).
+- 9 versiones prerregistradas hoy: un p95 por suerte es probable (37-54 %).
+- $10 a 0,01 lote: pérdida mediana BTC $6,4 · oro $18,5 · ETH $0,34; 45 % de las ops pasa el tope de $5.
+Decisión del equipo: archivar V1-V3; el subgrupo solo podría ir a papel silencioso con un prerregistro nuevo. Nada real.
+Pendiente técnico: quitar BTC/ETH del tramo Yahoo en los scripts de investigación (ya están en KuCoin).
