@@ -75,6 +75,14 @@ LECTURA = True
 #    (2 años reales BTC/ETH/oro, 30m: solo 4H +0,36R · 43 % · 0,8/sem; 4H+diario +0,61R · 45 % · 0,4/sem;
 #    positivo los 2 años y los 3 mercados). False = vuelve a solo 4H.
 TEND_DIARIO = True
+# 🔵 Número redondo (clase de números institucionales): marca de AYUDA, no filtra. Sale cuando la mecha del extremo
+#    de Williams atravesó un número redondo y el precio volvió (rechazo). 2 años reales, 30m con 4H + diario:
+#    con 🔵 +1,16R (44 ops) · sin 🔵 +0,28R; sobre todo en oro. Solo probado en oro, Bitcoin y Ethereum.
+REDONDO = True
+PASO_REDONDO = {"Oro (XAU)": 50, "Bitcoin": 1000, "Ethereum": 100, "NASDAQ 100": 500, "Dow Jones (US30)": 1000,
+                "S&P 500": 100, "DAX (GER40)": 500, "Russell 2000": 100, "FTSE 100 (UK100)": 100,
+                "Plata (XAG)": 1, "Petróleo WTI": 5, "USD/JPY": 1, "EUR/USD": 0.01, "GBP/USD": 0.01,
+                "USD/CAD": 0.01, "AUD/USD": 0.01, "NZD/USD": 0.01, "USD/CHF": 0.01}
 REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
@@ -220,6 +228,16 @@ def mensaje_cruce(mercado, dd, px, rec=None, fmt=str):
                 f"• 7 de 10 → {fmt(rec['p70'])}\n• 5 de 10 → {fmt(rec['p50'])}\n• 3 de 10 → {fmt(rec['p30'])}\n"
                 f"⚠️ 5 de 10 antes fue en contra hasta {fmt(rec['contra'])}\n")
     return txt + "Espera la vela de giro: te aviso."
+
+
+def redondo(mercado, dd, ext, e):
+    """🔵 El número redondo que la mecha del extremo atravesó antes de volver (entre el extremo y la entrada), o None."""
+    paso = PASO_REDONDO.get(mercado)
+    if not REDONDO or not paso or ext is None or e is None:
+        return None
+    lv = (np.floor(e / paso + 1e-9) if dd > 0 else np.ceil(e / paso - 1e-9)) * paso
+    lv = round(float(lv), 6)
+    return lv if ((ext < lv <= e) if dd > 0 else (e <= lv < ext)) else None
 
 
 def con_lectura(txt, lec):

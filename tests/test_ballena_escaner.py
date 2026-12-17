@@ -943,6 +943,20 @@ def test_williams_30m_toque_y_giro():
     assert s[3].get("dol") in (True, False)
     op_d = dict(m="Oro (XAU)", d=-1, e=102.0, sl=104.5, tp=95.0, wr=dict(dol=True))
     assert "🎯 TP DOL 95" in bt.mensaje_entrada(bt.REGLAS["W30"], op_d)
+    # 🔵 número redondo: la mecha atravesó el redondo y volvió (marca de ayuda)
+    assert wl.redondo("Oro (XAU)", -1, 3712.0, 3695.0) == 3700.0             # venta: subió a 3712 y volvió bajo 3700
+    assert wl.redondo("Oro (XAU)", -1, 3698.0, 3690.0) is None               # no llegó al 3700
+    assert wl.redondo("Bitcoin", 1, 44850.0, 45200.0) == 45000.0             # compra: bajó a 44850 y volvió sobre 45000
+    assert wl.redondo("EUR/USD", 1, 1.0995, 1.1010) == 1.1
+    assert wl.redondo("Mercado X", 1, 1.0, 2.0) is None                      # sin paso definido → sin marca
+    op_d["wr"]["redondo"] = 3700.0
+    assert "🔵 Rechazó el número redondo 3700" in bt.mensaje_entrada(bt.REGLAS["W30"], op_d).replace(".", "").replace(",", "")
+    viejo_ = wl.REDONDO
+    try:
+        wl.REDONDO = False
+        assert wl.redondo("Oro (XAU)", -1, 3712.0, 3695.0) is None
+    finally:
+        wl.REDONDO = viejo_
     # 📖 lectura: apertura del día, vela de 4H que barrió la anterior y objetivo diario
     il = pd.date_range("2026-12-14 05:00", periods=96, freq="30min", tz="UTC")       # 2 días de Nueva York
     zl = np.r_[np.linspace(100, 110, 48), np.linspace(110, 104, 40), [105, 105, 105, 111, 107, 105, 104, 103]]
