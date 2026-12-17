@@ -96,6 +96,14 @@ PASO_REDONDO = {"Oro (XAU)": 50, "Bitcoin": 1000, "Ethereum": 100, "NASDAQ 100":
                 "S&P 500": 100, "DAX (GER40)": 500, "Russell 2000": 100, "FTSE 100 (UK100)": 100,
                 "Plata (XAG)": 1, "Petróleo WTI": 5, "USD/JPY": 1, "EUR/USD": 0.01, "GBP/USD": 0.01,
                 "USD/CAD": 0.01, "AUD/USD": 0.01, "NZD/USD": 0.01, "USD/CHF": 0.01}
+# 💵 Tope de riesgo (pedido 17-dic: "máximo 5 dólares, pero la idea no es llegar a eso").
+# $ que mueve 1,0 de precio con 0,01 lote · contratos estándar, APROX.: confirmar en Vantage.
+TOPE_RIESGO, CUENTA_USD, TOPE_USD = True, 10.0, 5.0
+VALOR_001 = {"Oro (XAU)": 1.0, "Plata (XAG)": 50.0, "Bitcoin": 0.01, "Ethereum": 0.01, "Petróleo WTI": 10.0,
+             "EUR/USD": 1000.0, "GBP/USD": 1000.0, "AUD/USD": 1000.0, "NZD/USD": 1000.0,
+             "USD/JPY": "1000/px", "USD/CAD": "1000/px", "USD/CHF": "1000/px",
+             "S&P 500": 0.01, "NASDAQ 100": 0.01, "Dow Jones (US30)": 0.01, "DAX (GER40)": 0.01,
+             "Russell 2000": 0.01, "FTSE 100 (UK100)": 0.01}
 REC_DETALLE = False   # pedido 16-dic: "dame el promedio" → una sola línea (mediana). True = ver 7/5/3 de 10
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
 
@@ -296,6 +304,25 @@ def calidad(x):
     pts = int(bool(x.get("wm"))) + int(x.get("redondo") is not None) + int(bool(x.get("fuerte")))
     return ("🅰️ Calidad A · lote normal (1 %)" if pts >= 2 else
             "🅱️ Calidad B · medio lote (0,5 %)" if pts == 1 else "©️ Calidad C · medio lote (0,5 %)")
+
+
+def riesgo_usd(mercado, e, sl):
+    """$ que se pierden si salta el SL con 0,01 lote (aprox.), o None si no se conoce el contrato."""
+    v = VALOR_001.get(mercado)
+    if v is None or e is None or sl is None or not e:
+        return None
+    v = 1000.0 / float(e) if v == "1000/px" else float(v)
+    return abs(float(e) - float(sl)) * v
+
+
+def linea_riesgo(mercado, e, sl):
+    """💵 / ⛔ línea del mensaje con lo que está en juego con el lote mínimo, o None."""
+    usd = riesgo_usd(mercado, e, sl)
+    if not TOPE_RIESGO or usd is None:
+        return None
+    if usd > TOPE_USD:
+        return f"⛔ Con 0,01 lote arriesgas ${usd:.2f}: pasa tu tope de ${TOPE_USD:g} → NO operar"
+    return f"💵 En juego con 0,01 lote: ${usd:.2f} ({usd / CUENTA_USD:.0%} de ${CUENTA_USD:g}) · aprox."
 
 
 def redondo(mercado, dd, ext, e):

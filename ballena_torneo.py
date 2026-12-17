@@ -963,6 +963,12 @@ def _calidad_w(op):
     return wl.calidad(op.get("wr"))
 
 
+def _riesgo_w(op):
+    """💵/⛔ lo que está en juego con 0,01 lote frente al tope de la dueña (o None)."""
+    import williams as wl
+    return wl.linea_riesgo(op.get("m"), op.get("e"), op.get("sl"))
+
+
 def mensaje_entrada(R, op):
     txt = _mensaje_entrada(R, op)
     if R.get("grupo") == "williams":
@@ -1026,6 +1032,7 @@ def _mensaje_entrada(R, op):
                 + (f"🔵 Rechazó el número redondo {_px(op['wr']['redondo'])}\n" if (op.get('wr') or {}).get('redondo') is not None else "") +
                 f"🛑 SL {_px(op['sl'])}\n"
                 + (f"🎯 TP DOL {_px(op['tp'])}\n" if (op.get('wr') or {}).get('dol') else f"🎯 TP {_px(op['tp'])} (3R)\n")
+                + (f"{_rg}\n" if (_rg := _riesgo_w(op)) else "")
                 + ("Riesgo según la calidad ☝️" if _calidad_w(op) else "Lote mínimo.")
                 + "".join(f"\n📖 {x}" for x in ((op.get('wr') or {}).get('lec') or [])))
     if R.get("grupo") == "adx":

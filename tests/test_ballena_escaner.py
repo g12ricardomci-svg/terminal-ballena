@@ -1127,3 +1127,20 @@ def test_cuanto_arriesgar():
     assert ca.banda_suerte(100, 1.0) == 19.6
     txt = ca.informe(0.48, 2.9, 80, cuenta=10, lote_min_usd=3)
     assert "riesgo REAL 30%" in txt and "Banda de la suerte" in txt
+
+
+def test_williams_tope_riesgo_usd():
+    import williams as wl, ballena_torneo as bt
+    assert abs(wl.riesgo_usd("EUR/USD", 1.0700, 1.0687) - 1.30) < 1e-6
+    assert abs(wl.riesgo_usd("USD/JPY", 150.0, 150.3) - 2.0) < 1e-6
+    assert wl.riesgo_usd("Inventado", 1, 2) is None
+    assert wl.linea_riesgo("Oro (XAU)", 3700, 3678).startswith("⛔")          # $22 > tope $5
+    assert wl.linea_riesgo("Ethereum", 1400, 1420).startswith("💵")
+    R = {"grupo": "williams"}
+    op = {"m": "Oro (XAU)", "d": 1, "e": 3700.0, "sl": 3678.0, "tp": 3760.0, "wr": {}}
+    assert "NO operar" in bt.mensaje_entrada(R, op)
+    wl.TOPE_RIESGO = False
+    try:
+        assert "NO operar" not in bt.mensaje_entrada(R, op)
+    finally:
+        wl.TOPE_RIESGO = True
