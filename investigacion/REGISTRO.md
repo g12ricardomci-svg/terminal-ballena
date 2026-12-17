@@ -109,3 +109,23 @@ Prado — marcador 2 a favor, 1 borde, 5 en contra:
 - $10 a 0,01 lote: pérdida mediana BTC $6,4 · oro $18,5 · ETH $0,34; 45 % de las ops pasa el tope de $5.
 Decisión del equipo: archivar V1-V3; el subgrupo solo podría ir a papel silencioso con un prerregistro nuevo. Nada real.
 Pendiente técnico: quitar BTC/ETH del tramo Yahoo en los scripts de investigación (ya están en KuCoin).
+
+## 17-dic-2026 · "Retroceso con poco volumen" (captura de order flow / Wyckoff)
+Prerregistro: `investigacion/preregistro_volumen.md`. Volumen real: KuCoin 5m BTC/ETH (2 años, re-descargado con volumen),
+Yahoo futuros de índices (desde 2-nov). Sin cripto en fin de semana. Ratio = vol. 6 velas hasta el toque / 12 anteriores.
+| Conjunto | Decide: poco vol / mucho vol | Examen: poco vol / mucho vol | ¿Gana al azar? |
+|---|---|---|---|
+| Presente puro BTC+ETH+índices | +0,19R (n=193) / +0,10R (n=146) | +0,11R (n=155) / −0,07R (n=128) | p69 / p80 → no |
+| Presente puro oro (PAXG, volumen del token) | +0,27R / +0,17R | +0,03R / +0,24R | p62 / p19 → no |
+| William (pocas ops) | +1,00R (n=8) / −1,00R (n=3) | −0,50R (n=8) / −0,11R (n=9) | p78 / p12 → no |
+Veredicto: va en la dirección de la idea en BTC/ETH/índices, pero no supera al azar. No entra al bot.
+Siguiente paso: el order flow de verdad (volumen comprador vs vendedor por vela = delta) está gratis en Binance
+(data.binance.vision, columnas "taker buy volume"); desde este entorno ese host está bloqueado.
+**Parte 2 · Delta real (Binance, data.binance.vision, taker buy volume, BTC/ETH 5m, dic-2024→16-dic-2026):**
+| Conjunto | Decide: retroceso sin agresores / con agresores | Examen | ¿Gana al azar? |
+|---|---|---|---|
+| Presente puro BTC+ETH | +0,42R (n=111) / +0,02R (n=228) | +0,13R (n=80) / −0,02R (n=151) | p97 / p73 → no (examen) |
+| William (pocas ops) | +1,67R (n=3) / 0,00R (n=8) | −0,33R (n=6) / −0,11R (n=9) | p73 / p17 → no |
+Veredicto: la mejor pista de hoy (mejor en las dos mitades y fuerte en la primera), pero no pasa en el examen. No entra.
+Además, en vivo haría falta el delta en tiempo real de Binance (api.binance.com), que este entorno no tiene.
+Datos guardados en scratchpad/bn y esc/w_delta.pkl para volver a medir con más meses.
