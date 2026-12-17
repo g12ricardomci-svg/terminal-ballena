@@ -227,3 +227,43 @@ Una sola pasada, con la regla congelada (regla_v1) y la fuente cambiada en el pr
 - **En forex el spread pesa mucho:** el SL de 30m es corto frente al spread fijo. Aun así, la regla queda por debajo del Rival A (p1).
 - **Conclusión:** ver bien el inicio de tendencia (10/10 en la revisión visual) no da ventaja con TP 3R en 30m, en ninguno de los 9 mercados. **Se archiva** y no se rescata con filtros.
 - Las operaciones están en `scratchpad/equipo/examen_inicio_tendencia_ops_parte2.csv` (privado).
+
+## 17-dic-2026 · 12 salidas para la entrada "inicio de tendencia" + video Orion One: NINGUNA aprueba
+
+Preregistro: `preregistro_salidas.md`. 12 salidas × (todas las entradas / solo a favor de 4H) = 24 pruebas. 9 mercados, 2019 → nov-2024, rival A con la misma salida y listón p ≥ 99,8.
+
+| Salida | Todas: media R | Todas: aciertos | Todas: p rival | A favor 4H: media R | A favor 4H: p rival |
+|---|---|---|---|---|---|
+| TP 1R | −0,12 | 44 % | p2 | −0,11 | p2 |
+| TP 1,5R | −0,12 | 35 % | p6 | −0,09 | p6 |
+| TP 2R | −0,13 | 29 % | p2 | −0,09 | p5 |
+| TP 2,5R | −0,14 | 25 % | p1 | −0,09 | p4 |
+| TP 3R | −0,16 | 21 % | p0 | −0,11 | p1 |
+| TP 4R | −0,18 | 17 % | p0 | −0,13 | p0 |
+| Extremo del impulso | −0,14 | 45 % | p5 | −0,12 | p10 |
+| Medida del rango | −0,19 (n 1679) | 40 % | p73 | −0,14 | p96 |
+| Break-even a 1R | −0,14 | 14 % | p3 | −0,11 | p4 |
+| Salida por tiempo (12 h) | −0,19 | 17 % | p0 | −0,14 | p0 |
+| Stop que sigue | −0,13 | 21 % | p6 | −0,11 | p3 |
+| **Escalonado 50/30/20 (Orion)** | −0,13 | 44 % | p2 | −0,11 | p1 |
+
+- **Las 24 pruebas dan media negativa**, también sin spread doble. Casi todas quedan **por debajo del rival al azar**.
+- Ningún grupo tiene más de 4 de los 9 mercados en positivo, ni más de 1 de los 6 años.
+- Solo salen algo positivos el S&P (+0,07/+0,08), BTC/ETH (+0,02/+0,05) y XAU con TP 2–2,5R a favor de 4H. Son márgenes de céntimos que no pagan un spread más alto: es ruido.
+- **Conclusión:** el problema está en la entrada, no en el TP. Cambiar la salida no crea ventaja. **Se archiva.** No se añaden salidas nuevas.
+
+**Video "Orion One"** (herramienta de pago).
+- **Prado:**
+  - El "70 % de aciertos" no viene con datos.
+  - "R:B < 2 = esperanza negativa" es falso: depende del % de acierto.
+  - NetBrot, el "oscilador de intenciones", la macro y la "confianza" son cerrados y no se pueden medir.
+  - Lo medible ya se probó: SL por ATR, tendencia mayor, volumen y delta, cerrar la mitad pronto. Ninguno dio ventaja clara.
+  - El TP escalonado se ha medido aquí arriba y suspende.
+- **Douglas:**
+  - Con 10 $ y lote 0,01, el lote mínimo fija el riesgo. Valor aproximado de 1R: S&P ~0,14 $, ETH ~0,30 $, Nasdaq ~0,80 $, EUR ~1,20 $, BTC ~5,8 $, oro ~15 $.
+  - Una racha de 11–17R solo se aguanta en S&P y ETH.
+  - El 50/30/20 no se puede hacer con 0,01; haría falta 0,10, es decir, 10 veces más riesgo.
+  - Recomendaciones:
+    1. Operar solo donde 1R ≤ 0,50 $.
+    2. Parada a 7 $ y semana en demo, sin subir el lote.
+    3. Antes de cada orden, confirmar en Vantage el valor de 0,01 y el spread.
