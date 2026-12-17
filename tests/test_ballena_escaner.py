@@ -1149,3 +1149,8 @@ def test_williams_tope_riesgo_usd():
         assert "NO operar" not in bt.mensaje_entrada(R, op)
     finally:
         wl.TOPE_RIESGO = True
+
+
+def test_williams_plan_limpio_tp3r_y_suelo_sl():
+    import williams as wl
+    assert wl.TP_DOL is False and wl.SL_MIN_ATR == 0.5
