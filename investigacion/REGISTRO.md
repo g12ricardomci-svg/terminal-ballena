@@ -56,3 +56,19 @@ Las cifras anteriores de este registro (+0,61, +1,16, +1,43R…) estaban inflada
 - Examen limpio (16 mercados Yahoo, 2-nov→17-dic, oro GC=F), señales en terreno n=232: 3R +0,39R vs DOL +0,23R; diferencia +0,12, IC95 [−0,00, +0,26].
 - KuCoin año 1 +0,18 (significativo), año 2 +0,02 (no). Con los 3 filtros de William (n=13) va al revés (−0,53, muestra diminuta).
 - Prado: ACEPTO CON RESERVAS. 3R solo vale junto con el suelo de SL 0,5 ATR. Pendiente: decisión de la dueña (cambiar o prueba silenciosa).
+
+## Batería de 10 pruebas (Yuri Rabassa) sobre William TP 3R + SL ≥ 0,5 ATR (17-dic-2026)
+Lista de Aronson: 68 ops, +21,1R (+0,31R/op; KuCoin 56 ops, Yahoo 12). Pruebas de Prado; auditor a ciegas sin contexto.
+| # | Prueba | Prado | Auditor a ciegas |
+|---|---|---|---|
+| 1 | Banda del azar (9,2 de 100 igualan) | En el borde | Se sostiene |
+| 2 | Monos de entrada (27,8 de 100 superan) | En contra | Se sostiene |
+| 3 | Monos de salida (7,5 de 100) | En el borde | — |
+| 4 | Optimizador vs 120 versiones | En contra | Se sostiene (método discutible) |
+| 5 | Meseta (vecinas 121 %) | A favor | Informa poco |
+| 6 | Dos tramos (+26R / −4,9R) | En contra | Se confirma |
+| 7 | Walk-forward (+11,2R, n=52) | A favor débil | Indistinguible de 0 |
+| 8 | Montecarlo peor 5 % (15R) | A favor | No vale: con $10 y 0,01 lote el riesgo real ≈ 47 % por op |
+| 9 | Spread doble (+0,27R) | A favor | No vale: faltan swap, deslizamiento, spread de fin de semana |
+| 10 | Bajo llave = registro en vivo 📒 | Sin hacer | — |
+Marcador corregido: 0 a favor firmes, 2-3 en el borde, 3-4 en contra, 1 sin hacer. BTC aporta +16R de 21 (6 ops de fin de semana). 33 de 68 ops pasan el tope de $5 (oro y BTC). Recomendación del equipo: no operar dinero real todavía; registro en vivo + estudiar "terreno + salida".
