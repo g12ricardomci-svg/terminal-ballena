@@ -267,3 +267,21 @@ Preregistro: `preregistro_salidas.md`. 12 salidas × (todas las entradas / solo 
     1. Operar solo donde 1R ≤ 0,50 $.
     2. Parada a 7 $ y semana en demo, sin subir el lote.
     3. Antes de cada orden, confirmar en Vantage el valor de 0,01 y el spread.
+
+## 17-dic-2026 · ¿Qué hay detrás de OrionONE? (lectura de sus propias fuentes)
+
+- **Quién lo vende:** Whale Analytics ("Whale Tech Analytics"), en whaleanalytics.tech. El pie de la web dice "© 2026 Falcon DevLabs FZ-LLC"; FZ-LLC es una sociedad de zona franca.
+  - Su aviso legal dice que no dan asesoramiento financiero: "solo somos desarrolladores de hardware y software".
+  - En su web no aparece ningún regulador financiero.
+- **El botón "Ver Historial Auditado"** dice: "Verifica nuestro rendimiento en una cuenta real, auditada por un tercero independiente".
+  - Lleva a un PDF en Google Drive, el **"Dossier de Backtesting"** (ago-2025). Es una **simulación**, no una cuenta real, y no nombra a ningún auditor.
+  - Datos que da: julio 2023 – julio 2025, 10.000 € simulados y 1,5 % de riesgo por operación. Total "103.051,75 €" en todos los mercados: BTC, NVDA, MSFT, AAPL y EUR/USD, cada uno con una estrategia distinta.
+  - **No da** lista de operaciones, ni número de operaciones, ni % de acierto, ni drawdown, ni Sharpe, ni el detalle de costes. Explica qué son esas métricas, pero no publica sus valores.
+- **El "White Paper técnico"** (otro PDF en Drive) describe "3 agentes de IA" (contexto, vectorial y correlación) y un "psico-índice" basado en VIX, skew y flujo de órdenes.
+  - **No da ninguna fórmula.**
+  - Del "NetBrut", el dossier solo dice que es la "convergencia del precio Neto (valoración real) y Bruto (especulativo)".
+  - El "oscilador de intenciones" no tiene definición.
+- **Conclusión:**
+  - Su sistema **no se puede reconstruir** ni medir con nuestros datos.
+  - El "historial auditado" es un backtest sin operaciones, presentado como si fuera una cuenta real auditada. Eso es una **señal de alerta**.
+  - Lo único medible (SL por ATR y TP escalonado) ya se midió aquí y no dio ventaja.
