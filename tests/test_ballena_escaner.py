@@ -1117,3 +1117,13 @@ def test_williams_calidad_abc():
         assert "Calidad" not in bt.mensaje_entrada(bt.REGLAS["W30"], op)
     finally:
         wl.CALIDAD = viejo
+
+
+def test_cuanto_arriesgar():
+    from herramientas import cuanto_arriesgar as ca
+    t, m = ca.racha_perdedora(0.40, 100)
+    assert 6 <= t <= 9 and m >= t                       # 40 % de acierto, 100 ops: racha ~7-9
+    assert abs(ca.caida(9, 0.01) - 0.0865) < 0.001       # 9 pérdidas al 1 % ≈ 9 %
+    assert ca.banda_suerte(100, 1.0) == 19.6
+    txt = ca.informe(0.48, 2.9, 80, cuenta=10, lote_min_usd=3)
+    assert "riesgo REAL 30%" in txt and "Banda de la suerte" in txt
