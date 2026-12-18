@@ -492,3 +492,47 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - ballena_analista.py (tendencia 1D, momentum, intermercado), bot_pro.py, ballena_liquidez.py, ballena_rango.py y brujula.py también piden el diario de Yahoo para forex; el efecto es menor.
   - williams.py no queda afectado (construye el diario con 1H).
 - **Pendiente del sí de la dueña:** pausar los avisos de X1 (avisar=False, sin borrar) y revalidarlo con HistData.
+
+## Mapas de liquidez en vivo: proveedores (Murphy, 18-dic-2026)
+- **Solo cripto.** Ofrecen "rangos de mirada atrás" (12 h → 1 año), no temporalidades del gráfico.
+  - CoinGlass: estimado; web gratis limitada, Prime ~28 $.
+  - CoinAnk: app nativa de iPhone gratis.
+  - CoinMarketCap: mapa de BTC gratis con datos de Hyperliquid.
+  - Hyperdash: liquidaciones reales de Hyperliquid, 5m/15m/1h/1d, gratis en la web.
+  - Hyblock y Kingfisher: estimados, de pago.
+  - TradingLite y Bookmap: libro de órdenes.
+  - Scripts de TradingView: solo líneas teóricas.
+- **Forex, oro e índices en CFD:** no hay mapa, porque es un mercado OTC sin libro central.
+  - Lo más parecido: el libro de OANDA (con retraso), el sentimiento de Myfxbook (gratis), el COT semanal y Bookmap con futuros del CME (de pago, escritorio).
+- **API gratis para el bot en el futuro:** Coinalyze.
+- Recordatorio: medido, el mapa no predice la dirección; solo sirve para leer.
+
+## Sterling Terminal: capturas de la web que mandó la dueña (18-dic-2026)
+- **"Estrategia de scalping de Alex"** = una calculadora de riesgo:
+  - Se riesga 4 % de la cuenta con 1–9x, 3,5 % con 10–19x, 3 % con 20–39x, 2,5 % con 40–59x y 2 % con 60–100x.
+  - Ejemplo: 1.000 USDT, margen 100 a 50x → posición de 5.000, SL a 0,38 % del precio, pérdida máxima de 25 USDT.
+  - TP "en las zonas de alta fiabilidad de 1 h" (su mapa).
+  - La regla de ENTRADA no se muestra ("en Formación").
+- **Señales e informes:** "PRÓXIMAMENTE / PRONTO"; las señales son un "ejemplo ilustrativo" (BTC 96.420 con BTC real ~45.000).
+- **Lectura del equipo:**
+  1. Arriesgar un 2–4 % por operación es 2–4 veces nuestro 1 %.
+  2. Un SL de 0,38 % en BTC (~170 $ con BTC a 45.000) queda dentro del ruido de 15m–1h (lección 22).
+  3. El TP en las zonas del mapa ya se midió: no da ventaja (P3, imán de liquidez).
+  4. **En Vantage, con 10 $ y 0,01 de BTC:**
+     - Arriesgar el 2,5 % (0,25 $) obligaría a un SL de 25 $, que es casi igual al spread (20 $).
+     - Su SL de 0,38 % (~170 $) costaría ~1,7 $, el 17 % de la cuenta.
+     - No es aplicable.
+
+## Ray Dalio, *Principios para enfrentar el nuevo orden mundial* (Murphy, 18-dic-2026; resúmenes públicos, no el libro entero)
+- **Ideas:**
+  - Gran Ciclo de ~250 años con 3 fuerzas: deuda y dinero, orden interno y orden externo.
+  - 8 indicadores de poder; la moneda de reserva es lo último que se pierde.
+  - La deuda se "monetiza": se imprime dinero y la moneda se devalúa.
+  - Ciclo interno en 6 etapas. En 2026 sitúa a EE. UU. en la etapa 5 (hay una fuente que dice 6; no resuelto).
+- **Activos:**
+  - El oro, como dinero sin contraparte, es "la 2.ª moneda de reserva" (ene-2026); sugiere tener un 10–15 %.
+  - Bonos y efectivo, lo peor cuando se monetiza.
+  - BTC: tiene ~1 %, pero prefiere el oro.
+- **Críticas:** determinismo, método opaco y sin prueba independiente, posible sesgo pro-China, predicciones sin fecha (avisa del dólar desde 2020).
+- **Uso para el equipo:** contexto de fondo de años, no señal diaria. Nunca operar a corto una tesis de décadas.
+- **Borrador de hipótesis (sin medir):** ¿la correlación oro–DXY de 120 días es menos negativa desde el 24-feb-2022 que en 2010–2021?
