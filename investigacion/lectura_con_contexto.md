@@ -23,3 +23,12 @@ Objetivo: leer el mercado como un trader, con todo el contexto, y aprender de ca
 - **Graham:** coordinar y guardar.
 
 Sin tocar el bot ni el dinero real.
+
+## Automatizado (pedido de la dueña, 18-dic-2026: "automatiza el aprendizaje")
+Tarea programada "Aprendizaje diario de la jefa", de lunes a viernes a las 7:17, hora de Colombia:
+1. Califica las lecturas vencidas (24 h / 72 h) y apunta las lecciones.
+2. Nueva lectura con contexto (Murphy + Aronson), escrita ANTES del resultado.
+3. Cada 20 lecturas calificadas, auditoría de Prado: ¿se acierta más que el azar?
+4. Guarda en el repo e informa a la dueña.
+
+No toca el bot, no manda Telegram y no implementa nada sin su sí.
