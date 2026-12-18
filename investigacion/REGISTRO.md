@@ -434,3 +434,14 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - El oro tiene 30 velas planas en 2019.
 - **Veredicto:** se mantiene, NINGUNO PASA. Lecciones 16 y 19 corregidas; lección 20 nueva.
 - **PENDIENTE:** los estudios diarios anteriores (diario A, B1, T1/T2) usaron cierres de forex de Yahoo. Hay que revisar si su parte de forex está afectada.
+
+## "Scalping de Alex Plaza" — Murphy, 18-dic-2026
+- **Persona:** no identificada en fuentes públicas (6 búsquedas con variantes). Puede ser un perfil pequeño de redes o un nombre mal recordado. Se pide el enlace a la dueña.
+- **Estrategia y libros:** no hay ninguna fuente que describa sus reglas; no se inventan.
+- **Clásicos citados** (solo reseñas, no leídos enteros): Volman, *Forex Price Action Scalping* (2011), y Brooks, *Trading Price Action* (2012).
+- **Evidencia sobre el scalping minorista:**
+  - ESMA: entre el 74 y el 89 % de las cuentas de CFD pierden.
+  - Brasil: el 97 % de los day traders con más de 300 días pierde.
+  - Taiwán: menos del 1 % gana de forma persistente.
+- **Cuenta de 10 $:** un stop del 1–2 % en EUR equivale a 1–2 pips, igual o menor que el spread. Ya se midió que en 5m/3m el spread se lleva entre el 43 y el 108 % de 1R.
+- **Borrador de plantilla** de reglas en espera de la fuente.
