@@ -64,3 +64,32 @@
 - Los casos P1/P2 anteriores quedan **sustituidos** por estos:
   - P2 ≈ E2 (retroceso a la zona);
   - P1 (Holy Grail) tiene solo 43 señales en 6 años, demasiado pocas.
+
+## Revisión visual v1 (Douglas en nombre de la dueña, a ciegas, 18-dic-2026) → correcciones v2
+Resultado:
+- E1: 0/5.
+- E2: 2/5.
+- E3: 2/5.
+- E4: 2/5.
+
+Fallo común: entrar persiguiendo (tras velas grandes y lejos de las EMAs) o con las EMAs planas o enredadas. Es lo contrario de las imágenes de la dueña, donde se entra cerca de la EMA, al empezar el movimiento y con mecha de rechazo.
+
+**Correcciones v2** (se aplican antes de medir; lo demás no cambia):
+- **E1:**
+  - entrada con el cierre a ≤ 1 ATR de la EMA20;
+  - SL ≤ 2 ATR (si no, no se opera);
+  - ningún otro cruce 20/50 en las 30 velas anteriores.
+  - Si en la v2 no llega a 4/5, se archiva.
+- **E2:**
+  - solo el 1.º o el 2.º retroceso a la zona desde el último cruce 20/50;
+  - la EMA20 sigue subiendo ≥ 0,3 ATR en 5 velas.
+- **E3:** la vela de toque tiene que cumplir las tres cosas:
+  - mecha inferior ≥ 2 × el cuerpo;
+  - cierre en el tercio superior;
+  - vela verde para compra (roja para venta).
+- **E4:**
+  - vela de entrada con rango ≤ 1,5 ATR;
+  - cierre a ≤ 1 ATR de la EMA9;
+  - la EMA9 cruzó la EMA50 hace ≤ 30 velas, para entrar al inicio.
+
+**Siguiente paso:** dibujar 5 casos nuevos por tipo (semilla 20261219) y hacer una segunda revisión a ciegas.
