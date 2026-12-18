@@ -172,6 +172,8 @@ for _k in ("F2", "E3"):
 # ⏸️ Pedido del usuario (18-dic-2026, "Pausar y revalidar X1"): el cierre DIARIO de forex de Yahoo es una foto de las
 # 00 UTC (≈ apertura) desde 2011, así que el IBS de X1 y su validación (estudio_forex/2) no son fiables. X1 sigue en
 # papel EN SILENCIO mientras se revalida con HistData. Para volver a avisar: X1_AVISA = True.
+# ❌ Revalidada con HistData (18-dic-2026): NO es válida. Su ventaja venía de mirar el futuro (el "cierre" de Yahoo es
+# el del día anterior, así que el IBS medía la apertura). Con datos buenos: 17 pares nuevos 2020-hoy −0,15R (p=0,95).
 X1_AVISA = False
 REGLAS["X1"]["avisar"] = X1_AVISA
 # 🧪 Pedido del usuario (17-dic-2026, "probar 9 mercados más"): Williams en los otros 9 mercados, EN SILENCIO (no manda
