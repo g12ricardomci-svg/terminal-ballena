@@ -388,3 +388,107 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - Ninguna pasa el filtro visual, así que no se mide ninguna.
   - No hay tercera ronda: seguir ajustando hasta que "se vea bien" sería ajustar a los datos.
   - El bot no cambia.
+
+## Escaneo EMA en vivo con la tendencia (18-dic-2026, 06:20 UTC) — Aronson
+- Marcos: D, 4H, 1H, 5m, 3m. Tendencia = acuerdo diario+4H con EMA20/50.
+- Resultado: tendencia bajista en BTC, EUR, GBP, AUD, NZD. Oro, ETH, S&P y Nasdaq mixtos o laterales.
+- EUR, AUD y NZD estaban en la zona 20–50 en 4H, pero el retroceso seguía en marcha en 1H/5m/3m y no había vela de rechazo. Planes: ninguno → "no perseguir".
+- SL con ATR: el más lejano entre (mínimo del retroceso − 0,1 ATR) y 1,5 ATR14 desde la entrada.
+- Coste con ese SL:
+  - Forex 5m/3m: spread 0,43–1,08R 💸, no sale a cuenta.
+  - 4H: 0,01–0,08R.
+  - BTC 5m/3m: 0,11–0,17R, asumible.
+- En 4H, 1R a 0,01 en BTC/forex suele superar 0,50 $.
+- Datos 3m: KuCoin sin velas de 3m; se construyeron desde 1m de Yahoo.
+- Lectura de gráfico, no validado. Bot sin cambios.
+
+## Enfoque y modelos CRT en diario (vídeo de Sebas), 18-dic-2026 — Aronson, una pasada
+- **Continuación** (acierto frente a base; decidir / examen):
+  - C+: 64,6 frente a 50,5 / 63,7 frente a 48,7.
+  - C−: 55,8 frente a 45,6 / 56,9 frente a 47,6.
+  - El "72 %" sale solo en oro, S&P, Nasdaq y BTC (68–71 %).
+  - En las velas de Yahoo de forex, C+ acierta ~47 %: los máximos y mínimos de forex en Yahoo no son fiables.
+- **Reversión:**
+  - R+ 35 % y R− 34 % frente a una base de ~50 %.
+  - "Objetivo completado" acierta MENOS que "mitad de la nada" (R−: 24 frente a 37 / 18 frente a 38).
+- **Prueba operable** (apertura a cierre de t+1, doble spread, swap): las 4 medias son negativas en los dos periodos.
+  - Mercados positivos: como mucho 3 de 9.
+  - Ninguna llega a p ≥ 99 con media positiva.
+- **Veredicto:** NINGUNO PASA.
+  - El enfoque se queda como forma de leer (lecciones 16 y 19).
+  - La afirmación de la reversión queda desmentida.
+- Archivos en scratchpad/enfoque_crt/.
+
+### Auditoría de Prado (18-dic), con código independiente
+- **Coincide:** n, aciertos, bases y medias netas son iguales a los de Aronson. No mira el futuro, no hay días duplicados, la última vela está completa y el rival es correcto.
+- **GRAVE (datos):**
+  - En Yahoo, el cierre diario de forex ≈ la apertura (foto de las 00 UTC); máximos y mínimos sí son buenos.
+  - Con HistData, C+ acierta 70–75 % en forex. El "72 %" sale también en ETH y en forex con HistData.
+  - Sin el forex roto, la reversión queda así: R+ ≈ base (43 frente a 44) y R− entre 7 y 10 puntos por debajo.
+- **MEDIO:** el acierto de C+ sale casi todo de que el cierre queda pegado al máximo.
+  - Frente a días a la misma distancia del máximo: 69,4 frente a 66,6 %.
+  - El cierre de t+1 no va a favor: 51,2 frente a 53,1 %.
+- **LEVE:**
+  - Se cobra el swap de una noche a una operación intradía (no cambia nada).
+  - La base mezcla mercados (−1 punto).
+  - El oro tiene 30 velas planas en 2019.
+- **Veredicto:** se mantiene, NINGUNO PASA. Lecciones 16 y 19 corregidas; lección 20 nueva.
+- **PENDIENTE:** los estudios diarios anteriores (diario A, B1, T1/T2) usaron cierres de forex de Yahoo. Hay que revisar si su parte de forex está afectada.
+
+## "Scalping de Alex Plaza" — Murphy, 18-dic-2026
+- **Persona:** no identificada en fuentes públicas (6 búsquedas con variantes). Puede ser un perfil pequeño de redes o un nombre mal recordado. Se pide el enlace a la dueña.
+- **Estrategia y libros:** no hay ninguna fuente que describa sus reglas; no se inventan.
+- **Clásicos citados** (solo reseñas, no leídos enteros): Volman, *Forex Price Action Scalping* (2011), y Brooks, *Trading Price Action* (2012).
+- **Evidencia sobre el scalping minorista:**
+  - ESMA: entre el 74 y el 89 % de las cuentas de CFD pierden.
+  - Brasil: el 97 % de los day traders con más de 300 días pierde.
+  - Taiwán: menos del 1 % gana de forma persistente.
+- **Cuenta de 10 $:** un stop del 1–2 % en EUR equivale a 1–2 pips, igual o menor que el spread. Ya se midió que en 5m/3m el spread se lleva entre el 43 y el 108 % de 1R.
+- **Borrador de plantilla** de reglas en espera de la fuente.
+
+## Mapa de liquidez — Murphy, 18-dic-2026
+- **Probado:**
+  - Los stops y TP se agrupan en números redondos, y al cruzarlos la tendencia se acelera durante horas, no días (Osler 2003/2005, NY Fed).
+  - Las cascadas de liquidaciones en cripto existen (10-oct-2025: más de 19.000 M$).
+- **No probado / marketing:** que el precio "va a buscar" las manchas del mapa de calor. Coinglass, Hyblock y Kingfisher son modelos sin fórmula publicada. Bookmap tiene liquidez falsa (spoofing), y en los CFD de Vantage no hay libro real.
+- **Posicionamiento en forex:** el COT da resultados mixtos y sale con retraso; el sentimiento de los brokers solo tiene estudios de los propios brokers.
+- **Datos accesibles:**
+  - Binance `metrics` de BTCUSDT (interés abierto, ratios largo/corto, cada 5 min) desde 2020-09.
+  - `bookDepth` desde 2023.
+  - `liquidationSnapshot`, solo de forma parcial.
+- **Borradores de prueba** (sin aprobar):
+  - H1: mapa propio de liquidaciones en BTC a partir del interés abierto, frente a la tasa base a la misma distancia.
+  - H2: Osler en EURUSD, números redondos frente a no redondos.
+
+## Sterling Terminal / Alex Plaza — Murphy, 18-dic-2026
+- **Qué es:** "Terminal cripto de la comunidad de Alex Plaza". Gratis, pero para entrar hay que abrir una cuenta en LBank con su enlace y depositar ≥ 100 $: modelo de afiliado.
+  - Dice ser cofundador de Wavion Capital; no confirmado.
+  - Su mapa de liquidaciones usa carteras públicas de Hyperliquid y un modelo de interés abierto.
+- **Sin pruebas:** no hay historial auditado, rastro público del "Reto 1K a 10K", reseñas independientes ni método publicado.
+- **Advertencias de reguladores:**
+  - LBank: FSA de Japón (2024), OSC de Ontario y CNMV.
+  - Bitunix: lista negra de la AMF de Francia (2025).
+  - Los bonos de Bitunix no se pueden retirar; empujan a operar más volumen.
+- sterlingterminal.com no se pudo abrir desde la red de la sesión (solo fragmentos del buscador).
+- **Medición del "imán":** en curso (preregistro_iman_liquidez.md).
+
+## Imán de liquidez, medido (Aronson, 18-dic-2026), una pasada, datos completos de Binance metrics 2020-09 → 2026-12
+- **P1 "siempre va allá":** el imán se toca el 51 % (decidir) y el 44 % (examen), frente a una base de 51 % y 43 % (+0,2 y +0,9 pt). NO PASA.
+  - Ojo: el nivel base (espejo) estaba vacío de verdad solo en el 22–27 % de los casos. Es una base imperfecta, pendiente de auditoría.
+- **P2, primero el imán mayor:** +2,2 pt sobre la base de distancias en los dos períodos (p 0,005 y 0,025). NO PASA (se pedían +5).
+- **P3, operable:** −0,045 R en decidir y −0,017 R en examen (bruto ≈ +0,02 R); 0 de 3 años positivos en examen. NO PASA.
+- **Veredicto:** el mapa queda como forma de leer (lección 26). Límite: el mapa es nuestro, basado en el interés abierto; no es el de Sterling.
+
+## Revisión del forex diario con HistData (Aronson, 18-dic-2026)
+- **Fuente:** HistData de 1 minuto, corte a las 22 UTC; examen de forex hasta el 13-nov-2026. El cierre de Yahoo está roto desde 2011 (antes coincide).
+- **Ningún veredicto cambia:**
+  - A: total +0,001 R, forex −0,19 R.
+  - B1: total p100, pero con coste doble −0,22 R, 4/9 mercados y −0,07 R sin las 5 mejores → sigue suspendiendo; sin activar, pendiente de Prado.
+  - T1 y T2: igual que antes.
+  - El forex pierde en las 4 pruebas: los datos malos no explicaban la pérdida.
+  - B2 no queda afectado (usó HistData).
+- **⚠️ AFECTA AL BOT:**
+  - ballena_torneo.py, regla X1 "Forex IBS diario" (avisa por Telegram): el IBS usa el cierre diario de Yahoo, que está roto, y su validación (estudio_forex/2) usó esos mismos datos. La validación NO es fiable.
+  - ballena_analista.py (tendencia 1D, momentum, intermercado), bot_pro.py, ballena_liquidez.py, ballena_rango.py y brujula.py también piden el diario de Yahoo para forex; el efecto es menor.
+  - williams.py no queda afectado (construye el diario con 1H).
+- **Pendiente del sí de la dueña:** pausar los avisos de X1 (avisar=False, sin borrar) y revalidarlo con HistData.
