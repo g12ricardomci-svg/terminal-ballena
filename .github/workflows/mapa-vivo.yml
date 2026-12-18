@@ -1,0 +1,70 @@
+name: Mapa de liquidez (datos para la pagina)
+
+# Cada ~15 min calcula el mapa de liquidez de todos los mercados y todas las temporalidades
+# y sube mapa_datos.json a la rama `datos-mapa`. La pagina docs/mapa.html lo lee desde
+# raw.githubusercontent.com (forex, oro e indices; cripto se calcula en vivo en el navegador).
+# GitHub puede retrasar los horarios programados varios minutos (o mas en horas de mucha carga).
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: mapa-vivo
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  mapa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # mapa_liquidez.py solo necesita pandas y numpy (el resto es biblioteca estandar)
+      - run: pip install pandas numpy
+      - name: Calcular el mapa (todas las temporalidades)
+        run: python mapa_liquidez.py --tf all --json mapa_datos.json
+      - name: Validar el JSON
+        run: |
+          python - <<'EOF'
+          import json
+          d = json.load(open("mapa_datos.json"))
+          buenos = sum(1 for m in d["mercados"].values() for r in m["tf"].values() if "error" not in r)
+          print("mercados:", len(d["mercados"]), "· resultados sin error:", buenos)
+          assert buenos > 0, "ningun mercado salio bien; no se sube"
+          EOF
+      - name: Subir a la rama datos-mapa
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          DESTINO="$RUNNER_TEMP/datos-mapa"
+          if git ls-remote --exit-code --heads origin datos-mapa >/dev/null; then
+            git fetch --depth=1 origin datos-mapa
+            git worktree add "$DESTINO" FETCH_HEAD
+            cd "$DESTINO"
+            git checkout -B datos-mapa
+          else
+            # primer run: rama huerfana con solo el JSON
+            git worktree add --detach "$DESTINO"
+            cd "$DESTINO"
+            git checkout --orphan datos-mapa
+            git rm -rf --quiet . || true
+            printf '%s\n' "Rama de datos para docs/mapa.html. La escribe el workflow mapa-vivo.yml; no editar a mano." > README.md
+            git add README.md
+          fi
+          cp "$GITHUB_WORKSPACE/mapa_datos.json" mapa_datos.json
+          git add mapa_datos.json
+          if git diff --cached --quiet; then
+            echo "sin cambios"
+            exit 0
+          fi
+          git commit --quiet -m "Mapa de liquidez $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git push origin HEAD:datos-mapa

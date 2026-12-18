@@ -575,3 +575,8 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - Prueba real EURUSD vs HistData: cierre nuevo mediana 4,9 pips (corr. retornos 0,993) vs Yahoo 1d 27 pips (corr 0,053).
 - Tests: 343 pasan (18 nuevos en tests/test_fx_diario.py); único fallo preexistente test_ronda_jefa_completa.
 - Límite: historia de forex diaria ~729 días (Yahoo 1H). Backtest de bot_pro sigue cortando a 00 UTC (sin tocar).
+
+## Mapa de liquidez en vivo (18-dic-2026, Aronson)
+- mapa_liquidez.py: `--tf` (1m,5m,15m,1h,4h,1d,all), `--json`, `--mercados`; capa B ahora Hyperliquid (respaldo Kraken Futures). Sin argumentos da igual que antes. +SOL, XRP.
+- docs/mapa.html (GitHub Pages): cripto en vivo en el navegador (Binance → Hyperliquid); forex/oro/índices desde la rama `datos-mapa` (workflow mapa-vivo.yml cada 15 min).
+- Herramienta visual: el imán no mostró ventaja (lección 26). Modelo de liquidaciones de Hyperliquid (OI repartido por volumen) es estimación sin validar.

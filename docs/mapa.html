@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mapa liquidez">
+<title>Mapa de liquidez</title>
+<style>
+  /* ---------- colores (tema claro por defecto; oscuro por sistema o por boton) ---------- */
+  :root {
+    --fondo: #f6f7f9; --panel: #ffffff; --borde: #dfe3e8; --texto: #14171c; --suave: #5b6470;
+    --acento: #2563eb; --arriba: #d9480f; --abajo: #0b7285; --aviso-fondo: #fff4e0; --aviso-borde: #f0b45b;
+    --alerta: #b42318; --ok: #1a7f37; --vela-sube: #1a7f37; --vela-baja: #c92a2a; --rejilla: #eef0f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --fondo: #0f1115; --panel: #171a21; --borde: #2a2f3a; --texto: #e7e9ee; --suave: #9aa3af;
+      --acento: #6ea8fe; --arriba: #ff922b; --abajo: #3bc9db; --aviso-fondo: #2a2112; --aviso-borde: #8a6420;
+      --alerta: #ff6b6b; --ok: #51cf66; --vela-sube: #26a69a; --vela-baja: #ef5350; --rejilla: #1f232b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --fondo: #0f1115; --panel: #171a21; --borde: #2a2f3a; --texto: #e7e9ee; --suave: #9aa3af;
+    --acento: #6ea8fe; --arriba: #ff922b; --abajo: #3bc9db; --aviso-fondo: #2a2112; --aviso-borde: #8a6420;
+    --alerta: #ff6b6b; --ok: #51cf66; --vela-sube: #26a69a; --vela-baja: #ef5350; --rejilla: #1f232b;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--fondo); color: var(--texto);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .envoltura { max-width: 920px; margin: 0 auto; padding: 12px 16px 32px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  h1 { font-size: 20px; margin: 4px 0; letter-spacing: -0.01em; }
+  .boton {
+    border: 1px solid var(--borde); background: var(--panel); color: var(--texto); border-radius: 10px;
+    padding: 8px 12px; font: inherit; font-size: 14px; min-height: 40px; cursor: pointer;
+  }
+  .aviso {
+    background: var(--aviso-fondo); border: 1px solid var(--aviso-borde); border-radius: 10px;
+    padding: 10px 12px; font-size: 13.5px; margin: 8px 0 12px;
+  }
+  .controles { display: grid; gap: 8px; margin-bottom: 8px; }
+  select {
+    width: 100%; font: inherit; font-size: 16px; padding: 9px 10px; min-height: 44px; border-radius: 10px;
+    border: 1px solid var(--borde); background: var(--panel); color: var(--texto);
+  }
+  .tfs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  .tfs button {
+    font: inherit; font-size: 15px; min-height: 42px; border-radius: 9px; border: 1px solid var(--borde);
+    background: var(--panel); color: var(--texto); cursor: pointer; font-variant-numeric: tabular-nums;
+  }
+  .tfs button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: #fff; font-weight: 600; }
+  .estado { font-size: 13px; color: var(--suave); display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0; }
+  .estado .viejo { color: var(--alerta); font-weight: 600; }
+  .punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 5px; vertical-align: 1px; }
+  .punto.json { background: var(--acento); }
+  .punto.error { background: var(--alerta); }
+  .grafico-caja { position: relative; height: min(58vh, 520px); min-height: 320px; border: 1px solid var(--borde); border-radius: 12px; overflow: hidden; background: var(--panel); }
+  #grafico { position: absolute; inset: 0; }
+  #capaLiq { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .msg-grafico { position: absolute; inset: 0; display: grid; place-items: center; color: var(--suave); padding: 16px; text-align: center; }
+  .leyenda { font-size: 12.5px; color: var(--suave); margin: 6px 0 2px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .muestra { display: inline-block; width: 14px; height: 3px; vertical-align: 3px; margin-right: 4px; border-radius: 2px; }
+  .barra-op { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; }
+  .barra-op label { font-size: 14px; display: flex; align-items: center; gap: 6px; min-height: 36px; }
+  section.tarjeta { background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; padding: 12px; margin-top: 12px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  h3 { font-size: 14px; margin: 10px 0 4px; }
+  .lista { list-style: none; padding: 0; margin: 0; }
+  .lista li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding: 7px 0; border-top: 1px solid var(--borde); align-items: baseline; font-variant-numeric: tabular-nums; }
+  .lista li:first-child { border-top: 0; }
+  .lista .p { font-weight: 600; }
+  .lista .t { color: var(--suave); font-size: 13px; overflow-wrap: anywhere; }
+  .lista .d { font-size: 13px; color: var(--suave); white-space: nowrap; }
+  .fuerza { letter-spacing: 1px; font-size: 11px; }
+  .arriba .p { color: var(--arriba); }
+  .abajo .p { color: var(--abajo); }
+  .destacada .p::after { content: " ★"; font-size: 11px; }
+  .pequeno { font-size: 12.5px; color: var(--suave); }
+  .datos-liq { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; }
+  .datos-liq div { background: var(--fondo); border-radius: 8px; padding: 6px 8px; }
+  .datos-liq b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .datos-liq span { font-size: 11.5px; color: var(--suave); }
+  details summary { cursor: pointer; font-weight: 600; }
+  a { color: var(--acento); }
+  @media (min-width: 720px) {
+    .controles { grid-template-columns: 240px 1fr; align-items: center; }
+    .columnas { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="envoltura">
+  <header>
+    <h1>Mapa de liquidez</h1>
+    <button class="boton" id="tema" type="button" aria-label="Cambiar tema claro u oscuro">Tema</button>
+  </header>
+
+  <div class="aviso" role="note">
+    <strong>Aviso:</strong> Herramienta visual. El 'imán de liquidez' se midió y no mostró ventaja (lección 26).
+    Forex/oro/índices no tienen mapa real de liquidaciones (son OTC): solo zonas de stops por precio.
+  </div>
+
+  <div class="controles">
+    <select id="mercado" aria-label="Mercado">
+      <optgroup label="Cripto · en vivo">
+        <option value="BTC">BTC</option>
+        <option value="ETH">ETH</option>
+        <option value="SOL">SOL</option>
+        <option value="XRP">XRP</option>
+      </optgroup>
+      <optgroup label="Forex, oro, índices · cada 15 min">
+        <option value="Oro">Oro</option>
+        <option value="S&amp;P">S&amp;P 500</option>
+        <option value="Nasdaq">Nasdaq</option>
+        <option value="EUR">EUR/USD</option>
+        <option value="GBP">GBP/USD</option>
+        <option value="AUD">AUD/USD</option>
+        <option value="NZD">NZD/USD</option>
+      </optgroup>
+    </select>
+    <div class="tfs" role="group" aria-label="Temporalidad">
+      <button type="button" data-tf="1m">1m</button>
+      <button type="button" data-tf="5m">5m</button>
+      <button type="button" data-tf="15m">15m</button>
+      <button type="button" data-tf="1h">1h</button>
+      <button type="button" data-tf="4h">4h</button>
+      <button type="button" data-tf="1d">1d</button>
+    </div>
+  </div>
+
+  <div class="estado" id="estado" aria-live="polite"><span>Cargando…</span></div>
+
+  <div class="grafico-caja">
+    <div id="grafico"></div>
+    <canvas id="capaLiq"></canvas>
+    <div class="msg-grafico" id="msgGrafico">Cargando gráfico…</div>
+  </div>
+  <div class="leyenda">
+    <span><i class="muestra" style="background:var(--arriba)"></i>stops arriba</span>
+    <span><i class="muestra" style="background:var(--abajo)"></i>stops abajo</span>
+    <span>grosor = fuerza 1-3 · ★ = destacada</span>
+    <span id="leyendaLiq"><i class="muestra" style="background:rgba(255,146,43,.55);height:8px"></i>liquidaciones est. (cortos arriba / largos abajo)</span>
+  </div>
+  <div class="barra-op">
+    <label><input type="checkbox" id="todas"> Ver todas las zonas</label>
+    <label id="opLiq"><input type="checkbox" id="verLiq" checked> Bandas de liquidación</label>
+  </div>
+
+  <div class="columnas">
+    <section class="tarjeta">
+      <h2>Zonas de stops</h2>
+      <div class="pequeno" id="resumen"></div>
+      <h3>Arriba</h3>
+      <ul class="lista arriba" id="listaArriba"></ul>
+      <h3>Abajo</h3>
+      <ul class="lista abajo" id="listaAbajo"></ul>
+    </section>
+    <section class="tarjeta" id="tarjetaLiq">
+      <h2>Liquidaciones estimadas</h2>
+      <div class="datos-liq" id="datosLiq"></div>
+      <h3>Más cargado arriba (cortos)</h3>
+      <ul class="lista arriba" id="liqArriba"></ul>
+      <h3>Más cargado abajo (largos)</h3>
+      <ul class="lista abajo" id="liqAbajo"></ul>
+      <p class="pequeno">Modelo: el interés abierto (OI) actual de Hyperliquid se reparte entre las velas de 5m
+        de las últimas 24 h según su volumen; cada parte se liquidaría a 10/25/50/100x y se borra si el precio
+        ya pasó por ahí. Es una estimación, no órdenes reales.</p>
+    </section>
+  </div>
+
+  <section class="tarjeta">
+    <details>
+      <summary>Cómo se calcula</summary>
+      <p class="pequeno">Mismo cálculo que <code>mapa_liquidez.py</code>. Zonas dentro de ±3 ATR de referencia.
+        Fuerza 1-3 = tipos distintos que coinciden en la zona (día/semana/mes anterior, sesiones Asia y Londres de hoy,
+        máximos/mínimos iguales EQH/EQL, números redondos). Lo ya cruzado se descarta.</p>
+      <ul class="pequeno">
+        <li><b>1m / 5m</b>: día anterior + sesiones, EQ en la tf y en la superior, ATR 1h.</li>
+        <li><b>15m</b>: día y semana anteriores + sesiones, EQ 15m y 1h, ATR 4h.</li>
+        <li><b>1h</b>: día y semana anteriores + sesiones, EQ 1h y 4h, ATR diario.</li>
+        <li><b>4h</b>: día, semana y mes anteriores, EQ 4h y diario, ATR diario.</li>
+        <li><b>1d</b>: semana y mes anteriores, EQ diario y semanal, ATR semanal.</li>
+      </ul>
+      <p class="pequeno">Cripto: velas en vivo de Binance (respaldo Hyperliquid) calculadas en tu teléfono; días en UTC.
+        Forex, oro e índices: datos de Yahoo calculados por GitHub Actions cada ~15 min (puede retrasarse);
+        días con cierre a las 17:00 de Nueva York. Horas mostradas en la hora de tu dispositivo.</p>
+    </details>
+  </section>
+</div>
+
+<!-- ============ LOGICA DE ZONAS (sin DOM; replica mapa_liquidez.py; la prueba de node la extrae) ============ -->
+<script id="logica">
+(function (raiz) {
+  'use strict';
+  var ATR_N = 14, VENTANA_ATR = 3.0, TOL_EQ = 0.10, TOL_ZONA = 0.10;
+  var DIA = 86400000, HORA = 3600000;
+  var ASIA = [0, 7], LONDRES = [7, 12];
+  var TF_CFG = {
+    '1m':  { grafico: null,  atr: '1h', eq: [['1m', 'base', 240], ['5m', '5min', 240]], niv: ['PD', 'SES'], red: 0.2, barrido_h: 4 },
+    '5m':  { grafico: null,  atr: '1h', eq: [['5m', 'base', 240], ['15m', '15min', 240]], niv: ['PD', 'SES'], red: 0.2, barrido_h: 8 },
+    '15m': { grafico: null,  atr: '4h', eq: [['15m', 'base', 240], ['1H', '1h', 120]], niv: ['PD', 'PW', 'SES'], red: 0.5, barrido_h: 24 },
+    '1h':  { grafico: null,  atr: '1d', eq: [['1H', 'base', 120], ['4H', '4h', 120]], niv: ['PD', 'PW', 'SES'], red: 1, barrido_h: 24 },
+    '4h':  { grafico: '4h',  atr: '1d', eq: [['4H', '4h', 120], ['1D', 'dia', 60]], niv: ['PD', 'PW', 'PM'], red: 1, barrido_h: 72 },
+    '1d':  { grafico: 'dia', atr: '1w', eq: [['1D', 'dia', 120], ['1W', 'semana', 52]], niv: ['PW', 'PM'], red: 2, barrido_h: 168 }
+  };
+  var CATEGORIA = { PDH: 'PD', PDL: 'PD', PWH: 'PW', PWL: 'PW', PMH: 'PM', PML: 'PM',
+    AsiaH: 'SES', AsiaL: 'SES', LonH: 'SES', LonL: 'SES', redondo: 'RED' };
+  var REGLA_MS = { '5min': 300000, '15min': 900000, '1h': 3600000, '4h': 14400000 };
+  var LEVS = [10, 25, 50, 100];
+  var BIN = Math.log(1.001);
+
+  function categoria(t) { return t.indexOf('EQ') === 0 ? 'EQ' : CATEGORIA[t]; }
+  function etiqueta(t, base) { return (t === 'EQH' + base || t === 'EQL' + base) ? t.slice(0, 3) : t; }
+  function maxDe(a) { var m = -Infinity; for (var i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; }
+  function minDe(a) { var m = Infinity; for (var i = 0; i < a.length; i++) if (a[i] < m) m = a[i]; return m; }
+  function media(a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return s / a.length; }
+
+  // velas: [{t (ms, inicio), o, h, l, c, v?}] ordenadas y sin duplicados
+  function remuestrear(v, ms) {
+    var out = [], cur = null;
+    for (var i = 0; i < v.length; i++) {
+      var b = v[i], k = Math.floor(b.t / ms) * ms;
+      if (!cur || cur.t !== k) { cur = { t: k, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }; out.push(cur); }
+      else { if (b.h > cur.h) cur.h = b.h; if (b.l < cur.l) cur.l = b.l; cur.c = b.c; cur.v += (b.v || 0); }
+    }
+    return out;
+  }
+  // dias UTC (convencion 'utc' de Python: cripto)
+  function agregarDias(v) {
+    var out = [], cur = null;
+    for (var i = 0; i < v.length; i++) {
+      var b = v[i], k = Math.floor(b.t / DIA);
+      if (!cur || cur.k !== k) { cur = { k: k, t: b.t, ini: b.t, fin: b.t, o: b.o, h: b.h, l: b.l, c: b.c }; out.push(cur); }
+      else { if (b.h > cur.h) cur.h = b.h; if (b.l < cur.l) cur.l = b.l; cur.c = b.c; cur.fin = b.t; }
+    }
+    return out;
+  }
+  function claveIso(k) {                    // semana ISO (lunes) del dia k (dias desde 1970)
+    var d = new Date(k * DIA), dow = (d.getUTCDay() + 6) % 7;
+    var jueves = k * DIA + (3 - dow) * DIA, anio = new Date(jueves).getUTCFullYear();
+    var ene4 = Date.UTC(anio, 0, 4), lunes1 = ene4 - ((new Date(ene4).getUTCDay() + 6) % 7) * DIA;
+    return anio * 100 + 1 + Math.floor((jueves - lunes1) / (7 * DIA));
+  }
+  function claveMes(k) { var d = new Date(k * DIA); return d.getUTCFullYear() * 100 + d.getUTCMonth() + 1; }
+  function semanal(dias, claves) {
+    var out = [], cur = null, ck = null;
+    for (var i = 0; i < dias.length; i++) {
+      var d = dias[i];
+      if (!cur || claves[i] !== ck) { ck = claves[i]; cur = { t: d.ini, ini: d.ini, fin: d.fin, o: d.o, h: d.h, l: d.l, c: d.c }; out.push(cur); }
+      else { if (d.h > cur.h) cur.h = d.h; if (d.l < cur.l) cur.l = d.l; cur.c = d.c; cur.fin = d.fin; }
+    }
+    return out;
+  }
+  function atrDe(m) {                       // ATR simple de 14 velas completas (sin la vela en curso)
+    var d = m.slice(0, -1);
+    if (!d.length) return NaN;
+    var tr = [];
+    for (var i = 0; i < d.length; i++) {
+      var x = d[i].h - d[i].l;
+      if (i > 0) { var pc = d[i - 1].c; x = Math.max(x, Math.abs(d[i].h - pc), Math.abs(d[i].l - pc)); }
+      tr.push(x);
+    }
+    return media(tr.slice(-ATR_N));
+  }
+  function pivotes(d, n) {
+    n = n || 2;
+    var hs = [], ls = [];
+    for (var i = n; i < d.length - n; i++) {
+      var vh = [], vl = [], ve = [], vle = [];
+      for (var j = i - n; j <= i + n; j++) { vh.push(d[j].h); vl.push(d[j].l); if (j !== i) { ve.push(d[j].h); vle.push(d[j].l); } }
+      if (d[i].h === maxDe(vh) && d[i].h > maxDe(ve)) hs.push(i);
+      if (d[i].l === minDe(vl) && d[i].l < minDe(vle)) ls.push(i);
+    }
+    return [hs, ls];
+  }
+  function iguales(valores, posiciones, tol) {
+    var orden = valores.map(function (v, i) { return [v, posiciones[i]]; });
+    orden.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var grupos = [], act = [];
+    for (var i = 0; i < orden.length; i++) {
+      if (act.length && orden[i][0] - act[0][0] > tol) { grupos.push(act); act = []; }
+      act.push(orden[i]);
+    }
+    if (act.length) grupos.push(act);
+    return grupos.filter(function (g) { return g.length >= 2; }).map(function (g) {
+      return [media(g.map(function (x) { return x[0]; })), g.map(function (x) { return x[1]; })];
+    });
+  }
+  function detectarEq(marco, atr, nombre, lookback) {
+    var d = marco.slice(-lookback), pv = pivotes(d), out = [];
+    [[pv[0], 'EQH' + nombre, true], [pv[1], 'EQL' + nombre, false]].forEach(function (x) {
+      var pos = x[0], alto = x[2];
+      var vals = pos.map(function (i) { return alto ? d[i].h : d[i].l; });
+      iguales(vals, pos, TOL_EQ * atr).forEach(function (g) {
+        var miembros = g[1], ext = alto ? -Infinity : Infinity, ult = -1;
+        miembros.forEach(function (i) {
+          var v = alto ? d[i].h : d[i].l;
+          ext = alto ? Math.max(ext, v) : Math.min(ext, v);
+          if (i > ult) ult = i;
+        });
+        out.push({ tipo: x[1], precio: ext, alto: alto, posterior: d.slice(ult + 1) });
+      });
+    });
+    return out;
+  }
+  function redondos(precio, atr, paso, ventana) {
+    ventana = ventana === undefined ? VENTANA_ATR : ventana;
+    var lo = precio - ventana * atr, hi = precio + ventana * atr;
+    var k0 = Math.ceil(lo / paso - 1e-9), k1 = Math.floor(hi / paso + 1e-9), out = [];
+    for (var k = k0; k <= k1; k++) out.push(Math.round(k * paso * 1e10) / 1e10);
+    return out;
+  }
+  function zonas(niveles, precio, atr, base) {
+    base = base || '1H';
+    var nv = niveles.slice().sort(function (a, b) { return a.precio - b.precio; });
+    var grupos = [], act = [];
+    nv.forEach(function (n) {
+      if (act.length && n.precio - act[0].precio > TOL_ZONA * atr) { grupos.push(act); act = []; }
+      act.push(n);
+    });
+    if (act.length) grupos.push(act);
+    return grupos.map(function (g) {
+      var noRed = g.filter(function (n) { return n.tipo !== 'redondo'; });
+      var p = media((noRed.length ? noRed : g).map(function (n) { return n.precio; }));
+      var cats = {}, ncat = 0, tipos = [];
+      g.forEach(function (n) {
+        var c = categoria(n.tipo); if (!cats[c]) { cats[c] = 1; ncat++; }
+        var e = etiqueta(n.tipo, base); if (tipos.indexOf(e) < 0) tipos.push(e);
+      });
+      return { precio: p, fuerza: Math.min(3, ncat), tipos: tipos, d_atr: (p - precio) / atr };
+    });
+  }
+
+  // Capa A: mismas reglas que analizar() de Python (convencion de dia UTC)
+  function analizar(velas, tf, ahoraMs, paso) {
+    var cfg = TF_CFG[tf], base = cfg.eq[0][0];
+    var precio = velas[velas.length - 1].c;
+    var dk = velas.map(function (b) { return Math.floor(b.t / DIA); });
+    var dias = agregarDias(velas);
+    var semK = dias.map(function (d) { return claveIso(d.k); });
+    var mesK = dias.map(function (d) { return claveMes(d.k); });
+    var marcos = {};
+    function marco(f) {
+      if (!marcos[f]) {
+        if (f === 'base') marcos[f] = velas;
+        else if (f === 'dia') marcos[f] = dias;
+        else if (f === 'semana') marcos[f] = semanal(dias, semK);
+        else marcos[f] = remuestrear(velas, REGLA_MS[f]);
+      }
+      return marcos[f];
+    }
+    var atr = cfg.atr === '1d' ? atrDe(dias) : atrDe(marco(cfg.atr === '1w' ? 'semana' : cfg.atr));
+    var niveles = [];
+    if (cfg.niv.indexOf('PD') >= 0 && dias.length >= 2) {
+      var pdd = dias[dias.length - 2], kHoy = dias[dias.length - 1].k;
+      var postPd = velas.filter(function (b, i) { return dk[i] === kHoy; });
+      niveles.push({ tipo: 'PDH', precio: pdd.h, alto: true, posterior: postPd },
+                   { tipo: 'PDL', precio: pdd.l, alto: false, posterior: postPd });
+    }
+    [['PW', semK], ['PM', mesK]].forEach(function (x) {
+      var cod = x[0], ks = x[1];
+      if (cfg.niv.indexOf(cod) < 0) return;
+      var ultK = ks[ks.length - 1], previas = [];
+      ks.forEach(function (s) { if (s !== ultK && previas.indexOf(s) < 0) previas.push(s); });
+      if (!previas.length) return;
+      var prev = previas[previas.length - 1];
+      var w = dias.filter(function (d, i) { return ks[i] === prev; });
+      var fin = w[w.length - 1].fin;
+      var post = velas.filter(function (b) { return b.t > fin; });
+      niveles.push({ tipo: cod + 'H', precio: maxDe(w.map(function (d) { return d.h; })), alto: true, posterior: post },
+                   { tipo: cod + 'L', precio: minDe(w.map(function (d) { return d.l; })), alto: false, posterior: post });
+    });
+    if (cfg.niv.indexOf('SES') >= 0) {
+      var hoyK = Math.floor(ahoraMs / DIA), horaAhora = Math.floor((ahoraMs % DIA) / HORA);
+      [['Asia', ASIA], ['Lon', LONDRES]].forEach(function (x) {
+        var a = x[1][0], b = x[1][1];
+        var ses = velas.filter(function (v, i) {
+          var h = Math.floor((v.t % DIA) / HORA); return dk[i] === hoyK && h >= a && h < b;
+        });
+        if (!ses.length) return;
+        var tUlt = ses[ses.length - 1].t;
+        var post = horaAhora >= b ? velas.filter(function (v) { return v.t > tUlt; }) : [];
+        niveles.push({ tipo: x[0] + 'H', precio: maxDe(ses.map(function (v) { return v.h; })), alto: true, posterior: post },
+                     { tipo: x[0] + 'L', precio: minDe(ses.map(function (v) { return v.l; })), alto: false, posterior: post });
+      });
+    }
+    cfg.eq.forEach(function (e) { niveles = niveles.concat(detectarEq(marco(e[1]), atr, e[0], e[2])); });
+
+    var tBar = velas[velas.length - 1].t - cfg.barrido_h * HORA, vivos = [], barridos = [];
+    niveles.forEach(function (n) {
+      var post = n.posterior, cruz = null;
+      for (var i = 0; i < post.length; i++) {
+        if (n.alto ? post[i].h > n.precio : post[i].l < n.precio) { cruz = post[i]; break; }
+      }
+      delete n.posterior;
+      if (!cruz) vivos.push(n);
+      else if (cruz.t >= tBar) { var e = etiqueta(n.tipo, base); if (barridos.indexOf(e) < 0) barridos.push(e); }
+    });
+    redondos(precio, atr, paso * cfg.red).forEach(function (r) { vivos.push({ tipo: 'redondo', precio: r, alto: null }); });
+    vivos = vivos.filter(function (n) { return Math.abs(n.precio - precio) <= VENTANA_ATR * atr; });
+    var zs = zonas(vivos, precio, atr, base);
+    var arriba = zs.filter(function (z) { return z.precio > precio; }).sort(function (a, b) { return a.d_atr - b.d_atr; });
+    var abajo = zs.filter(function (z) { return z.precio < precio; }).sort(function (a, b) { return b.d_atr - a.d_atr; });
+    var g = cfg.grafico;
+    return { precio: precio, atr: atr, atr_tf: cfg.atr, arriba: arriba, abajo: abajo, barridos: barridos,
+             ult: velas[velas.length - 1].t, velas: g === null ? velas : (g === 'dia' ? dias : marco(g)) };
+  }
+  function elegir(lista) {
+    lista = lista.filter(function (z) { return !(z.tipos.length === 1 && z.tipos[0] === 'redondo'); });
+    if (!lista.length) return [];
+    var sel = [lista[0]], fuerte = lista[0];
+    lista.forEach(function (z) {
+      if (z.fuerza > fuerte.fuerza || (z.fuerza === fuerte.fuerza && Math.abs(z.d_atr) < Math.abs(fuerte.d_atr))) fuerte = z;
+    });
+    if (fuerte !== lista[0] && fuerte.fuerza > lista[0].fuerza) sel.push(fuerte);
+    return sel;
+  }
+  function cubos(lv, wt) {
+    var mapa = new Map();
+    for (var i = 0; i < lv.length; i++) {
+      var b = Math.floor(Math.log(lv[i]) / BIN);
+      mapa.set(b, (mapa.get(b) || 0) + wt[i]);
+    }
+    return Array.from(mapa.keys()).sort(function (a, b) { return a - b; })
+      .map(function (b) { return [Math.exp((b + 0.5) * BIN), mapa.get(b)]; });
+  }
+  // Capa B "por volumen" (igual que mapa_liq_volumen de Python). velas: [{t,h,l,c,v}] 5m de 24 h
+  function mapaLiqVolumen(velas, oi, ratio, precio) {
+    var vs = velas.slice().sort(function (a, b) { return a.t - b.t; });
+    if (!vs.length) return [precio, []];
+    if (precio === undefined || precio === null) precio = vs[vs.length - 1].c;
+    var tot = 0; vs.forEach(function (x) { tot += x.v; });
+    if (tot <= 0 || oi <= 0) return [precio, []];
+    var n = vs.length, mnPost = new Array(n), mxPost = new Array(n), mn = precio, mx = precio;
+    for (var i = n - 1; i >= 0; i--) { mnPost[i] = mn; mxPost[i] = mx; mn = Math.min(mn, vs[i].l); mx = Math.max(mx, vs[i].h); }
+    var r = ratio && ratio > 0 ? ratio : 1.0, lv = [], wt = [];
+    for (i = 0; i < n; i++) {
+      var w = oi * vs[i].v / tot;
+      if (w <= 0) continue;
+      var la = w * r / (1 + r), sa = w / (1 + r), p = vs[i].c;
+      for (var j = 0; j < LEVS.length; j++) {
+        var L = LEVS[j], ll = p * (1 - 1 / L), sl = p * (1 + 1 / L);
+        if (ll < mnPost[i]) { lv.push(ll); wt.push(la / 4); }
+        if (sl > mxPost[i]) { lv.push(sl); wt.push(sa / 4); }
+      }
+    }
+    return [precio, cubos(lv, wt)];
+  }
+  raiz.ML = { TF_CFG: TF_CFG, analizar: analizar, elegir: elegir, mapaLiqVolumen: mapaLiqVolumen,
+              remuestrear: remuestrear, agregarDias: agregarDias, claveIso: claveIso, redondos: redondos,
+              zonas: zonas, iguales: iguales, atrDe: atrDe };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+
+<!-- ============ PAGINA (datos, grafico y refresco) ============ -->
+<script>
+(function () {
+  'use strict';
+  var URL_JSON = 'https://raw.githubusercontent.com/g12ricardomci-svg/terminal-ballena/datos-mapa/mapa_datos.json';
+  var params = new URLSearchParams(location.search);
+  if (params.get('datos')) URL_JSON = params.get('datos');      // para pruebas: ?datos=mapa_datos.json
+  var SIN_VIVO = params.get('vivo') === '0';                     // para pruebas: fuerza el JSON tambien en cripto
+
+  // cripto en vivo: simbolo Binance, moneda Hyperliquid, paso redondo y decimales (como MERCADOS de Python)
+  var CRIPTO = {
+    BTC: { bn: 'BTCUSDT', hl: 'BTC', paso: 1000, dec: 0 },
+    ETH: { bn: 'ETHUSDT', hl: 'ETH', paso: 50, dec: 1 },
+    SOL: { bn: 'SOLUSDT', hl: 'SOL', paso: 1, dec: 2 },
+    XRP: { bn: 'XRPUSDT', hl: 'XRP', paso: 0.01, dec: 4 }
+  };
+  // velas base que se piden en vivo para cada temporalidad (la logica agrega dias, semanas, 4h...)
+  var BASE_VIVO = {
+    '1m': { iv: '1m', n: 2880 }, '5m': { iv: '5m', n: 2000 }, '15m': { iv: '15m', n: 2000 },
+    '1h': { iv: '1h', n: 1440 }, '4h': { iv: '1h', n: 1440 }, '1d': { iv: '4h', n: 2190 }
+  };
+  var IV_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '1h': 3600000, '4h': 14400000 };
+  var REFRESCO = { '1m': 15000, '5m': 20000, '15m': 30000, '1h': 60000, '4h': 60000, '1d': 120000 };
+  var ATR_TXT = { '1h': '1h', '4h': '4h', '1d': 'diario', '1w': 'semanal' };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var estado = { mercado: 'BTC', tf: '15m', json: null, jsonPedido: 0, ctxHL: null, ctxT: 0, ultimo: null };
+  try {
+    var g = JSON.parse(localStorage.getItem('mapaLiq') || '{}');
+    if (g.mercado) estado.mercado = g.mercado;
+    if (g.tf && BASE_VIVO[g.tf]) estado.tf = g.tf;
+  } catch (e) { /* sin almacenamiento */ }
+  if (params.get('m')) estado.mercado = params.get('m');
+  if (params.get('tf') && BASE_VIVO[params.get('tf')]) estado.tf = params.get('tf');
+  function guardar() {
+    try { localStorage.setItem('mapaLiq', JSON.stringify({ mercado: estado.mercado, tf: estado.tf })); } catch (e) {}
+  }
+
+  // ---------- tema ----------
+  function temaActual() {
+    var t = document.documentElement.getAttribute('data-theme');
+    if (t) return t;
+    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  try { var tg = localStorage.getItem('mapaLiqTema'); if (tg) document.documentElement.setAttribute('data-theme', tg); } catch (e) {}
+  $('tema').addEventListener('click', function () {
+    var nuevo = temaActual() === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', nuevo);
+    try { localStorage.setItem('mapaLiqTema', nuevo); } catch (e) {}
+    aplicarTemaGrafico(); dibujar();
+  });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { aplicarTemaGrafico(); dibujar(); });
+  function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+  // ---------- formato ----------
+  function num(x, dec) {
+    if (x === null || x === undefined || !isFinite(x)) return '—';
+    return Number(x).toLocaleString('es-CO', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+  function firmado(x, dec) { return (x >= 0 ? '+' : '−') + num(Math.abs(x), dec); }
+  function hora(ms) { return new Date(ms).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }); }
+  function fechaHora(ms) {
+    return new Date(ms).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function compacto(x) {
+    if (!isFinite(x)) return '—';
+    var a = Math.abs(x);
+    if (a >= 1e9) return num(x / 1e9, 2) + ' mil M';
+    if (a >= 1e6) return num(x / 1e6, 1) + ' M';
+    if (a >= 1e3) return num(x / 1e3, 1) + ' mil';
+    return num(x, 0);
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // ---------- red ----------
+  function conTiempo(promesa, ms) {
+    return Promise.race([promesa, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('tiempo agotado')); }, ms); })]);
+  }
+  function getJSON(url) {
+    return conTiempo(fetch(url, { cache: 'no-store' }), 15000).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+  function hl(cuerpo) {
+    return conTiempo(fetch('https://api.hyperliquid.xyz/info', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo)
+    }), 15000).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+
+  var cacheVelas = {};       // clave "fuente|simbolo|intervalo" -> velas
+  function fusionar(viejas, nuevas) {
+    var m = new Map();
+    viejas.concat(nuevas).forEach(function (v) { m.set(v.t, v); });
+    return Array.from(m.values()).sort(function (a, b) { return a.t - b.t; });
+  }
+  function binance(sym, iv, n) {
+    var clave = 'bn|' + sym + '|' + iv, previas = cacheVelas[clave];
+    function pedir(extra, limite) {
+      return getJSON('https://api.binance.com/api/v3/klines?symbol=' + sym + '&interval=' + iv + '&limit=' + limite + extra)
+        .then(function (a) {
+          return a.map(function (k) { return { t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }; });
+        });
+    }
+    if (previas && previas.length >= n * 0.9) {     // refresco: solo lo nuevo
+      return pedir('&startTime=' + previas[previas.length - 1].t, 1000).then(function (nv) {
+        var todas = fusionar(previas, nv).slice(-n); cacheVelas[clave] = todas; return todas;
+      });
+    }
+    var todas = [];
+    function pagina(fin) {
+      var faltan = n - todas.length;
+      return pedir(fin ? '&endTime=' + fin : '', Math.min(1000, faltan)).then(function (a) {
+        todas = a.concat(todas);
+        if (a.length && todas.length < n && a.length >= Math.min(1000, faltan)) return pagina(a[0].t - 1);
+        todas = fusionar([], todas); cacheVelas[clave] = todas; return todas;
+      });
+    }
+    return pagina(null);
+  }
+  function hlVelas(coin, iv, n) {
+    var ahora = Date.now();
+    return hl({ type: 'candleSnapshot', req: { coin: coin, interval: iv, startTime: ahora - n * IV_MS[iv], endTime: ahora } })
+      .then(function (a) {
+        if (!Array.isArray(a) || !a.length) throw new Error('sin velas');
+        return fusionar([], a.map(function (k) { return { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v }; }));
+      });
+  }
+  function contextoHL() {
+    if (estado.ctxHL && Date.now() - estado.ctxT < 30000) return Promise.resolve(estado.ctxHL);
+    return hl({ type: 'metaAndAssetCtxs' }).then(function (j) {
+      var out = {};
+      j[0].universe.forEach(function (u, i) {
+        var c = j[1][i]; if (!c) return;
+        out[u.name] = { mark: +c.markPx, oi: +c.openInterest, funding: +c.funding, vol: +c.dayNtlVlm };
+      });
+      estado.ctxHL = out; estado.ctxT = Date.now(); return out;
+    });
+  }
+  function cargarJSON(forzar) {
+    if (!forzar && estado.json && Date.now() - estado.jsonPedido < 4 * 60000) return Promise.resolve(estado.json);
+    var sep = URL_JSON.indexOf('?') >= 0 ? '&' : '?';
+    return getJSON(URL_JSON + sep + 't=' + Math.floor(Date.now() / 60000)).then(function (j) {
+      estado.json = j; estado.jsonPedido = Date.now(); return j;
+    });
+  }
+
+  // ---------- armar el modelo a dibujar ----------
+  function desdeJSON(j, nombre, tf) {
+    var m = j && j.mercados && j.mercados[nombre];
+    if (!m) throw new Error('el JSON no trae ' + nombre);
+    var r = m.tf && m.tf[tf];
+    if (!r || r.error) throw new Error((r && r.error) || ('el JSON no trae ' + tf));
+    var liq = null;
+    if (m.liq && !m.liq.error) liq = { precio: m.liq.precio, cubos: m.liq.cubos, oi: m.liq.oi, funding: m.liq.funding, fuente: m.liq.fuente + ' (vía JSON)' };
+    return {
+      fuente: 'JSON de GitHub (Yahoo)', modo: 'json', dec: m.dec, precio: r.precio, atr: r.atr, atr_tf: r.atr_tf,
+      ult: Date.parse(r.ult), generado: Date.parse(j.generado), barridos: r.barridos || [], zonas: r.zonas,
+      velas: r.velas.map(function (v) { return { t: v[0] * 1000, o: v[1], h: v[2], l: v[3], c: v[4] }; }), liq: liq
+    };
+  }
+  function zonasDe(r) {
+    var sel = ML.elegir(r.arriba).concat(ML.elegir(r.abajo)), out = [];
+    ['arriba', 'abajo'].forEach(function (lado) {
+      r[lado].forEach(function (z) {
+        out.push({ precio: z.precio, fuerza: z.fuerza, tipos: z.tipos, d_atr: z.d_atr, lado: lado, destacada: sel.indexOf(z) >= 0 });
+      });
+    });
+    return out;
+  }
+  function cargarVivo(nombre, tf) {
+    var c = CRIPTO[nombre], b = BASE_VIVO[tf], fuente = 'Binance';
+    return binance(c.bn, b.iv, b.n).catch(function () {
+      fuente = 'Hyperliquid'; return hlVelas(c.hl, b.iv, b.n);
+    }).then(function (velas) {
+      if (velas.length < 50) throw new Error('pocas velas');
+      var r = ML.analizar(velas, tf, Date.now(), c.paso);
+      return {
+        fuente: fuente + ' en vivo', modo: 'vivo', dec: c.dec, precio: r.precio, atr: r.atr, atr_tf: r.atr_tf,
+        ult: r.ult, generado: Date.now(), barridos: r.barridos, zonas: zonasDe(r), velas: r.velas.slice(-400), liq: null
+      };
+    });
+  }
+  function cargarLiq(nombre) {
+    var c = CRIPTO[nombre];
+    return Promise.all([contextoHL(), hlVelas(c.hl, '5m', 288)]).then(function (x) {
+      var ctx = x[0][c.hl];
+      if (!ctx) throw new Error('sin contexto');
+      var desde = Date.now() - 24 * 3600000;
+      var velas = x[1].filter(function (v) { return v.t >= desde; });
+      var res = ML.mapaLiqVolumen(velas, ctx.oi, 1.0, ctx.mark), precio = res[0];
+      var dentro = res[1].filter(function (cv) { return Math.abs(cv[0] / precio - 1) <= 0.12; });
+      var tot = dentro.reduce(function (s, cv) { return s + cv[1]; }, 0) || 1;
+      return { precio: precio, oi: ctx.oi, funding: ctx.funding, fuente: 'Hyperliquid en vivo',
+               cubos: dentro.map(function (cv) { return [cv[0], 100 * cv[1] / tot]; }) };
+    });
+  }
+
+  // ---------- grafico ----------
+  var chart = null, serie = null, lineas = [], ultimoModelo = null, claveVista = '';
+  var desfase = -new Date().getTimezoneOffset() * 60;   // el grafico muestra UTC: se corre a la hora local
+  function crearGrafico() {
+    if (!window.LightweightCharts) { $('msgGrafico').textContent = 'No se pudo cargar la librería del gráfico (¿sin conexión?). Las listas de abajo siguen funcionando.'; return; }
+    chart = LightweightCharts.createChart($('grafico'), {
+      autoSize: true,
+      layout: { background: { type: 'solid', color: 'transparent' }, textColor: css('--suave'), fontSize: 11 },
+      grid: { vertLines: { color: css('--rejilla') }, horzLines: { color: css('--rejilla') } },
+      rightPriceScale: { borderColor: css('--borde'), scaleMargins: { top: 0.08, bottom: 0.08 } },
+      timeScale: { borderColor: css('--borde'), timeVisible: true, secondsVisible: false, rightOffset: 6 },
+      crosshair: { mode: 0 },
+      handleScale: { axisPressedMouseMove: { time: true, price: true } }
+    });
+    serie = chart.addCandlestickSeries({
+      upColor: css('--vela-sube'), downColor: css('--vela-baja'), borderVisible: false,
+      wickUpColor: css('--vela-sube'), wickDownColor: css('--vela-baja')
+    });
+    chart.timeScale().subscribeVisibleLogicalRangeChange(function () { pintarLiq(); });
+    window.addEventListener('resize', function () { pintarLiq(); });
+    setInterval(pintarLiq, 400);   // el zoom vertical no emite eventos: se repinta la capa cada 0,4 s
+  }
+  function aplicarTemaGrafico() {
+    if (!chart) return;
+    chart.applyOptions({
+      layout: { textColor: css('--suave') },
+      grid: { vertLines: { color: css('--rejilla') }, horzLines: { color: css('--rejilla') } },
+      rightPriceScale: { borderColor: css('--borde') }, timeScale: { borderColor: css('--borde') }
+    });
+    serie.applyOptions({ upColor: css('--vela-sube'), downColor: css('--vela-baja'), wickUpColor: css('--vela-sube'), wickDownColor: css('--vela-baja') });
+  }
+  function zonasVisibles(m) {
+    if ($('todas').checked) return m.zonas;
+    var out = [];
+    ['arriba', 'abajo'].forEach(function (lado) {
+      var zs = m.zonas.filter(function (z) { return z.lado === lado; })
+        .sort(function (a, b) { return Math.abs(a.d_atr) - Math.abs(b.d_atr); });
+      zs.forEach(function (z, i) { if (i < 6 || z.destacada || z.fuerza >= 3) out.push(z); });
+    });
+    return out;
+  }
+  function dibujar() {
+    var m = ultimoModelo;
+    if (!m || !chart) return;
+    $('msgGrafico').style.display = 'none';
+    serie.applyOptions({ priceFormat: { type: 'price', precision: m.dec, minMove: Math.pow(10, -m.dec) } });
+    serie.setData(m.velas.map(function (v) { return { time: Math.floor(v.t / 1000) + desfase, open: v.o, high: v.h, low: v.l, close: v.c }; }));
+    lineas.forEach(function (l) { serie.removePriceLine(l); });
+    lineas = [];
+    zonasVisibles(m).forEach(function (z) {
+      if (z.tipos.length === 1 && z.tipos[0] === 'redondo') return;
+      lineas.push(serie.createPriceLine({
+        price: z.precio, color: z.lado === 'arriba' ? css('--arriba') : css('--abajo'),
+        lineWidth: z.fuerza, lineStyle: z.fuerza >= 2 ? 0 : 2, axisLabelVisible: z.destacada || z.fuerza >= 2,
+        title: z.tipos.filter(function (t) { return t !== 'redondo'; }).join('+') + ' ' + '●'.repeat(z.fuerza) + (z.destacada ? '★' : '')
+      }));
+    });
+    var clave = estado.mercado + '|' + estado.tf;
+    if (clave !== claveVista) {
+      claveVista = clave;
+      var n = m.velas.length;
+      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 120), to: n + 6 });
+    }
+    pintarLiq();
+  }
+  function pintarLiq() {
+    var lienzo = $('capaLiq'), caja = $('grafico');
+    var w = caja.clientWidth, h = caja.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (lienzo.width !== Math.round(w * dpr) || lienzo.height !== Math.round(h * dpr)) {
+      lienzo.width = Math.round(w * dpr); lienzo.height = Math.round(h * dpr);
+      lienzo.style.width = w + 'px'; lienzo.style.height = h + 'px';
+    }
+    var ctx = lienzo.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var m = ultimoModelo;
+    if (!m || !m.liq || !m.liq.cubos.length || !$('verLiq').checked || !chart) return;
+    var ancho = chart.timeScale().width(), maxV = 0;
+    m.liq.cubos.forEach(function (c) { if (c[1] > maxV) maxV = c[1]; });
+    if (!maxV || !ancho) return;
+    var oscuro = temaActual() === 'dark';
+    m.liq.cubos.forEach(function (c) {
+      var y1 = serie.priceToCoordinate(c[0] * 1.0005), y2 = serie.priceToCoordinate(c[0] / 1.0005);
+      if (y1 === null || y2 === null) return;
+      var alto = Math.max(1.5, Math.abs(y2 - y1)), frac = c[1] / maxV, largo = frac * ancho * 0.38;
+      var arriba = c[0] > m.liq.precio;
+      var rgb = arriba ? (oscuro ? '255,146,43' : '217,72,15') : (oscuro ? '59,201,219' : '11,114,133');
+      ctx.fillStyle = 'rgba(' + rgb + ',' + (0.18 + 0.6 * frac).toFixed(3) + ')';
+      ctx.fillRect(ancho - largo, Math.min(y1, y2), largo, alto);
+    });
+  }
+
+  // ---------- listas y estado ----------
+  function pintarListas(m) {
+    var dec = m.dec;
+    function fila(z) {
+      var t = z.tipos.join(' + ');
+      return '<li class="' + (z.destacada ? 'destacada' : '') + '"><span class="p">' + num(z.precio, dec) + '</span>' +
+        '<span class="t">' + esc(t) + ' <span class="fuerza" title="fuerza ' + z.fuerza + '">' + '●'.repeat(z.fuerza) + '○'.repeat(3 - z.fuerza) + '</span></span>' +
+        '<span class="d">' + firmado(z.d_atr, 1) + ' ATR</span></li>';
+    }
+    ['arriba', 'abajo'].forEach(function (lado) {
+      var zs = m.zonas.filter(function (z) { return z.lado === lado && !(z.tipos.length === 1 && z.tipos[0] === 'redondo'); })
+        .sort(function (a, b) { return Math.abs(a.d_atr) - Math.abs(b.d_atr); });
+      if (!$('todas').checked) zs = zs.slice(0, 8);
+      $(lado === 'arriba' ? 'listaArriba' : 'listaAbajo').innerHTML = zs.length ? zs.map(fila).join('') : '<li><span class="t">—</span></li>';
+    });
+    $('resumen').innerHTML = 'Precio <b>' + num(m.precio, dec) + '</b> · ATR ' + (ATR_TXT[m.atr_tf] || m.atr_tf) + ' ' + num(m.atr, dec) +
+      ' · barridos recientes: ' + (m.barridos.length ? esc(m.barridos.join(', ')) : 'ninguno');
+
+    var esCripto = !!CRIPTO[estado.mercado];
+    $('tarjetaLiq').style.display = esCripto ? '' : 'none';
+    $('opLiq').style.display = esCripto ? '' : 'none';
+    $('leyendaLiq').style.display = esCripto ? '' : 'none';
+    if (!esCripto) return;
+    var L = m.liq;
+    if (!L) {
+      $('datosLiq').innerHTML = '<div style="grid-column:1/-1"><span>Liquidaciones no disponibles ahora.</span></div>';
+      $('liqArriba').innerHTML = $('liqAbajo').innerHTML = '';
+      return;
+    }
+    $('datosLiq').innerHTML =
+      '<div><b>' + compacto(L.oi * L.precio) + '</b><span>OI (USD)</span></div>' +
+      '<div><b>' + (L.funding === null || L.funding === undefined ? '—' : firmado(100 * L.funding, 4) + ' %') + '</b><span>funding por hora</span></div>' +
+      '<div><b>' + num(L.precio, dec) + '</b><span>' + esc(L.fuente) + '</span></div>';
+    function top(filtro) {
+      return L.cubos.filter(filtro).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 4).map(function (c) {
+        return '<li><span class="p">' + num(c[0], dec) + '</span><span class="t">' + firmado(100 * (c[0] / L.precio - 1), 2) + ' %</span>' +
+          '<span class="d">' + num(c[1], 1) + ' %</span></li>';
+      }).join('') || '<li><span class="t">—</span></li>';
+    }
+    $('liqArriba').innerHTML = top(function (c) { return c[0] > L.precio && c[0] / L.precio - 1 <= 0.03; });
+    $('liqAbajo').innerHTML = top(function (c) { return c[0] < L.precio && 1 - c[0] / L.precio <= 0.03; });
+  }
+  function pintarEstado(m, error) {
+    var partes = [];
+    if (error) partes.push('<span class="viejo"><i class="punto error"></i>' + esc(error) + '</span>');
+    if (m) {
+      partes.push('<span><i class="punto ' + (m.modo === 'json' ? 'json' : '') + '"></i>' + esc(m.fuente) + '</span>');
+      if (m.modo === 'json') {
+        var edad = (Date.now() - m.generado) / 60000;
+        partes.push('<span>dato de las ' + fechaHora(m.generado) + '</span>');
+        if (edad > 30) partes.push('<span class="viejo">⚠ el dato tiene ' + Math.round(edad) + ' min (más de 30)</span>');
+      } else {
+        partes.push('<span>actualizado ' + hora(Date.now()) + '</span>');
+      }
+      var edadVela = (Date.now() - m.ult) / 3600000;
+      if (edadVela > 3) partes.push('<span class="viejo">última vela hace ' + Math.round(edadVela) + ' h (mercado cerrado)</span>');
+    }
+    $('estado').innerHTML = partes.join('');
+  }
+
+  // ---------- ciclo ----------
+  var temporizador = null, pidiendo = 0;
+  function cargar() {
+    var nombre = estado.mercado, tf = estado.tf, yo = ++pidiendo;
+    var esCripto = !!CRIPTO[nombre];
+    var p;
+    if (esCripto && !SIN_VIVO) {
+      p = cargarVivo(nombre, tf).catch(function (e) {
+        return cargarJSON().then(function (j) { var m = desdeJSON(j, nombre, tf); m.fuente += ' · en vivo falló'; return m; });
+      }).then(function (m) {
+        return cargarLiq(nombre).then(function (L) { m.liq = L; return m; }, function () {
+          if (estado.json) { try { m.liq = desdeJSON(estado.json, nombre, tf).liq; } catch (e) {} }
+          return m;
+        });
+      });
+    } else {
+      p = cargarJSON(false).then(function (j) { return desdeJSON(j, nombre, tf); });
+    }
+    return p.then(function (m) {
+      if (yo !== pidiendo) return;
+      ultimoModelo = m; pintarEstado(m); pintarListas(m); dibujar();
+    }, function (e) {
+      if (yo !== pidiendo) return;
+      pintarEstado(ultimoModelo && claveVista === nombre + '|' + tf ? ultimoModelo : null, 'Sin datos: ' + (e && e.message || e));
+      if (!ultimoModelo) $('msgGrafico').textContent = 'No hay datos ahora. Se reintenta solo.';
+    }).then(programar);
+  }
+  function programar() {
+    clearTimeout(temporizador);
+    if (document.hidden) return;
+    var ms = CRIPTO[estado.mercado] && !SIN_VIVO ? REFRESCO[estado.tf] : 120000;
+    temporizador = setTimeout(cargar, ms);
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) cargar(); else clearTimeout(temporizador); });
+
+  function marcarControles() {
+    $('mercado').value = estado.mercado;
+    if ($('mercado').value !== estado.mercado) { estado.mercado = 'BTC'; $('mercado').value = 'BTC'; }
+    Array.prototype.forEach.call(document.querySelectorAll('.tfs button'), function (b) {
+      b.setAttribute('aria-pressed', b.dataset.tf === estado.tf ? 'true' : 'false');
+    });
+  }
+  $('mercado').addEventListener('change', function () { estado.mercado = this.value; guardar(); marcarControles(); cargar(); });
+  Array.prototype.forEach.call(document.querySelectorAll('.tfs button'), function (b) {
+    b.addEventListener('click', function () { estado.tf = b.dataset.tf; guardar(); marcarControles(); cargar(); });
+  });
+  $('todas').addEventListener('change', function () { if (ultimoModelo) { pintarListas(ultimoModelo); dibujar(); } });
+  $('verLiq').addEventListener('change', pintarLiq);
+
+  marcarControles();
+  crearGrafico();
+  cargar();
+})();
+</script>
+</body>
+</html>
