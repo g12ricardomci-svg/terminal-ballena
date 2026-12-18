@@ -307,3 +307,27 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - de acuerdo con el prerregistro, no pasa ni a papel.
 - **Conclusión:** traducidas a reglas que se pueden comprobar, las piezas de OrionONE **no tienen ventaja** en 30m. Se archivan; no se añaden piezas nuevas.
 - NetBrut, el oscilador de intenciones y la macro no se pueden probar porque el vendedor no publica cómo se calculan.
+
+## 18-dic-2026 · Enfoque contrario: tendencia en diario + EMA 20/50/100 (diario y 4H) → las 3 SUSPENDEN
+
+- **Prerregistro:** `preregistro_diario.md`.
+- **Trabajo:** Aronson implementó y midió. Prado lo auditó repitiendo el cálculo desde cero (mismas operaciones, diferencia en R de 1e-15) y reprodujo 2 operaciones a mano.
+- **Datos:** Yahoo diario hasta nov-2024 para decidir, y un examen final de dic-2024 a dic-2026. El 4H sale de Binance y HistData, 2019 → nov-2024.
+- **Costes:** spread más swap (5 % anual en forex, oro e índices; 20 % en cripto).
+
+| Regla | n | Media R | Coste doble | Percentil vs rival | Mercados > 0 | Años > 0 | Sin las 5 mejores | Examen final | Veredicto |
+|---|---|---|---|---|---|---|---|---|---|
+| A · Máximo de 50 días + SMA100, stop que sigue (diario) | 1344 | −0,02 | −0,16 | p38 | 4/9 | 44 % | −0,06 | −0,01 (n 125) | SUSPENDE |
+| B1 · EMA 20/50/100 (diario) | 713 | +0,13 | −0,21 | p97,5 | 4/9 | 49 % | −0,08 | +0,24 (n 62; sin las 5 mejores, −0,22) | SUSPENDE |
+| B2 · EMA 20/50/100 (4H) | 1174 | +0,11 | −0,05 | p100 | 4/9 | 83 % | +0,03 | no hay | SUSPENDE |
+
+- **Todo lo positivo viene de BTC y ETH.** Sin ellos, la media es negativa en las tres reglas (−0,11, −0,10 y −0,08). El forex pierde en todas.
+- **Las compras ganan y las ventas pierden** (B1: +0,45 frente a −0,30). Es la subida de la cripto entre 2014 y 2024: "comprar y aguantar con stop", no una ventaja repartida.
+- **El swap se come la ventaja.** Solo como dato, sin swap: A +0,11, B1 +0,46, B2 +0,26. El contrato manda: 5 % y 20 %.
+  - Prado: un 5 % que se paga siempre es pesimista en forex y razonable en índices. El swap real de Vantage está sin confirmar.
+- **El rival de B2 es justo** (Prado). La entrada por cruce sí elige mejor el momento que el azar, pero eso no basta para aprobar.
+- **Riesgo a 0,01 lote:**
+  - S&P: 1,46 $ en diario y 0,58 $ en 4H.
+  - ETH: 4,11 $ en diario y 1,54 $ en 4H.
+- **"La EMA 20/50/100 de los bancos":** no supera el listón en ningún marco temporal.
+- **Conclusión:** nada pasa a papel. Las tres se archivan, sin variantes. El bot no cambia.
