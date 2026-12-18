@@ -32,3 +32,12 @@ Tarea programada "Aprendizaje diario de la jefa", de lunes a viernes a las 7:17,
 4. Guarda en el repo e informa a la dueña.
 
 No toca el bot, no manda Telegram y no implementa nada sin su sí.
+
+## Mapa de liquidez (18-dic-2026, "conecta el mapa para todos los mercados")
+`python3 mapa_liquidez.py` imprime por mercado las zonas de stops arriba y abajo, con su fuerza (1–3) y lo barrido en 24 h:
+- máximo y mínimo de ayer y de la semana anterior;
+- máximo y mínimo de las sesiones de Asia y Londres;
+- máximos y mínimos iguales (EQH/EQL) en 1H y 4H;
+- números redondos.
+
+Funciona en los 9 mercados, forex incluido. Para BTC y ETH tiene una capa de liquidaciones estimadas con fapi.binance.com, que hoy da HTTP 451 desde aquí (Binance bloquea la ubicación); si falla, sigue sin ella. Se usa en la lectura diaria. Es un mapa para leer, no una señal (lección 26).
