@@ -37,3 +37,10 @@ Cada lección dice de dónde salió. Si una lección deja de cumplirse, se tacha
 19. ~~El enfoque sí tiene base como dirección~~ → **corregido por Prado.** Superar el máximo de ayer tras un cierre por encima pasa un ~65–70 %, pero casi todo es porque el cierre quedó pegado al máximo: frente a días a la misma distancia, solo ~3 puntos más. El cierre de t+1 no va más a favor que en cualquier día (51 frente a 53 %). El enfoque sirve para LEER el gráfico, no para elegir el lado. (preregistro_enfoque_crt.md)
 
 20. **Revisar los datos antes que las ideas.** En Yahoo, el cierre diario de forex es una foto de las 00 UTC (≈ la apertura); máximos y mínimos sí son buenos. Para forex en diario, usar HistData. (Prado, 18-dic.)
+
+## De 10 años de mercado (2016–2022, descriptivo, sin probar) — Aronson-B y Murphy
+21. **La volatilidad llega en rachas.** Tras un día enorme vienen más días grandes: ojo con el tamaño. (Robusta en 9 de 9.)
+22. **Los retrocesos miden unos 5 ATR, ¾ del impulso.** Un SL de 1–1,5 ATR en diario queda dentro del ruido normal.
+23. **El cruce de EMAs lentas es una moneda al aire el primer mes.** Llega tarde (igual que la lección 1).
+24. **Los suelos nacen rápido y con miedo; los techos, despacio y en calma.** Suelen coincidir con un banco central (QE de mar-2020).
+25. **En el pánico todo cae junto, y la primera reacción a una gran noticia suele darse la vuelta.** (Murphy: COVID, Trump 2016, Ucrania.)

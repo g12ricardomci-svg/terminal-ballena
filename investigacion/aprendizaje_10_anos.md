@@ -40,3 +40,31 @@
   6. En fiestas, movimientos extremos (24-dic-2018); la causa no está confirmada.
   7. Los máximos de euforia pueden coincidir con un dato macro que cambia el régimen.
 - 2023–2026: solo la lista de eventos (período guardado).
+
+## Lo que enseñan 2016–2022 (Aronson-B, 18-dic-2026); detalle en aprendizaje_10_anos_informe.md
+Sin mirar 2023 en adelante (comprobado con assert). Forex con HistData.
+
+**Robustas** (se repiten en la mayoría de mercados y años):
+1. La volatilidad llega en rachas: tras un día top 5 %, otro llega en ≤ 5 días el 36–57 % de las veces (normal: 16–21 %).
+2. El ATR se dobla de un año a otro (2020 y 2022): con lote fijo, el riesgo en $ cambia.
+3. El cruce EMA50/200 llega tarde: su primer mes acierta el 50–52 %, con −1,7 ATR en contra.
+4. Retrocesos: mediana de 5,2 ATR (73 % del impulso). El 33 % rompe la tendencia. Un SL estrecho salta.
+5. El día rompe un extremo de ayer el 81–90 % de las veces; el lado lo marca el cierre de ayer (mecánico).
+6. Las tendencias limpias duran 1,5–4 meses; ¼ a ½ del tiempo es lateral.
+7. Oro y dólar van en contra el 91 % del tiempo.
+
+**Menos firmes:**
+8. Suelos rápidos y con volatilidad; techos lentos y en calma (42 casos).
+9. El barrido es lo normal (70–75 % de los extremos) y no anuncia el giro.
+10. Las correlaciones cambian de régimen (BTC–Nasdaq de 0 a 0,57).
+11. Calendario: ruido. Sospecha: viernes en forex y septiembre.
+12. "El máximo semanal se hace lunes o martes" solo se cumple en cripto.
+
+**Hipótesis para el período guardado 2023–2026** (NO probadas; antes de medir, las revisan Prado y la dueña):
+- H1: rachas de volatilidad.
+- H2: viernes vendedor en forex.
+- H3: septiembre negativo.
+- H4: profundidad de los retrocesos.
+- H5: entrada tras un retroceso de 3 ATR en S&P, Nasdaq y ETH.
+
+Reglas exactas en el informe de Aronson-B.
