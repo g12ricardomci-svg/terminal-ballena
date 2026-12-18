@@ -459,3 +459,15 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - **Borradores de prueba** (sin aprobar):
   - H1: mapa propio de liquidaciones en BTC a partir del interés abierto, frente a la tasa base a la misma distancia.
   - H2: Osler en EURUSD, números redondos frente a no redondos.
+
+## Sterling Terminal / Alex Plaza — Murphy, 18-dic-2026
+- **Qué es:** "Terminal cripto de la comunidad de Alex Plaza". Gratis, pero para entrar hay que abrir una cuenta en LBank con su enlace y depositar ≥ 100 $: modelo de afiliado.
+  - Dice ser cofundador de Wavion Capital; no confirmado.
+  - Su mapa de liquidaciones usa carteras públicas de Hyperliquid y un modelo de interés abierto.
+- **Sin pruebas:** no hay historial auditado, rastro público del "Reto 1K a 10K", reseñas independientes ni método publicado.
+- **Advertencias de reguladores:**
+  - LBank: FSA de Japón (2024), OSC de Ontario y CNMV.
+  - Bitunix: lista negra de la AMF de Francia (2025).
+  - Los bonos de Bitunix no se pueden retirar; empujan a operar más volumen.
+- sterlingterminal.com no se pudo abrir desde la red de la sesión (solo fragmentos del buscador).
+- **Medición del "imán":** en curso (preregistro_iman_liquidez.md).
