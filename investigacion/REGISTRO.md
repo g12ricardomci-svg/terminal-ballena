@@ -492,3 +492,17 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - ballena_analista.py (tendencia 1D, momentum, intermercado), bot_pro.py, ballena_liquidez.py, ballena_rango.py y brujula.py también piden el diario de Yahoo para forex; el efecto es menor.
   - williams.py no queda afectado (construye el diario con 1H).
 - **Pendiente del sí de la dueña:** pausar los avisos de X1 (avisar=False, sin borrar) y revalidarlo con HistData.
+
+## Mapas de liquidez en vivo: proveedores (Murphy, 18-dic-2026)
+- **Solo cripto.** Ofrecen "rangos de mirada atrás" (12 h → 1 año), no temporalidades del gráfico.
+  - CoinGlass: estimado; web gratis limitada, Prime ~28 $.
+  - CoinAnk: app nativa de iPhone gratis.
+  - CoinMarketCap: mapa de BTC gratis con datos de Hyperliquid.
+  - Hyperdash: liquidaciones reales de Hyperliquid, 5m/15m/1h/1d, gratis en la web.
+  - Hyblock y Kingfisher: estimados, de pago.
+  - TradingLite y Bookmap: libro de órdenes.
+  - Scripts de TradingView: solo líneas teóricas.
+- **Forex, oro e índices en CFD:** no hay mapa, porque es un mercado OTC sin libro central.
+  - Lo más parecido: el libro de OANDA (con retraso), el sentimiento de Myfxbook (gratis), el COT semanal y Bookmap con futuros del CME (de pago, escritorio).
+- **API gratis para el bot en el futuro:** Coinalyze.
+- Recordatorio: medido, el mapa no predice la dirección; solo sirve para leer.
