@@ -580,3 +580,11 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - mapa_liquidez.py: `--tf` (1m,5m,15m,1h,4h,1d,all), `--json`, `--mercados`; capa B ahora Hyperliquid (respaldo Kraken Futures). Sin argumentos da igual que antes. +SOL, XRP.
 - docs/mapa.html (GitHub Pages): cripto en vivo en el navegador (Binance → Hyperliquid); forex/oro/índices desde la rama `datos-mapa` (workflow mapa-vivo.yml cada 15 min).
 - Herramienta visual: el imán no mostró ventaja (lección 26). Modelo de liquidaciones de Hyperliquid (OI repartido por volumen) es estimación sin validar.
+
+## Camino hacia la liquidez (18-dic-2026, Aronson; preregistro 66fffdc) — examen abierto una vez 23:11 UTC
+- Controles: mapa 500/500 idéntico; datos recortados 1000/1000; etiquetas independientes 200/200. Oro fuera (años incompletos). 2.334.259 instantes.
+- Y1 (qué lado primero): contexto +0,76 % log-loss en examen (<1 %) → NO PASA. Y3 (directo o retroceso): +0,96 % → NO PASA.
+- Y2 (barrido-vuelta vs ruptura): +1,55 % (IC inf 1,14 %), AUC +0,021, 26/26 mercados, 4/4 años → PASA DESCRIPTIVO. Con niveles al azar mejora igual (1,65 %): es contexto (compresión, ATR diario, día, rango de Asia), no liquidez.
+- Minería: 50.892 reglas; 10 al examen, 9 mantienen signo; todas pierden dinero.
+- Operables O1 −0,106 R, O2 −0,087 R (0/4 años), O3 sin operaciones → NINGUNA PASA. DSR 0.
+- 15 desviaciones declaradas (spreads sin revisar en MT5, definiciones abiertas). Código y resultados en investigacion/camino_liquidez/. Pendiente: auditoría de Prado.
