@@ -291,9 +291,65 @@ def _limpiar_yf(d):
     return d
 
 
+# 💱 Pedido de la dueña (18-dic-2026): el diario de forex de Yahoo (tickers "=X", intervalo 1d) trae desde ~2011 el
+# CIERRE del día anterior (apertura, máximo y mínimo están bien; ver investigacion/audita_fx_yahoo/propuesta.md).
+# Con True, el diario de forex se arma con las velas de 1H de Yahoo, cortando el día a las 22:00 UTC (17:00 de NY en
+# invierno, como HistData). Yahoo solo da ~729 días de 1H: si se pide más historia, se recorta. Si la 1H falla, se usa
+# el diario de Yahoo de siempre para no dejar al bot sin datos. Con False vuelve al diario de Yahoo tal cual.
+FX_DIARIO_DE_1H = True
+FX_CORTE_UTC = 22       # hora UTC en la que cierra el día de forex
+
+
+def diario_fx_de_1h(df_1h, corte_utc=FX_CORTE_UTC):
+    """Velas diarias de forex a partir de velas de 1H (función pura, sin red).
+    El día D va de las 22:00 UTC de D-1 a las 22:00 UTC de D y se etiqueta D 00:00 UTC (mismo formato que el diario
+    de Yahoo tras _limpiar_yf). La vela de 1H de las 21 UTC cae en D; la de las 22 UTC, en D+1. Las horas que caen en
+    domingo (apertura del domingo en verano) se suman al lunes; los sábados y los días sin datos se quitan."""
+    if df_1h is None or len(df_1h) == 0:
+        return None
+    d = df_1h[["open", "high", "low", "close", "volume"]].astype(float).sort_index()
+    idx = pd.DatetimeIndex(pd.to_datetime(d.index, utc=True))
+    dia = (idx + pd.Timedelta(hours=24 - corte_utc)).floor("D")
+    dia = dia.where(dia.dayofweek != 6, dia + pd.Timedelta(days=1))   # domingo -> lunes
+    ok = np.asarray(dia.dayofweek != 5)                               # sin sábados
+    d, dia = d[ok], dia[ok]
+    if d.empty:
+        return None
+    out = d.groupby(dia).agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+    out = out.dropna(subset=["open", "high", "low", "close"])
+    out.index = pd.DatetimeIndex(out.index).tz_convert("UTC")
+    out.index.name = "Date"
+    return out if len(out) else None
+
+
+def _fx_diario_yf(ticker, desde=None):
+    """Diario de forex armado desde 1H de Yahoo (ver FX_DIARIO_DE_1H). None si la descarga falla o queda vacía."""
+    ahora = pd.Timestamp(datetime.now(UTC))
+    lim = ahora - pd.Timedelta(days=YF_LIMITE_DIAS["1h"])
+    if desde is None:
+        ini = ahora - pd.Timedelta(days=365)       # lo mismo que pide YF_CFG["1d"] ("1y")
+    else:
+        ini = pd.Timestamp(desde)
+        ini = ini.tz_localize("UTC") if ini.tzinfo is None else ini.tz_convert("UTC")
+    ini = max(ini, lim)
+    h = _limpiar_yf(yf.download(ticker, interval="1h", start=ini.to_pydatetime(), progress=False,
+                                auto_adjust=False, threads=False))
+    d = diario_fx_de_1h(h)
+    if d is None or len(d) < 2:
+        return None
+    return d.iloc[1:]                              # el primer día puede venir a medias (empieza a mitad de sesión)
+
+
 def velas_yf(ticker, tf, desde=None):
     if yf is None:
         return None
+    if FX_DIARIO_DE_1H and tf == "1d" and str(ticker).endswith("=X"):
+        try:
+            d = _fx_diario_yf(ticker, desde)
+        except Exception:
+            d = None
+        if d is not None and len(d):
+            return d
     try:
         if desde is None:
             iv, per = YF_CFG[tf]

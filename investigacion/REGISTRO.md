@@ -473,10 +473,10 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - **Medición del "imán":** en curso (preregistro_iman_liquidez.md).
 
 ## Imán de liquidez, medido (Aronson, 18-dic-2026), una pasada, datos completos de Binance metrics 2020-09 → 2026-12
-- **P1 "siempre va allá":** el imán se toca el 51 % (decidir) y el 44 % (examen), frente a una base de 51 % y 43 % (+0,2 y +0,9 pt). NO PASA.
-  - Ojo: el nivel base (espejo) estaba vacío de verdad solo en el 22–27 % de los casos. Es una base imperfecta, pendiente de auditoría.
+- **P1 "siempre va allá":** el imán se toca el 51 % (decidir) y el 44 % (examen), frente a una base de 51 % y 43 % (+0,1 y +0,9 pt). NO PASA.
+  - Auditado (Prado): con el espejo realmente vacío, −2,1 y +3,0 pt; con un nivel vacío del mismo lado a ≤ 0,1 ATR diario, −3,3 y −2,7 pt. NO PASA.
 - **P2, primero el imán mayor:** +2,2 pt sobre la base de distancias en los dos períodos (p 0,005 y 0,025). NO PASA (se pedían +5).
-- **P3, operable:** −0,045 R en decidir y −0,017 R en examen (bruto ≈ +0,02 R); 0 de 3 años positivos en examen. NO PASA.
+- **P3, operable:** −0,045 R en decidir y −0,017 R en examen (bruto ≈ +0,02 R, no significativo, t ≈ 1,05); 0 de 3 años positivos en examen. NO PASA.
 - **Veredicto:** el mapa queda como forma de leer (lección 26). Límite: el mapa es nuestro, basado en el interés abierto; no es el de Sterling.
 
 ## Revisión del forex diario con HistData (Aronson, 18-dic-2026)
@@ -546,3 +546,32 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - **Causa:** el "cierre" diario de forex de Yahoo es en realidad el cierre del día ANTERIOR (correlación 0,93–0,95). El IBS medía la apertura, y la regla compraba cerca de un mínimo que aún no había ocurrido: miraba al futuro sin querer.
 - **Decisión:** X1 sigue en silencio (X1_AVISA = False) y queda marcada como no válida en el código.
 - **PENDIENTE:** revisar otros estudios o reglas validados con el diario de forex de Yahoo (estudio_forex*, bot_pro Tortugas/MaxHist, brujula, ballena_rango…). Pueden tener el mismo fallo.
+
+### Auditoría de Prado del imán (18-dic): código propio, mapa idéntico, no mira el futuro; P2 confirmada con una simulación (+2,4 y +2,0 pt). Veredicto: se mantiene, NINGUNA PASA.
+
+## Auditoría de reglas que usan el diario de forex de Yahoo (18-dic-2026, Aronson)
+- Defecto confirmado con HistData (corte 22 UTC, 5 pares, 2015-hoy): apertura, máximo y mínimo correctos (corr 0,89–0,97); el CIERRE es el del día anterior (0,93–0,95).
+- Ninguna regla que avisa hoy por Telegram depende del cierre roto. La única grave era X1 (ya en silencio e inválida).
+- Tortugas USD/JPY (bot_pro, activo si bot.yml está encendido) es leve: usa máximos/mínimos. Revalidada sin cambiar la regla: 2012-19 Yahoo +0,18R (n=89) vs HistData +0,19R (n=88); 2020-hoy +0,08R (n=76) vs +0,14R (n=74). No mira el futuro.
+- W30 (williams.py) arma el diario con 1H: bien.
+- Arreglo mínimo propuesto, SIN aplicar (espera el sí de la dueña): diario de forex armado desde 1H con corte 22 UTC en `ballena_dorada.velas_yf` y `bot_pro._obtener_red`, con flag `FX_DIARIO_DE_1H` para volver atrás. Detalle en investigacion/audita_fx_yahoo/.
+
+## Oro vs dólar, preregistro Dalio (18-dic-2026, Aronson) — NO pasa
+- Desviación: Yahoo dio 429 (sin falsear User-Agent), así que el dólar = EURUSD invertido de HistData (corr 0,936 con DXY 2015-22). Oro = GC=F diario. B termina el 13-nov-2026 (HistData).
+- H1 (mediana corr. móvil 120d): A −0,315 → B −0,341; dif −0,027, IC95 [−0,181; +0,029]; se pedía ≥ +0,15 → NO.
+- H2 (% días ambos suben): 20,2 % → 21,1 %; +0,9 pp, IC95 [−2,2; +3,8]; se pedía ≥ 3 → NO.
+- Descriptivo: beta oro/dólar −0,49 (A) → −0,84 (B); correlación negativa todos los años 2010-2026.
+- Lectura: tras las sanciones a Rusia el oro NO se despegó del dólar día a día; subió mucho en 2023-25 por otras causas. Contexto, no regla. Repetir con DXY ya no sería a ciegas.
+
+## Tony Zagan (18-dic-2026, Murphy) — sin reglas públicas, no medible aún
+- Identidad (~90 %): trader en español de OPCIONES BINARIAS a 1 minuto en IQ Option (Telegram @tonyzagantrading). Vende curso gratis "PLAN TONYZAGAN" y sesiones; probable afiliado (no confirmado).
+- Sin historial auditado; "top 1 mundial" autodeclarado; reseña de Coinspot: cifras no reproducibles, sin precio ni SL publicados. Críticas en TikTok no verificadas.
+- IQ Option no vigilado por la Superfinanciera (según fuentes secundarias); binarias con alerta CFTC/SEC y prohibidas a minoristas en la UE.
+- Técnica: "el orden de los pares, velas de 1 minuto" (probable lectura de colores de velas). Reglas exactas NO encontradas → no se preregistra. Falta transcripción de la clase.
+- Si incluye martingala/"gale", no se implementa. Detalle y plantilla de preregistro en investigacion/tony_zagan_fuentes.md.
+
+## Arreglo aplicado: diario de forex desde 1H con corte 22 UTC (18-dic-2026, aprobado por la dueña)
+- `FX_DIARIO_DE_1H = True` en ballena_dorada.py (velas_yf) y bot_pro.py (_obtener_red). False vuelve al diario de Yahoo. Si la 1H falla, vuelve solo al diario de Yahoo.
+- Prueba real EURUSD vs HistData: cierre nuevo mediana 4,9 pips (corr. retornos 0,993) vs Yahoo 1d 27 pips (corr 0,053).
+- Tests: 343 pasan (18 nuevos en tests/test_fx_diario.py); único fallo preexistente test_ronda_jefa_completa.
+- Límite: historia de forex diaria ~729 días (Yahoo 1H). Backtest de bot_pro sigue cortando a 00 UTC (sin tocar).

@@ -529,8 +529,60 @@ def obtener(nombre, tf):
     return df
 
 
+# 💱 Pedido de la dueña (18-dic-2026): el diario de forex de Yahoo (intervalo 1d) trae el CIERRE del día anterior
+# (ver investigacion/audita_fx_yahoo/propuesta.md). Con True, el diario de forex (Tortugas, salida por canal) se arma
+# con velas de 1H cortando el día a las 22:00 UTC, como en ballena_dorada.FX_DIARIO_DE_1H. Si la 1H falla, se usa el
+# diario de Yahoo de siempre. Con False vuelve al diario de Yahoo tal cual.
+FX_DIARIO_DE_1H = True
+FX_CORTE_UTC = 22
+FX_DIAS_1H = 100        # ~70 días hábiles: Tortugas mira las últimas 60 velas diarias
+
+
+def diario_fx_de_1h(df_1h, corte_utc=FX_CORTE_UTC):
+    """Velas diarias de forex desde 1H (copia de ballena_dorada.diario_fx_de_1h: bot_pro no depende de ese modulo).
+    Día D = de las 22:00 UTC de D-1 a las 22:00 UTC de D, etiquetado D 00:00 UTC. Domingo se suma al lunes; sin
+    sábados ni días vacíos."""
+    if df_1h is None or len(df_1h) == 0:
+        return None
+    d = df_1h[["open", "high", "low", "close", "volume"]].astype(float).sort_index()
+    idx = pd.DatetimeIndex(pd.to_datetime(d.index, utc=True))
+    dia = (idx + pd.Timedelta(hours=24 - corte_utc)).floor("D")
+    dia = dia.where(dia.dayofweek != 6, dia + pd.Timedelta(days=1))
+    ok = np.asarray(dia.dayofweek != 5)
+    d, dia = d[ok], dia[ok]
+    if d.empty:
+        return None
+    out = d.groupby(dia).agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+    out = out.dropna(subset=["open", "high", "low", "close"])
+    out.index = pd.DatetimeIndex(out.index).tz_convert("UTC")
+    out.index.name = "Date"
+    return out if len(out) else None
+
+
+def _fx_diario(nombre, meta):
+    """Diario de forex desde 1H (100 días de Yahoo; si no, la 1H de obtener). None si no hay 1H."""
+    h = None
+    try:
+        h = historico_yf(meta["yf"], "1h", desde=datetime.now(UTC) - timedelta(days=FX_DIAS_1H))
+    except Exception:
+        h = None
+    if h is None or h.empty:
+        try:
+            h = obtener(nombre, "1h")
+        except Exception:
+            h = None
+    d = diario_fx_de_1h(h)
+    if d is None or len(d) < 2:
+        return None
+    return d.iloc[1:]          # el primer día puede venir a medias
+
+
 def _obtener_red(nombre, tf):
     meta = ACTIVOS[nombre]
+    if FX_DIARIO_DE_1H and meta.get("tipo") == "forex" and tf == "1d":
+        d = _fx_diario(nombre, meta)
+        if d is not None and len(d):
+            return d
     sym = meta.get("ccxt") or (nombre if meta["tipo"] == "cripto" else None)
     df = ohlcv_ccxt(sym, tf) if sym else None
     if df is None:

@@ -1,0 +1,21 @@
+archivo,funcion_linea,mercados_fx,uso_del_diario,campo,activo_telegram,riesgo
+ballena_torneo.py,_diario_yf L1313 / senal_ibs_diario L849 (X1),21 pares,senal IBS,close+H/L,NO (X1_AVISA=False L177),GRAVE (ya silenciada; no valida)
+bot_pro.py,analizar L3184 -> evaluar_tortugas L981,USD/JPY,senal ruptura canal 20d + N + salida 10d,H/L (close solo en TR de N),SI si bot.yml esta encendido (modo todas envia todo),LEVE
+bot_pro.py,resultado_senal L3828 (salida canal),USD/JPY,seguimiento/diario,H/L,informe (/diario),LEVE
+bot_pro.py,evaluar_max_hist L1940,ninguno fx (solo BTC/Oro/indices),-,-,-,no aplica
+ballena_analista.py,_diario L543 / cargar L608 / lectura_cacheada L2467,EUR GBP JPY CAD AUD (+NZD CHF),tendencia 1D / momentum / lectura,close (EMA),NO (JEFA_AVISOS=False y aviso_permitido solo deja WILLIAMS %R),LEVE
+ballena_analista.py,_serie_impulsor L1145 (cerebros),GBPUSD EURUSD como impulsor,intermercado,close,NO,LEVE
+ballena_analista.py,main L3485 (lectura manual),fx,informe,close,NO (filtro aviso_permitido),LEVE
+brujula.py + combo_estrella.diario L172,ronda L269,EUR GBP JPY CAD AUD NZD CHF,tendencia 1D/1S,close (EMA),NO (BRUJULA_AVISOS=False + filtro),LEVE
+combo_estrella.py,senal/_sup L182,ninguno (NASDAQ Dow S&P Oro Russell),-,-,-,no aplica
+sensores_combo.py,_diario L23,ninguno (BTC ETH HYG IEF VVIX),-,-,-,no aplica
+estudio_tabla.py,superior L40,segun llamador (solo COMBO en vivo: sin fx),-,-,-,no aplica
+williams.py (W30),estado_diario/wr_diario L191/L276,EUR GBP AUD NZD,filtro diario,diario armado con 1H Yahoo (corte 00 UTC),SI,OK (sin mirar el futuro)
+ballena_liquidez/rango/dorada/emas/pips/riki,cargar(...'1d'),ninguno (Oro BTC NQ YM),-,-,-,no aplica
+inside_nr7.py,ronda L128,USD/JPY,inside bar diario,1H remuestreado,NO (IB_AVISOS=False),OK; validado con Yahoo diario en estudio_mundo
+estudio_forex.py / estudio_forex2.py,diario L140 / L34,28 pares,validacion X1,close,estudio,GRAVE (invalida X1)
+estudio_mundo.py,L300,USD/JPY y fx,validacion inside bar y otras,H/L/close,estudio,LEVE-MEDIO (regla silenciada)
+estudio_dennis.py,L193,EUR GBP JPY AUD,estudio Tortugas/Dennis,H/L/close,estudio,LEVE
+estudio_confirmaciones.py,L606,fx,estudio,close,estudio,revisar si se reactiva algo
+estudio_sensores.py / estudio_sensores6.py,diario L24,JPY=X AUDJPY CHF EURUSD MXN CNY,sensor macro (5d),close,estudio (ningun sensor fx en vivo),LEVE (retraso 1 dia)
+estudio_2026 / N_diario / N_temporalidades / abecedario_alcista / busqueda2 / combo2 / proyeccion,yf 1d,fx incluidos,estudios,close,estudio,sin regla viva de fx que dependa de ellos
