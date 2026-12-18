@@ -26,3 +26,11 @@ Cada lección dice de dónde salió. Si una lección deja de cumplirse, se tacha
 ## Sobre aprender
 11. **Lo que no se apunta antes, no enseña.** Si escribo la lectura después de ver el resultado, me engaño. Por eso cada lectura se escribe ANTES, con el motivo, y se califica DESPUÉS.
 12. **Equivocarse es dato, no fracaso.** Cada lectura fallada debe dejar una frase en este archivo.
+
+## Del vídeo de Sebas ("enfoque del precio", 18-dic-2026) — para LEER, no son reglas medidas
+13. **Primero el enfoque, después todo lo demás.** Pregunta n.º 1: ¿qué está haciendo el precio AHORA y qué quiere romper a la izquierda? Ese es el DOL. Rangos, bloques y FVG van después y solo a favor.
+14. **No frenar el precio.** Cuando "se derrite" a través de las zonas, no hay que buscar dónde parará. Las pérdidas vienen de intentar adivinar el giro (igual que la lección 1).
+15. **A favor del enfoque, compra mínimos y vende máximos.** En bajada, se vende cuando el precio sube a un máximo y lo rechaza, nunca en el mínimo. Encaja con lo que se espera hoy en ETH y EUR: rebote y luego giro.
+16. **La reversión solo vale cuando se ha completado un objetivo grande** (por ejemplo, un máximo o mínimo de 20 días barrido). "En la mitad de la nada", no vale. Se está midiendo (preregistro_enfoque_crt.md).
+17. **Cambiar el chip como un camaleón.** Si el precio rompe el nivel que debía sostener la idea, la idea murió: no hay que casarse con la dirección. Por eso cada lectura del cuaderno lleva su nivel de invalidación.
+18. **Saber qué se hace:** day trading o swing. La temporalidad mayor puede tener razón y aun así el día ir en contra.
