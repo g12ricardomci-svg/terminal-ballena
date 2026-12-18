@@ -569,3 +569,9 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - IQ Option no vigilado por la Superfinanciera (según fuentes secundarias); binarias con alerta CFTC/SEC y prohibidas a minoristas en la UE.
 - Técnica: "el orden de los pares, velas de 1 minuto" (probable lectura de colores de velas). Reglas exactas NO encontradas → no se preregistra. Falta transcripción de la clase.
 - Si incluye martingala/"gale", no se implementa. Detalle y plantilla de preregistro en investigacion/tony_zagan_fuentes.md.
+
+## Arreglo aplicado: diario de forex desde 1H con corte 22 UTC (18-dic-2026, aprobado por la dueña)
+- `FX_DIARIO_DE_1H = True` en ballena_dorada.py (velas_yf) y bot_pro.py (_obtener_red). False vuelve al diario de Yahoo. Si la 1H falla, vuelve solo al diario de Yahoo.
+- Prueba real EURUSD vs HistData: cierre nuevo mediana 4,9 pips (corr. retornos 0,993) vs Yahoo 1d 27 pips (corr 0,053).
+- Tests: 343 pasan (18 nuevos en tests/test_fx_diario.py); único fallo preexistente test_ronda_jefa_completa.
+- Límite: historia de forex diaria ~729 días (Yahoo 1H). Backtest de bot_pro sigue cortando a 00 UTC (sin tocar).
