@@ -68,3 +68,19 @@ Sin mirar 2023 en adelante (comprobado con assert). Forex con HistData.
 - H5: entrada tras un retroceso de 3 ATR en S&P, Nasdaq y ETH.
 
 Reglas exactas en el informe de Aronson-B.
+
+## EXAMEN 2023-01 → 2026-11 (Aronson-B, 18-dic-2026, una pasada sobre hipotesis_congeladas_2023_2026.md)
+- **H5, paso previo en 2016–2022:** +0,10 R, n=88, p=0,51 frente al azar. No se retiró; ya no superaba al azar.
+
+| Hip. | Resultado | ¿Pasa? |
+|---|---|---|
+| H1 Rachas | p ≤ 0,01 en 5/9 mercados (oro, BTC, S&P, Nasdaq, EUR); ATR posterior ≥ 1,3× en 0/9 | NO (a medias) |
+| H2 Viernes vendedor FX | n=192, −0,024 %, t=−0,66, 0/4 pares | NO |
+| H3 Septiembre | 15/36 negativos (2024 positivo en 9/9) | NO |
+| H4 Retrocesos | Mediana 5,2 ATR, p75 7,1, 34 % > 100 % del impulso | SÍ (descriptiva) |
+| H5 Entrada tras retroceso | n=53, −0,027 R, PF 0,95, p=0,42 | NO |
+
+- **Conclusión:** ninguna hipótesis operable aprueba; nada pasa a demo.
+- **Lo aprendido que se confirma:** la profundidad de los retrocesos (lección 22) y, en parte, las rachas de volatilidad (lección 21).
+- **Hueco de datos:** forex del 16 al 30-nov-2026 (HistData no publicado).
+- Archivos en scratchpad/examen10/, con hashes SHA-256.

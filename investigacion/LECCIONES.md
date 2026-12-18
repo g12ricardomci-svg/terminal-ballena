@@ -39,9 +39,10 @@ Cada lección dice de dónde salió. Si una lección deja de cumplirse, se tacha
 20. **Revisar los datos antes que las ideas.** En Yahoo, el cierre diario de forex es una foto de las 00 UTC (≈ la apertura); máximos y mínimos sí son buenos. Para forex en diario, usar HistData. (Prado, 18-dic.)
 
 ## De 10 años de mercado (2016–2022, descriptivo, sin probar) — Aronson-B y Murphy
-21. **La volatilidad llega en rachas.** Tras un día enorme vienen más días grandes: ojo con el tamaño. (Robusta en 9 de 9.)
-22. **Los retrocesos miden unos 5 ATR, ¾ del impulso.** Un SL de 1–1,5 ATR en diario queda dentro del ruido normal.
+21. **La volatilidad llega en rachas.** (Examen 2023–26: se confirma en oro, BTC, S&P, Nasdaq y EUR; no en los demás.) Tras un día enorme vienen más días grandes: ojo con el tamaño. (Robusta en 9 de 9.)
+22. **Los retrocesos miden unos 5 ATR, ¾ del impulso.** (CONFIRMADA en el examen 2023–26: mediana 5,2 ATR, 1 de cada 3 rompe el impulso.) Un SL de 1–1,5 ATR en diario queda dentro del ruido normal.
 23. **El cruce de EMAs lentas es una moneda al aire el primer mes.** Llega tarde (igual que la lección 1).
 24. **Los suelos nacen rápido y con miedo; los techos, despacio y en calma.** Suelen coincidir con un banco central (QE de mar-2020).
 25. **En el pánico todo cae junto, y la primera reacción a una gran noticia suele darse la vuelta.** (Murphy: COVID, Trump 2016, Ucrania.)
 26. **El mapa de liquidez dice dónde están los stops, no adónde irá el precio.** (Medido el 18-dic: el imán se toca igual que cualquier nivel a la misma distancia; operarlo pierde tras costes.) Lo probado (Osler) es que al romper un cúmulo de stops el movimiento se ACELERA unas horas: es continuación, no giro. Los mapas de calor de cripto son estimaciones de modelos cerrados. (Murphy, 18-dic.)
+27. **Las "sospechas" de calendario eran ruido.** Viernes vendedor en forex y septiembre negativo: tachadas en el examen 2023–26. Entrar a favor tras un retroceso de 3 ATR tampoco supera al azar.
