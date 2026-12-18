@@ -401,3 +401,20 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - En 4H, 1R a 0,01 en BTC/forex suele superar 0,50 $.
 - Datos 3m: KuCoin sin velas de 3m; se construyeron desde 1m de Yahoo.
 - Lectura de gráfico, no validado. Bot sin cambios.
+
+## Enfoque y modelos CRT en diario (vídeo de Sebas), 18-dic-2026 — Aronson, una pasada
+- **Continuación** (acierto frente a base; decidir / examen):
+  - C+: 64,6 frente a 50,5 / 63,7 frente a 48,7.
+  - C−: 55,8 frente a 45,6 / 56,9 frente a 47,6.
+  - El "72 %" sale solo en oro, S&P, Nasdaq y BTC (68–71 %).
+  - En las velas de Yahoo de forex, C+ acierta ~47 %: los máximos y mínimos de forex en Yahoo no son fiables.
+- **Reversión:**
+  - R+ 35 % y R− 34 % frente a una base de ~50 %.
+  - "Objetivo completado" acierta MENOS que "mitad de la nada" (R−: 24 frente a 37 / 18 frente a 38).
+- **Prueba operable** (apertura a cierre de t+1, doble spread, swap): las 4 medias son negativas en los dos periodos.
+  - Mercados positivos: como mucho 3 de 9.
+  - Ninguna llega a p ≥ 99 con media positiva.
+- **Veredicto:** NINGUNO PASA.
+  - El enfoque se queda como forma de leer (lecciones 16 y 19).
+  - La afirmación de la reversión queda desmentida.
+- Archivos en scratchpad/enfoque_crt/.
