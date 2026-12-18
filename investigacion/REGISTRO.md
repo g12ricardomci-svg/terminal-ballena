@@ -445,3 +445,17 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - Taiwán: menos del 1 % gana de forma persistente.
 - **Cuenta de 10 $:** un stop del 1–2 % en EUR equivale a 1–2 pips, igual o menor que el spread. Ya se midió que en 5m/3m el spread se lleva entre el 43 y el 108 % de 1R.
 - **Borrador de plantilla** de reglas en espera de la fuente.
+
+## Mapa de liquidez — Murphy, 18-dic-2026
+- **Probado:**
+  - Los stops y TP se agrupan en números redondos, y al cruzarlos la tendencia se acelera durante horas, no días (Osler 2003/2005, NY Fed).
+  - Las cascadas de liquidaciones en cripto existen (10-oct-2025: más de 19.000 M$).
+- **No probado / marketing:** que el precio "va a buscar" las manchas del mapa de calor. Coinglass, Hyblock y Kingfisher son modelos sin fórmula publicada. Bookmap tiene liquidez falsa (spoofing), y en los CFD de Vantage no hay libro real.
+- **Posicionamiento en forex:** el COT da resultados mixtos y sale con retraso; el sentimiento de los brokers solo tiene estudios de los propios brokers.
+- **Datos accesibles:**
+  - Binance `metrics` de BTCUSDT (interés abierto, ratios largo/corto, cada 5 min) desde 2020-09.
+  - `bookDepth` desde 2023.
+  - `liquidationSnapshot`, solo de forma parcial.
+- **Borradores de prueba** (sin aprobar):
+  - H1: mapa propio de liquidaciones en BTC a partir del interés abierto, frente a la tasa base a la misma distancia.
+  - H2: Osler en EURUSD, números redondos frente a no redondos.
