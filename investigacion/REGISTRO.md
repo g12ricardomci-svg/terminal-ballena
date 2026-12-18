@@ -478,3 +478,17 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - **P2, primero el imán mayor:** +2,2 pt sobre la base de distancias en los dos períodos (p 0,005 y 0,025). NO PASA (se pedían +5).
 - **P3, operable:** −0,045 R en decidir y −0,017 R en examen (bruto ≈ +0,02 R); 0 de 3 años positivos en examen. NO PASA.
 - **Veredicto:** el mapa queda como forma de leer (lección 26). Límite: el mapa es nuestro, basado en el interés abierto; no es el de Sterling.
+
+## Revisión del forex diario con HistData (Aronson, 18-dic-2026)
+- **Fuente:** HistData de 1 minuto, corte a las 22 UTC; examen de forex hasta el 13-nov-2026. El cierre de Yahoo está roto desde 2011 (antes coincide).
+- **Ningún veredicto cambia:**
+  - A: total +0,001 R, forex −0,19 R.
+  - B1: total p100, pero con coste doble −0,22 R, 4/9 mercados y −0,07 R sin las 5 mejores → sigue suspendiendo; sin activar, pendiente de Prado.
+  - T1 y T2: igual que antes.
+  - El forex pierde en las 4 pruebas: los datos malos no explicaban la pérdida.
+  - B2 no queda afectado (usó HistData).
+- **⚠️ AFECTA AL BOT:**
+  - ballena_torneo.py, regla X1 "Forex IBS diario" (avisa por Telegram): el IBS usa el cierre diario de Yahoo, que está roto, y su validación (estudio_forex/2) usó esos mismos datos. La validación NO es fiable.
+  - ballena_analista.py (tendencia 1D, momentum, intermercado), bot_pro.py, ballena_liquidez.py, ballena_rango.py y brujula.py también piden el diario de Yahoo para forex; el efecto es menor.
+  - williams.py no queda afectado (construye el diario con 1H).
+- **Pendiente del sí de la dueña:** pausar los avisos de X1 (avisar=False, sin borrar) y revalidarlo con HistData.
