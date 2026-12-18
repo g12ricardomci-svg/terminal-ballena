@@ -548,3 +548,10 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - **PENDIENTE:** revisar otros estudios o reglas validados con el diario de forex de Yahoo (estudio_forex*, bot_pro Tortugas/MaxHist, brujula, ballena_rango…). Pueden tener el mismo fallo.
 
 ### Auditoría de Prado del imán (18-dic): código propio, mapa idéntico, no mira el futuro; P2 confirmada con una simulación (+2,4 y +2,0 pt). Veredicto: se mantiene, NINGUNA PASA.
+
+## Auditoría de reglas que usan el diario de forex de Yahoo (18-dic-2026, Aronson)
+- Defecto confirmado con HistData (corte 22 UTC, 5 pares, 2015-hoy): apertura, máximo y mínimo correctos (corr 0,89–0,97); el CIERRE es el del día anterior (0,93–0,95).
+- Ninguna regla que avisa hoy por Telegram depende del cierre roto. La única grave era X1 (ya en silencio e inválida).
+- Tortugas USD/JPY (bot_pro, activo si bot.yml está encendido) es leve: usa máximos/mínimos. Revalidada sin cambiar la regla: 2012-19 Yahoo +0,18R (n=89) vs HistData +0,19R (n=88); 2020-hoy +0,08R (n=76) vs +0,14R (n=74). No mira el futuro.
+- W30 (williams.py) arma el diario con 1H: bien.
+- Arreglo mínimo propuesto, SIN aplicar (espera el sí de la dueña): diario de forex armado desde 1H con corte 22 UTC en `ballena_dorada.velas_yf` y `bot_pro._obtener_red`, con flag `FX_DIARIO_DE_1H` para volver atrás. Detalle en investigacion/audita_fx_yahoo/.
