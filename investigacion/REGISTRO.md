@@ -536,3 +536,13 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - **Críticas:** determinismo, método opaco y sin prueba independiente, posible sesgo pro-China, predicciones sin fecha (avisa del dólar desde 2020).
 - **Uso para el equipo:** contexto de fondo de años, no señal diaria. Nunca operar a corto una tesis de décadas.
 - **Borrador de hipótesis (sin medir):** ¿la correlación oro–DXY de 120 días es menos negativa desde el 24-feb-2022 que en 2010–2021?
+
+## X1 "Forex IBS diario" revalidada con HistData (Aronson, 18-dic-2026): NO ES VÁLIDA
+- Reproducción fiel con Yahoo: 2010-19, +0,089 R (n=670); 2020-hoy, +0,246 R (n=448).
+- Con HistData (corte 22 UTC), en los 17 pares nuevos:
+  - 2010-19: −0,118 R (p 0,74, 6/17 pares positivos).
+  - 2020-hoy: −0,154 R (p 0,95, 2/17).
+  - En los 21 pares del bot, 2020-hoy: −0,163 R (3/21). Pierde con los dos costes.
+- **Causa:** el "cierre" diario de forex de Yahoo es en realidad el cierre del día ANTERIOR (correlación 0,93–0,95). El IBS medía la apertura, y la regla compraba cerca de un mínimo que aún no había ocurrido: miraba al futuro sin querer.
+- **Decisión:** X1 sigue en silencio (X1_AVISA = False) y queda marcada como no válida en el código.
+- **PENDIENTE:** revisar otros estudios o reglas validados con el diario de forex de Yahoo (estudio_forex*, bot_pro Tortugas/MaxHist, brujula, ballena_rango…). Pueden tener el mismo fallo.
