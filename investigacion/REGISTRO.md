@@ -418,3 +418,19 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - El enfoque se queda como forma de leer (lecciones 16 y 19).
   - La afirmación de la reversión queda desmentida.
 - Archivos en scratchpad/enfoque_crt/.
+
+### Auditoría de Prado (18-dic), con código independiente
+- **Coincide:** n, aciertos, bases y medias netas son iguales a los de Aronson. No mira el futuro, no hay días duplicados, la última vela está completa y el rival es correcto.
+- **GRAVE (datos):**
+  - En Yahoo, el cierre diario de forex ≈ la apertura (foto de las 00 UTC); máximos y mínimos sí son buenos.
+  - Con HistData, C+ acierta 70–75 % en forex. El "72 %" sale también en ETH y en forex con HistData.
+  - Sin el forex roto, la reversión queda así: R+ ≈ base (43 frente a 44) y R− entre 7 y 10 puntos por debajo.
+- **MEDIO:** el acierto de C+ sale casi todo de que el cierre queda pegado al máximo.
+  - Frente a días a la misma distancia del máximo: 69,4 frente a 66,6 %.
+  - El cierre de t+1 no va a favor: 51,2 frente a 53,1 %.
+- **LEVE:**
+  - Se cobra el swap de una noche a una operación intradía (no cambia nada).
+  - La base mezcla mercados (−1 punto).
+  - El oro tiene 30 velas planas en 2019.
+- **Veredicto:** se mantiene, NINGUNO PASA. Lecciones 16 y 19 corregidas; lección 20 nueva.
+- **PENDIENTE:** los estudios diarios anteriores (diario A, B1, T1/T2) usaron cierres de forex de Yahoo. Hay que revisar si su parte de forex está afectada.
