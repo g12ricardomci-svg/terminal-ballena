@@ -388,3 +388,16 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - Ninguna pasa el filtro visual, así que no se mide ninguna.
   - No hay tercera ronda: seguir ajustando hasta que "se vea bien" sería ajustar a los datos.
   - El bot no cambia.
+
+## Escaneo EMA en vivo con la tendencia (18-dic-2026, 06:20 UTC) — Aronson
+- Marcos: D, 4H, 1H, 5m, 3m. Tendencia = acuerdo diario+4H con EMA20/50.
+- Resultado: tendencia bajista en BTC, EUR, GBP, AUD, NZD. Oro, ETH, S&P y Nasdaq mixtos o laterales.
+- EUR, AUD y NZD estaban en la zona 20–50 en 4H, pero el retroceso seguía en marcha en 1H/5m/3m y no había vela de rechazo. Planes: ninguno → "no perseguir".
+- SL con ATR: el más lejano entre (mínimo del retroceso − 0,1 ATR) y 1,5 ATR14 desde la entrada.
+- Coste con ese SL:
+  - Forex 5m/3m: spread 0,43–1,08R 💸, no sale a cuenta.
+  - 4H: 0,01–0,08R.
+  - BTC 5m/3m: 0,11–0,17R, asumible.
+- En 4H, 1R a 0,01 en BTC/forex suele superar 0,50 $.
+- Datos 3m: KuCoin sin velas de 3m; se construyeron desde 1m de Yahoo.
+- Lectura de gráfico, no validado. Bot sin cambios.
