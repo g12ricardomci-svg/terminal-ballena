@@ -169,6 +169,11 @@ PIP = {"EUR/USD": 0.0001, "GBP/USD": 0.0001, "AUD/USD": 0.0001, "NZD/USD": 0.000
 # de 15m +0,18R/op n=118 vs −0,10R sin ella).
 for _k in ("F2", "E3"):
     REGLAS[_k]["avisar"] = True
+# ⏸️ Pedido del usuario (18-dic-2026, "Pausar y revalidar X1"): el cierre DIARIO de forex de Yahoo es una foto de las
+# 00 UTC (≈ apertura) desde 2011, así que el IBS de X1 y su validación (estudio_forex/2) no son fiables. X1 sigue en
+# papel EN SILENCIO mientras se revalida con HistData. Para volver a avisar: X1_AVISA = True.
+X1_AVISA = False
+REGLAS["X1"]["avisar"] = X1_AVISA
 # 🧪 Pedido del usuario (17-dic-2026, "probar 9 mercados más"): Williams en los otros 9 mercados, EN SILENCIO (no manda
 # nada). Con los datos que hay no se puede validar bien: 60 días reales de 30m dieron +0,28R/op (21 ops, USD/JPY 9 de 9)
 # vs +0,80R los 9 actuales (24 ops). Se mide en vivo en papel y se anota en el registro (🧪 W30P); si gana, se activa.

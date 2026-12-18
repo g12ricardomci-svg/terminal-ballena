@@ -372,7 +372,13 @@ def test_torneo_forex_diario():
     pares = {"EUR/USD": "A", "GBP/USD": "B"}
     viejo = bt.FX_PARES
     bt.FX_PARES = pares
+    assert bt.REGLAS["X1"]["avisar"] is False                       # ⏸️ pausada (18-dic-2026): en papel, sin avisar
+    callado = {"abiertas": [], "hechas": [], "visto": {}, "epi": {}, "ult": {}, "dia": ""}
+    msgs_c = []
     try:
+        assert bt.ronda_forex(callado, lambda t, m=True: msgs_c.append(t), False, ahora,
+                              descargar=lambda t: D, rng=g) == 2 and not msgs_c   # sigue midiendo en papel, sin mensajes
+        bt.REGLAS["X1"]["avisar"] = True                            # con avisos encendidos, el flujo completo
         n1 = bt.ronda_forex(est, enviar, False, ahora, descargar=lambda t: D, rng=g)
         assert n1 == 2 and len(est["abiertas"]) == 2
         assert sum("💱 FOREX" in m and "COMPRA" in m for m in msgs) == 2
@@ -387,6 +393,7 @@ def test_torneo_forex_diario():
         assert sum("SE CUMPLIÓ" in m and "FOREX" in m for m in msgs) == 2
     finally:
         bt.FX_PARES = viejo
+        bt.REGLAS["X1"]["avisar"] = bt.X1_AVISA
 
 
 def test_velas_japonesas_en_avisos():
