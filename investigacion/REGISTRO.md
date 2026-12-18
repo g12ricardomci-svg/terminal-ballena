@@ -369,3 +369,22 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   4. "Wedge Pop" de Kell;
   5. GMMA de Guppy.
 - **Siguiente paso:** dibujar casos reales de P1 y P2 para la revisión visual de la dueña (paso 4b). Se mide solo si ella los acepta.
+
+## 18-dic-2026 · Las 4 entradas de EMA de la dueña (cruce, retroceso a la zona, rebote, triple abanico): ARCHIVADAS en la revisión visual
+- **Origen:**
+  - ~20 imágenes de tutoriales de la web y el texto de la dueña con 4 tipos de entrada y salida;
+  - pasados a reglas exactas en `criterios_ema_duena.md`, en 4H y en los 9 mercados.
+- **Revisión visual a ciegas** (paso 4b), hecha por los agentes a petición de la dueña ("que los agentes lo hagan"): Aronson dibujó y Douglas revisó con los criterios y las imágenes de la dueña.
+
+| Ronda | Cruce | Retroceso | Rebote | Abanico |
+|---|---|---|---|---|
+| v1 (semilla 20261218) | 0/5 | 2/5 | 2/5 | 2/5 |
+| v2 (semilla 20261219) | 2/5 (8 señales en 6 años) | 3/5 | 0/5 | 2/5 |
+
+- **Correcciones de la v2:** entrar cerca de la EMA, solo el 1.º o 2.º retroceso, mecha ≥ 2 × el cuerpo y no perseguir velas gigantes.
+- **Fallo constante:** entrar persiguiendo, al final del movimiento, o con las EMAs planas o enredadas. Es lo contrario de lo que pide la dueña.
+- Las imágenes de tutoriales salen perfectas porque se eligen después.
+- **Conclusión:**
+  - Ninguna pasa el filtro visual, así que no se mide ninguna.
+  - No hay tercera ronda: seguir ajustando hasta que "se vea bien" sería ajustar a los datos.
+  - El bot no cambia.

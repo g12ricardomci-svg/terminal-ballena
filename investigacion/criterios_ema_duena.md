@@ -93,3 +93,15 @@ Fallo común: entrar persiguiendo (tras velas grandes y lejos de las EMAs) o con
   - la EMA9 cruzó la EMA50 hace ≤ 30 velas, para entrar al inicio.
 
 **Siguiente paso:** dibujar 5 casos nuevos por tipo (semilla 20261219) y hacer una segunda revisión a ciegas.
+
+## Revisión visual v2 (Douglas, a ciegas, semilla 20261219) → los 4 se ARCHIVAN
+- **E1:** 2/5, y además solo 8 señales en 6 años.
+- **E2:** 3/5.
+- **E3:** 0/5. La EMA50 "sube" pero sigue casi plana.
+- **E4:** 2/5.
+
+No hay tercera ronda, como se acordó. Ninguno se mide.
+
+**Fallo que queda:** el filtro "a ≤ 1 ATR de la EMA" quita parte de la persecución, pero no evita entrar al final de un movimiento ni en lateral.
+
+**Aviso:** el sí/no es de Douglas, en nombre de la dueña. Ella puede confirmar los 7 "sí". Rescatar alguna de estas reglas exigiría una idea nueva con su propio prerregistro.
