@@ -331,3 +331,41 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - ETH: 4,11 $ en diario y 1,54 $ en 4H.
 - **"La EMA 20/50/100 de los bancos":** no supera el listón en ningún marco temporal.
 - **Conclusión:** nada pasa a papel. Las tres se archivan, sin variantes. El bot no cambia.
+
+## 18-dic-2026 · "La mejor EMA del mundo": investigación (Murphy) + TSMOM 12m y SMA 10 meses → SUSPENDEN
+
+**Murphy (fuentes académicas y libros):**
+- No existe "la mejor EMA". Todas las medias miden casi lo mismo (Levine y Pedersen 2016; Zakamulin).
+- La evidencia fuerte está en horizontes largos (meses), con muchos mercados, tamaño ajustado por volatilidad y aguantando ganancias. Desde 2010 los resultados son más flojos (AQR; Huang y otros 2020).
+- No hay evidencia seria en 30m ni en 4H.
+- No encontró ninguna fuente de que "los bancos usen la EMA 20/50/100".
+- Clenow ≈ nuestra regla A (ya suspendió).
+
+**Prerregistro:** `preregistro_tendencia_lenta.md`. Aronson implementó y midió. Prado lo auditó repitiendo el cálculo desde cero (diferencia de 1e-16).
+
+| | T1 · TSMOM de 12 meses | T2 · SMA de 10 meses (Faber) |
+|---|---|---|
+| Rendimiento anual neto | −1,5 % | +0,8 % |
+| Sharpe neto | −0,26 | +0,17 |
+| Percentil frente al rival | p100 (no significa nada, por el swap del rival; sin costes, p99,2) | p96,3 |
+| Coste doble | −5,9 % | −1,9 % |
+| Mercados en positivo | 5/9 | 5/9 |
+| Años en positivo | 29 % | 54 % |
+| Caída máxima | 42 % | 17 % (comprar y mantener: 38 %) ✓ |
+| Examen final (dic-24 → nov-26) | −1,7 %/año | −3,4 %/año |
+| Veredicto | SUSPENDE | SUSPENDE |
+
+- **Solo como dato, sin swap:** T1 +2,8 %/año y T2 +3,5 %/año. Ni así aprueban: T1 falla en mercados y T2 en el examen.
+- El forex hunde la cartera. El swap del 5 % que se paga siempre es pesimista, pero el contrato manda.
+- **Con 10 $ es imposible:** el lote mínimo en los 9 mercados exige unos 38.500 $.
+- Se archivan.
+
+**Patrones visuales de EMA (Murphy; no pudo ver imágenes porque la red bloquea los hosts de gráficos):**
+- La prueba más grande encontrada es el retroceso a la EMA 9/21 en el Russell 1000: 73.601 operaciones, igual que al azar.
+- Catálogo, por prioridad:
+  1. "Holy Grail" de Raschke;
+  2. primer retroceso tras el cruce 20/50;
+  3. "EMA Crossback" de Kell;
+  4. "Wedge Pop" de Kell;
+  5. GMMA de Guppy.
+- **Siguiente paso:** dibujar casos reales de P1 y P2 para la revisión visual de la dueña (paso 4b). Se mide solo si ella los acepta.
