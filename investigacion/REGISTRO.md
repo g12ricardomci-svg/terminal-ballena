@@ -555,3 +555,10 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - Tortugas USD/JPY (bot_pro, activo si bot.yml está encendido) es leve: usa máximos/mínimos. Revalidada sin cambiar la regla: 2012-19 Yahoo +0,18R (n=89) vs HistData +0,19R (n=88); 2020-hoy +0,08R (n=76) vs +0,14R (n=74). No mira el futuro.
 - W30 (williams.py) arma el diario con 1H: bien.
 - Arreglo mínimo propuesto, SIN aplicar (espera el sí de la dueña): diario de forex armado desde 1H con corte 22 UTC en `ballena_dorada.velas_yf` y `bot_pro._obtener_red`, con flag `FX_DIARIO_DE_1H` para volver atrás. Detalle en investigacion/audita_fx_yahoo/.
+
+## Oro vs dólar, preregistro Dalio (18-dic-2026, Aronson) — NO pasa
+- Desviación: Yahoo dio 429 (sin falsear User-Agent), así que el dólar = EURUSD invertido de HistData (corr 0,936 con DXY 2015-22). Oro = GC=F diario. B termina el 13-nov-2026 (HistData).
+- H1 (mediana corr. móvil 120d): A −0,315 → B −0,341; dif −0,027, IC95 [−0,181; +0,029]; se pedía ≥ +0,15 → NO.
+- H2 (% días ambos suben): 20,2 % → 21,1 %; +0,9 pp, IC95 [−2,2; +3,8]; se pedía ≥ 3 → NO.
+- Descriptivo: beta oro/dólar −0,49 (A) → −0,84 (B); correlación negativa todos los años 2010-2026.
+- Lectura: tras las sanciones a Rusia el oro NO se despegó del dólar día a día; subió mucho en 2023-25 por otras causas. Contexto, no regla. Repetir con DXY ya no sería a ciegas.
