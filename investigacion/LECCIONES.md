@@ -44,4 +44,4 @@ Cada lección dice de dónde salió. Si una lección deja de cumplirse, se tacha
 23. **El cruce de EMAs lentas es una moneda al aire el primer mes.** Llega tarde (igual que la lección 1).
 24. **Los suelos nacen rápido y con miedo; los techos, despacio y en calma.** Suelen coincidir con un banco central (QE de mar-2020).
 25. **En el pánico todo cae junto, y la primera reacción a una gran noticia suele darse la vuelta.** (Murphy: COVID, Trump 2016, Ucrania.)
-26. **El mapa de liquidez dice dónde están los stops, no adónde irá el precio.** Lo probado (Osler) es que al romper un cúmulo de stops el movimiento se ACELERA unas horas: es continuación, no giro. Los mapas de calor de cripto son estimaciones de modelos cerrados. (Murphy, 18-dic.)
+26. **El mapa de liquidez dice dónde están los stops, no adónde irá el precio.** (Medido el 18-dic: el imán se toca igual que cualquier nivel a la misma distancia; operarlo pierde tras costes.) Lo probado (Osler) es que al romper un cúmulo de stops el movimiento se ACELERA unas horas: es continuación, no giro. Los mapas de calor de cripto son estimaciones de modelos cerrados. (Murphy, 18-dic.)

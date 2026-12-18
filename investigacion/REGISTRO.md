@@ -471,3 +471,10 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - Los bonos de Bitunix no se pueden retirar; empujan a operar más volumen.
 - sterlingterminal.com no se pudo abrir desde la red de la sesión (solo fragmentos del buscador).
 - **Medición del "imán":** en curso (preregistro_iman_liquidez.md).
+
+## Imán de liquidez, medido (Aronson, 18-dic-2026), una pasada, datos completos de Binance metrics 2020-09 → 2026-12
+- **P1 "siempre va allá":** el imán se toca el 51 % (decidir) y el 44 % (examen), frente a una base de 51 % y 43 % (+0,2 y +0,9 pt). NO PASA.
+  - Ojo: el nivel base (espejo) estaba vacío de verdad solo en el 22–27 % de los casos. Es una base imperfecta, pendiente de auditoría.
+- **P2, primero el imán mayor:** +2,2 pt sobre la base de distancias en los dos períodos (p 0,005 y 0,025). NO PASA (se pedían +5).
+- **P3, operable:** −0,045 R en decidir y −0,017 R en examen (bruto ≈ +0,02 R); 0 de 3 años positivos en examen. NO PASA.
+- **Veredicto:** el mapa queda como forma de leer (lección 26). Límite: el mapa es nuestro, basado en el interés abierto; no es el de Sterling.
