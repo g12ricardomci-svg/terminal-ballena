@@ -562,3 +562,10 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - H2 (% días ambos suben): 20,2 % → 21,1 %; +0,9 pp, IC95 [−2,2; +3,8]; se pedía ≥ 3 → NO.
 - Descriptivo: beta oro/dólar −0,49 (A) → −0,84 (B); correlación negativa todos los años 2010-2026.
 - Lectura: tras las sanciones a Rusia el oro NO se despegó del dólar día a día; subió mucho en 2023-25 por otras causas. Contexto, no regla. Repetir con DXY ya no sería a ciegas.
+
+## Tony Zagan (18-dic-2026, Murphy) — sin reglas públicas, no medible aún
+- Identidad (~90 %): trader en español de OPCIONES BINARIAS a 1 minuto en IQ Option (Telegram @tonyzagantrading). Vende curso gratis "PLAN TONYZAGAN" y sesiones; probable afiliado (no confirmado).
+- Sin historial auditado; "top 1 mundial" autodeclarado; reseña de Coinspot: cifras no reproducibles, sin precio ni SL publicados. Críticas en TikTok no verificadas.
+- IQ Option no vigilado por la Superfinanciera (según fuentes secundarias); binarias con alerta CFTC/SEC y prohibidas a minoristas en la UE.
+- Técnica: "el orden de los pares, velas de 1 minuto" (probable lectura de colores de velas). Reglas exactas NO encontradas → no se preregistra. Falta transcripción de la clase.
+- Si incluye martingala/"gale", no se implementa. Detalle y plantilla de preregistro en investigacion/tony_zagan_fuentes.md.
