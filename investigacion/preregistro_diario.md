@@ -53,3 +53,26 @@
 ## Qué pasa con el resultado
 - **Si aprueba:** solo pasa a papel en vivo. Se informa del riesgo en $ a 0,01 lote, sobre todo en S&P y ETH.
 - **Si suspende:** se archiva, sin variantes de periodos ni de stops.
+
+## Añadido antes de mirar datos (18-dic-2026): EMA 20/50/100
+Pedido de la dueña: "dicen que el William es un fracaso, que es mejor la EMA 20/50/100, que la usan los bancos y los institucionales".
+
+**Regla B (EMA)**
+- **Compra:** el día en que las medias **pasan a estar ordenadas** (EMA20 > EMA50 > EMA100), es decir, el día anterior no lo estaban.
+- **Venta:** el espejo.
+- **Entrada:** apertura del día siguiente, más el spread.
+- **Stop inicial:** 3 ATR20.
+- **Salida:**
+  - si la EMA20 cruza la EMA50 en contra, al cierre de ese día (se ejecuta en la apertura siguiente);
+  - o antes, si toca el stop inicial.
+- **Sin TP.**
+
+**Dónde se mide**
+- **(B1)** En diario, con los mismos datos, costes, rival, listón y examen final que la regla A.
+- **(B2)** En 4H, con las mismas medias y reglas. Datos: Binance y HistData de 2019 a nov-2024, en los 9 mercados.
+  - Swap prorrateado por noches.
+  - Sin examen final en el 4H, porque el periodo dic-2024 → dic-2026 de Binance/HistData no está descargado; esto se informa.
+
+Con esto son 3 pruebas en total (A, B1 y B2). El listón p ≥ 99 se mantiene.
+
+**El trabajo lo hacen los agentes:** Aronson implementa y mide, y Prado audita antes de dar el veredicto. Graham solo coordina y registra.
