@@ -506,3 +506,19 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
   - Lo más parecido: el libro de OANDA (con retraso), el sentimiento de Myfxbook (gratis), el COT semanal y Bookmap con futuros del CME (de pago, escritorio).
 - **API gratis para el bot en el futuro:** Coinalyze.
 - Recordatorio: medido, el mapa no predice la dirección; solo sirve para leer.
+
+## Sterling Terminal: capturas de la web que mandó la dueña (18-dic-2026)
+- **"Estrategia de scalping de Alex"** = una calculadora de riesgo:
+  - Se riesga 4 % de la cuenta con 1–9x, 3,5 % con 10–19x, 3 % con 20–39x, 2,5 % con 40–59x y 2 % con 60–100x.
+  - Ejemplo: 1.000 USDT, margen 100 a 50x → posición de 5.000, SL a 0,38 % del precio, pérdida máxima de 25 USDT.
+  - TP "en las zonas de alta fiabilidad de 1 h" (su mapa).
+  - La regla de ENTRADA no se muestra ("en Formación").
+- **Señales e informes:** "PRÓXIMAMENTE / PRONTO"; las señales son un "ejemplo ilustrativo" (BTC 96.420 con BTC real ~45.000).
+- **Lectura del equipo:**
+  1. Arriesgar un 2–4 % por operación es 2–4 veces nuestro 1 %.
+  2. Un SL de 0,38 % en BTC (~170 $ con BTC a 45.000) queda dentro del ruido de 15m–1h (lección 22).
+  3. El TP en las zonas del mapa ya se midió: no da ventaja (P3, imán de liquidez).
+  4. **En Vantage, con 10 $ y 0,01 de BTC:**
+     - Arriesgar el 2,5 % (0,25 $) obligaría a un SL de 25 $, que es casi igual al spread (20 $).
+     - Su SL de 0,38 % (~170 $) costaría ~1,7 $, el 17 % de la cuenta.
+     - No es aplicable.
