@@ -588,3 +588,9 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - Minería: 50.892 reglas; 10 al examen, 9 mantienen signo; todas pierden dinero.
 - Operables O1 −0,106 R, O2 −0,087 R (0/4 años), O3 sin operaciones → NINGUNA PASA. DSR 0.
 - 15 desviaciones declaradas (spreads sin revisar en MT5, definiciones abiertas). Código y resultados en investigacion/camino_liquidez/. Pendiente: auditoría de Prado.
+
+### Auditoría de Prado del camino (18-dic): veredicto se mantiene; CORRIGE la lectura de Y2
+- Código propio: 780/780 variables, zonas y etiquetas idénticas (sin mirada al futuro); examen abierto una vez con código congelado (14/14 sha OK); O1 recalculado idéntico (−0,0912 R en 6 mercados). Sin costes O1 ≈ 0,00 R: no hay ventaja previa al coste.
+- **Corrección:** el "PASA DESCRIPTIVO" de Y2 viene entero de la clase "indefinido" (si se mueve ±0,5 ATR, +2,9 %): es volatilidad. Barre-y-vuelve vs rompe-y-sigue: +0,01 % examen, −0,08 % validar, AUC 0,50→0,52. Y2 no es liquidez ni camino.
+- O3 con 0 operaciones: por diseño (retroceso es el 3,1 % de casos; umbral inalcanzable), fallo del preregistro. Sin veredicto, irrelevante.
+- O2 "vuelta" +0,089 R en 178 ops: NO se usa (sería rescate tras el examen).
