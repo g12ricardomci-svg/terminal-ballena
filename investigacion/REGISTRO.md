@@ -600,3 +600,9 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - P2: 48 combinaciones (1m/3m/5m/15m × V1/V2/V3 × contra/favor × N): ninguna pasa DECIDIR; todas negativas en los 3 bloques; bruto contra +0,01/+0,05 R; coste 0,5-2,7 R (V2 decenas de R por SL diminuto).
 - Binaria: acierto 48-52 % (<52,6 % necesario).
 - Desviaciones: control azar vs base >0,3 pt en DECIDIR 1m (mezcla horaria, no código); revisión visual por Aronson; spreads sin MT5.
+
+## Tres regímenes + embudo (19-dic-2026, Aronson; preregistro 922966b) — mueren todas en E2; examen NO abierto
+- E0 9/9 a mano, truncado 1000/1000; E1 9/9 pasan; E2 0/9 (H-T bruta −0,013, H-R −0,059 t −3,3, H-V +0,052 bruta / −0,039 neta). Dentro−fuera del régimen negativo en las 9.
+- Walk-forward en sombra 2019-22: todas negativas los 4 años. Monte Carlo con $10: P(ruina ≤5 $) 90-99,7 %.
+- Diagnóstico: MERCADO + COSTE (no código, no datos). 2023-2026 sigue intacto.
+- Avisos sin efecto en el veredicto: gemela H-V R2 t=3,4 en VALIDAR (artefacto de construcción), caída H-T 2019 > p95 MC. Corrección de un fallo del MC de la cuenta $10 (anotada).
