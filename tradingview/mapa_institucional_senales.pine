@@ -243,7 +243,9 @@ if array.size(fvgBoxes) > 0
             array.remove(fvgBot, i)
             array.remove(fvgDir, i)
         else
-            box.set_right(array.get(fvgBoxes, i), bar_index + 5)
+            box bx = array.get(fvgBoxes, i)
+            if not na(bx)
+                box.set_right(bx, bar_index + 5)
 while array.size(fvgBoxes) > maxFVG
     box.delete(array.shift(fvgBoxes))
     array.shift(fvgTop)
