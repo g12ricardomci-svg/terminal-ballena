@@ -1,7 +1,14 @@
 //@version=6
-indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v6.3", shorttitle = "Mapa Jefa v6.3", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 100)
+indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v6.4", shorttitle = "Mapa Jefa v6.4", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 100)
 
 // =====================================================================
+// v6.4 (19-dic-2026), tras la captura de BTC 1h:
+//  a) INTENCIÓN más estable: antes la decidía el ÚLTIMO FVG, y un FVG ▼ pequeño
+//     junto al precio volteaba el DOL a una SSL a 8.7 ATR aunque había 3 FVG ▲
+//     vivos. Ahora manda la MAYORÍA de FVG sin rellenar (empate: el último).
+//     El conteo funciona aunque los FVG estén ocultos.
+//  b) Etiqueta ENTRY ilegible (blanco sobre gris claro): ahora texto oscuro.
+//  c) Panel: la fila DOL muestra cuántos FVG ▲/▼ vivos hay.
 // v6.3 (19-dic-2026), tras la captura de BTC 4h:
 //  a) Cuando la señal se cierra (TP3 o SL) el panel dice "Sin señal activa",
 //     se borran sus líneas ENTRY/SL/TP y la confluencia solo se mide si hay
@@ -208,21 +215,21 @@ var array<float> fvgTop   = array.new<float>()
 var array<float> fvgBot   = array.new<float>()
 var array<int>   fvgDir   = array.new<int>()
 
+var int lastFvgDir = 0
+
 if bullFVG
-    marketIntent := 1
-    if showFVG
-        array.push(fvgBoxes, box.new(bar_index[2], low, bar_index + 5, high[2], border_color = cFVG_bull_bd, bgcolor = cFVG_bull_bg, text = fvgText ? "FVG ▲" : "", text_size = size.tiny, text_color = cBox_txt, text_halign = text.align_right))
-        array.push(fvgTop, low)
-        array.push(fvgBot, high[2])
-        array.push(fvgDir, 1)
+    lastFvgDir := 1
+    array.push(fvgBoxes, showFVG ? box.new(bar_index[2], low, bar_index + 5, high[2], border_color = cFVG_bull_bd, bgcolor = cFVG_bull_bg, text = fvgText ? "FVG ▲" : "", text_size = size.tiny, text_color = cBox_txt, text_halign = text.align_right) : na)
+    array.push(fvgTop, low)
+    array.push(fvgBot, high[2])
+    array.push(fvgDir, 1)
 
 if bearFVG
-    marketIntent := -1
-    if showFVG
-        array.push(fvgBoxes, box.new(bar_index[2], low[2], bar_index + 5, high, border_color = cFVG_bear_bd, bgcolor = cFVG_bear_bg, text = fvgText ? "FVG ▼" : "", text_size = size.tiny, text_color = cBox_txt, text_halign = text.align_right))
-        array.push(fvgTop, low[2])
-        array.push(fvgBot, high)
-        array.push(fvgDir, -1)
+    lastFvgDir := -1
+    array.push(fvgBoxes, showFVG ? box.new(bar_index[2], low[2], bar_index + 5, high, border_color = cFVG_bear_bd, bgcolor = cFVG_bear_bg, text = fvgText ? "FVG ▼" : "", text_size = size.tiny, text_color = cBox_txt, text_halign = text.align_right) : na)
+    array.push(fvgTop, low[2])
+    array.push(fvgBot, high)
+    array.push(fvgDir, -1)
 
 // Borrar los FVG rellenados y limitar a los últimos maxFVG
 if array.size(fvgBoxes) > 0
@@ -242,6 +249,16 @@ while array.size(fvgBoxes) > maxFVG
     array.shift(fvgTop)
     array.shift(fvgBot)
     array.shift(fvgDir)
+
+// Intención = mayoría de FVG vivos (sin rellenar); empate -> el último FVG
+int nUp = 0
+int nDn = 0
+for dd in fvgDir
+    if dd == 1
+        nUp += 1
+    else
+        nDn += 1
+marketIntent := nUp > nDn ? 1 : nDn > nUp ? -1 : lastFvgDir
 
 // ==========================================
 // 7. BARRIDOS DE LIQUIDEZ
@@ -397,11 +414,12 @@ if buySig or sellSig
         array<float>  ys = array.from(entryLvl, slLvl, tp1Lvl, tp2Lvl, tp3Lvl)
         array<string> ts = array.from("ENTRY", "SL", "TP1", "TP2", "TP3")
         array<color>  cs = array.from(color.new(#b2b5be, 0), colSell, colBuy, colBuy, colBuy)
+        array<color>  tc = array.from(color.new(#131722, 0), color.white, color.white, color.white, color.white)
         for k = 0 to 4
             float y = array.get(ys, k)
             color c = array.get(cs, k)
             array.push(lvlLines, line.new(sigBar, y, bar_index + 8, y, color = color.new(c, k == 0 ? 30 : 10), style = k == 0 ? line.style_dashed : line.style_solid, width = 1))
-            array.push(lvlLabels, label.new(bar_index + 8, y, array.get(ts, k) + "  " + f_fmt(y), color = color.new(c, 25), textcolor = color.white, style = label.style_label_left, size = size.tiny))
+            array.push(lvlLabels, label.new(bar_index + 8, y, array.get(ts, k) + "  " + f_fmt(y), color = color.new(c, k == 0 ? 0 : 25), textcolor = array.get(tc, k), style = label.style_label_left, size = size.tiny))
 
 if barstate.islast and array.size(lvlLines) > 0
     for k = 0 to array.size(lvlLines) - 1
@@ -439,7 +457,7 @@ if showPanel and barstate.islast
     f_fila_panel(6, "TP2 · " + str.tostring(tp2R) + "R", activa ? f_fmt(tp2Lvl) : "—", colBuy)
     f_fila_panel(7, "TP3 · " + str.tostring(tp3R) + "R", activa ? f_fmt(tp3Lvl) : "—", colBuy)
     f_fila_panel(8, "EMA " + str.tostring(emaLen), close > emaLine ? "Alcista" : "Bajista", close > emaLine ? colBuy : colSell)
-    f_fila_panel(9, "DOL", marketIntent == 1 ? "Arriba · " + f_fmt(dolPrice) : marketIntent == -1 ? "Abajo · " + f_fmt(dolPrice) : "—", marketIntent == 1 ? cDOL_bull : marketIntent == -1 ? cDOL_bear : cTxtSoft)
+    f_fila_panel(9, "DOL (FVG " + str.tostring(nUp) + "▲/" + str.tostring(nDn) + "▼)", marketIntent == 1 ? "Arriba · " + f_fmt(dolPrice) : marketIntent == -1 ? "Abajo · " + f_fmt(dolPrice) : "—", marketIntent == 1 ? cDOL_bull : marketIntent == -1 ? cDOL_bear : cTxtSoft)
     string conf = not activa or marketIntent == 0 ? "—" : sigDir == marketIntent ? "A favor del DOL ✔" : "Contra el DOL ⚠"
     f_fila_panel(10, "Confluencia", conf, not activa ? cTxtSoft : sigDir == marketIntent ? colBuy : color.orange)
 
