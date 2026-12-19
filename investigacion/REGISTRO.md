@@ -593,3 +593,10 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - Regla trivial: EURUSD 1H 2018, SMA10×SMA30, SL 20 / TP 40 pips, sin filtros. 198 trades, 33,8 % acierto (empate 2:1 = 33,3 %), bruto +2,04 R, coste 22,02 R (0,111 R/trade), neto −19,98 R.
 - Motor del estudio vs simulador propio desde cero: 198/198 idénticos (179/179 con el filtro 21-24 UTC). Primer y último trade verificados a mano con velas 1m.
 - Observaciones (baja): filtro 21-24 UTC está dentro del simulador (declararlo); coste por noche = 1 spread por cada 21:00 (aprox. conservadora del swap); en O1 sin R fijo, R de largos ≈1,2 pips mayor. Ninguna cambia veredictos.
+
+## Rachas de 3-4 velas del mismo color (19-dic-2026, Aronson; preregistro 0a3e0c6) — examen abierto una vez 02:17 UTC
+- Controles: futuro 1040/1040; velas agregadas 624/624; revisión visual 10/10; código congelado 8/8 sha.
+- P1 (más giro que la base): efecto +0,5 a +1,2 pt en examen; solo 15m N=4 (+1,17 pt, 22/26 mercados, 3/4 años) PASA DESCRIPTIVO; la curva de rachas 1-8 sube suave, 3 o 4 no tienen nada especial. Cripto da efectos mayores.
+- P2: 48 combinaciones (1m/3m/5m/15m × V1/V2/V3 × contra/favor × N): ninguna pasa DECIDIR; todas negativas en los 3 bloques; bruto contra +0,01/+0,05 R; coste 0,5-2,7 R (V2 decenas de R por SL diminuto).
+- Binaria: acierto 48-52 % (<52,6 % necesario).
+- Desviaciones: control azar vs base >0,3 pt en DECIDIR 1m (mezcla horaria, no código); revisión visual por Aronson; spreads sin MT5.
