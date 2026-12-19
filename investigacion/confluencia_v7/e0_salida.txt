@@ -1,0 +1,98 @@
+velas 18331 (incompletas quitadas 322); primera vela con señal posible: 2011-03-07 02:00:00
+señales A: 250  compras 130  ventas 120
+por puntos: {3: 54, 4: 181, 5: 15}
+gatillos (vela con retesteo, sin filtros): 1180 alcistas, 1016 bajistas
+cruce A/B trigL velas distintas: 0
+cruce A/B trigS velas distintas: 0
+cruce A/B scoreL velas distintas: 0
+cruce A/B scoreS velas distintas: 0
+cruce A/B lista de señales idéntica: True 250 250
+  corte 2011-04-07 11:00:00 señales hasta el corte 13 iguales 13
+  corte 2011-05-16 13:00:00 señales hasta el corte 23 iguales 23
+  corte 2011-07-18 18:00:00 señales hasta el corte 42 iguales 42
+  corte 2011-10-27 07:00:00 señales hasta el corte 73 iguales 73
+  corte 2012-06-20 18:00:00 señales hasta el corte 126 iguales 126
+  corte 2012-07-25 03:00:00 señales hasta el corte 134 iguales 134
+  corte 2013-02-15 10:00:00 señales hasta el corte 185 iguales 185
+  corte 2013-03-14 17:00:00 señales hasta el corte 192 iguales 192
+  corte 2013-05-15 18:00:00 señales hasta el corte 211 iguales 211
+  corte 2013-06-27 00:00:00 señales hasta el corte 218 iguales 218
+truncado: 10/10
+estados de ejecución: {'operada': 248, 'rollover_23 (entrada retrasada a las 23:00)': 4, 'sin_precio': 2}
+
+==== señal 1 de 250 ====
+vela 2011-03-07 15:00:00 -> 2011-03-07 16:00:00 minutos 59 OHLC desde 1m crudo: 1.4002 1.4013 1.3997 1.4013 | port: 1.4002 1.4013 1.3997 1.4013
+dir 1 puntos 4 checklist Int,EMA,IA,Barr,HTF = (True, np.True_, np.True_, False, True)
+ATR14 0.00209529780570819 EMA144 1.3874404704894387 rápida 1.3994636566206455 lenta 1.3837763001423542 HTF close[1] 1.4003 HTF EMA50[1] 1.3836899115825425 intención 1 FVG vivos ▲/▼ 5 1
+último barrido a favor en la vela 803 (2011-02-22 07:00:00) = hace 209 velas
+  FVG vivo dir 1 top 1.3543 bot 1.3517 nacido 2011-02-16 17:00:00 | vela-2 H/L 1.3517 1.3473 vela-1 O/C 1.3516 1.3545 cuerpo/ATR 0.8886001505101132 vela0 H/L 1.3587 1.3543
+  FVG vivo dir 1 top 1.363 bot 1.3575 nacido 2011-02-22 11:00:00 | vela-2 H/L 1.3575 1.355 vela-1 O/C 1.3572 1.3639 cuerpo/ATR 2.0039391710857135 vela0 H/L 1.3668 1.363
+  FVG vivo dir 1 top 1.3823 bot 1.3795 nacido 2011-03-02 11:00:00 | vela-2 H/L 1.3795 1.3777 vela-1 O/C 1.3792 1.3832 cuerpo/ATR 1.744912723706635 vela0 H/L 1.3841 1.3823
+  FVG vivo dir 1 top 1.3926 bot 1.3868 nacido 2011-03-03 14:00:00 | vela-2 H/L 1.3868 1.3843 vela-1 O/C 1.3851 1.3966 cuerpo/ATR 4.003618397591192 vela0 H/L 1.3966 1.3926
+  FVG vivo dir 1 top 1.4013 bot 1.3987 nacido 2011-03-07 10:00:00 | vela-2 H/L 1.3987 1.3955 vela-1 O/C 1.3987 1.4026 cuerpo/ATR 1.8456707906438738 vela0 H/L 1.4027 1.4013
+  FVG vivo dir -1 top 1.4016 bot 1.4012 nacido 2011-03-07 14:00:00 | vela-2 H/L 1.4035 1.4016 vela-1 O/C 1.4022 1.4003 cuerpo/ATR 0.890598155319016 vela0 H/L 1.4012 1.3989
+zona tocada 1.3987 riesgo 0.0028095297805708075 SL 1.3984904702194292 TP1 1.4041095297805708 TP2 1.4069190595611416 TP3 1.4097285893417124 ('R', 'R', 'R') TP3 en R 3.0
+ejecución: {"estado": "operada", "rollover_23": false, "f": 62085, "t_ent": 21658560, "fill": 1.4013399999999998, "spr": 0.00012, "sd": 2e-05, "piernas": [{"x": 62118, "t_sal": 21658593, "motivo": "SL", "sal": 1.3984504702194291, "noches": 0, "neto_R": -1.0284745157545916, "bruto_R": -0.9644068553066466, "coste_R": 0.06406766044794503}, {"x": 62118, "t_sal": 21658593, "motivo": "SL", "sal": 1.3984504702194291, "noches": 0, "neto_R": -1.0284745157545916, "bruto_R": -0.9644068553066466, "coste_R": 0.06406766044794503}, {"x": 62118, "t_sal": 21658593, "motivo": "SL", "sal": 1.3984504702194291, "noches": 0, "neto_R": -1.0284745157545916, "bruto_R": -0.9644068553066466, "coste_R": 0.06406766044794503}], "tercios_neto_R": -1.0284745157545916, "tercios_bruto_R": -0.9644068553066466}
+  minuto de entrada 2011-03-07 16:00:00 apertura bid 1.4012 spread 0.00012 desliz 2e-05
+   tercio TP 1.4041095297805708 -> SL 2011-03-07 16:33:00 1m de salida OHLC 1.3985 1.3985 1.3982 1.3982 noches 0
+   tercio TP 1.4069190595611416 -> SL 2011-03-07 16:33:00 1m de salida OHLC 1.3985 1.3985 1.3982 1.3982 noches 0
+   tercio TP 1.4097285893417124 -> SL 2011-03-07 16:33:00 1m de salida OHLC 1.3985 1.3985 1.3982 1.3982 noches 0
+  pandas: primer toque SL 2011-03-07 16:33:00 | TP1/2/3 [Timestamp('2011-03-17 11:00:00'), Timestamp('2011-03-18 02:38:00'), Timestamp('2011-03-18 11:11:00')]
+
+==== señal 2 de 250 ====
+vela 2011-03-08 13:00:00 -> 2011-03-08 14:00:00 minutos 60 OHLC desde 1m crudo: 1.3896 1.3913 1.3886 1.3899 | port: 1.3896 1.3913 1.3886 1.3899
+dir 1 puntos 4 checklist Int,EMA,IA,Barr,HTF = (False, np.True_, np.True_, True, True)
+ATR14 0.002376921387407252 EMA144 1.3887670776880785 rápida 1.395644326802799 lenta 1.3853250869611955 HTF close[1] 1.3927 HTF EMA50[1] 1.3849973163246 intención -1 FVG vivos ▲/▼ 3 3
+último barrido a favor en la vela 1021 (2011-03-08 07:00:00) = hace 6 velas
+  FVG vivo dir 1 top 1.363 bot 1.3575 nacido 2011-02-22 11:00:00 | vela-2 H/L 1.3575 1.355 vela-1 O/C 1.3572 1.3639 cuerpo/ATR 2.0039391710857135 vela0 H/L 1.3668 1.363
+  FVG vivo dir 1 top 1.3823 bot 1.3795 nacido 2011-03-02 11:00:00 | vela-2 H/L 1.3795 1.3777 vela-1 O/C 1.3792 1.3832 cuerpo/ATR 1.744912723706635 vela0 H/L 1.3841 1.3823
+  FVG vivo dir 1 top 1.3926 bot 1.3868 nacido 2011-03-03 14:00:00 | vela-2 H/L 1.3868 1.3843 vela-1 O/C 1.3851 1.3966 cuerpo/ATR 4.003618397591192 vela0 H/L 1.3966 1.3926
+  FVG vivo dir -1 top 1.4016 bot 1.4012 nacido 2011-03-07 14:00:00 | vela-2 H/L 1.4035 1.4016 vela-1 O/C 1.4022 1.4003 cuerpo/ATR 0.890598155319016 vela0 H/L 1.4012 1.3989
+  FVG vivo dir -1 top 1.3997 bot 1.3983 nacido 2011-03-07 17:00:00 | vela-2 H/L 1.4013 1.3997 vela-1 O/C 1.4012 1.3975 cuerpo/ATR 1.6553096977448645 vela0 H/L 1.3983 1.3962
+  FVG vivo dir -1 top 1.3963 bot 1.3958 nacido 2011-03-08 08:00:00 | vela-2 H/L 1.3982 1.3963 vela-1 O/C 1.397 1.3951 cuerpo/ATR 0.8212252618390232 vela0 H/L 1.3958 1.3921
+  liquidez BSL nivel 1.4035 tipo BSL desde 2011-03-07 11:00:00 confirmada 2011-03-08 07:00:00 a R = 4.074671789571142
+zona tocada 1.3868 riesgo 0.003337692138740689 SL 1.3865623078612592 TP1 1.4035 TP2 1.4068376921387407 TP3 1.4101753842774813 ('LIQ', 'R', 'R') TP3 en R 6.074671789571142
+ejecución: {"estado": "operada", "rollover_23": false, "f": 63256, "t_ent": 21659880, "fill": 1.3901399999999997, "spr": 0.00012, "sd": 2e-05, "piernas": [{"x": 63292, "t_sal": 21659916, "motivo": "SL", "sal": 1.3865223078612592, "noches": 0, "neto_R": -1.0838903015499446, "bruto_R": -1.0299608219820915, "coste_R": 0.053929479567853135}, {"x": 63292, "t_sal": 21659916, "motivo": "SL", "sal": 1.3865223078612592, "noches": 0, "neto_R": -1.0838903015499446, "bruto_R": -1.0299608219820915, "coste_R": 0.053929479567853135}, {"x": 63292, "t_sal": 21659916, "motivo": "SL", "sal": 1.3865223078612592, "noches": 0, "neto_R": -1.0838903015499446, "bruto_R": -1.0299608219820915, "coste_R": 0.053929479567853135}], "tercios_neto_R": -1.0838903015499446, "tercios_bruto_R": -1.0299608219820915}
+  minuto de entrada 2011-03-08 14:00:00 apertura bid 1.39 spread 0.00012 desliz 2e-05
+   tercio TP 1.4035 -> SL 2011-03-08 14:36:00 1m de salida OHLC 1.3867 1.387 1.3863 1.3869 noches 0
+   tercio TP 1.4068376921387407 -> SL 2011-03-08 14:36:00 1m de salida OHLC 1.3867 1.387 1.3863 1.3869 noches 0
+   tercio TP 1.4101753842774813 -> SL 2011-03-08 14:36:00 1m de salida OHLC 1.3867 1.387 1.3863 1.3869 noches 0
+  pandas: primer toque SL 2011-03-08 14:36:00 | TP1/2/3 [Timestamp('2011-03-17 11:00:00'), Timestamp('2011-03-18 02:38:00'), Timestamp('2011-03-18 11:49:00')]
+
+==== señal 249 de 250 ====
+vela 2013-12-27 17:00:00 -> 2013-12-27 18:00:00 minutos 60 OHLC desde 1m crudo: 1.37642 1.37772 1.37568 1.37677 | port: 1.37642 1.37772 1.37568 1.37677
+dir 1 puntos 4 checklist Int,EMA,IA,Barr,HTF = (True, np.True_, np.True_, False, True)
+ATR14 0.0022671783718244526 EMA144 1.3711370340448759 rápida 1.3772757500353283 lenta 1.3708499063290147 HTF close[1] 1.38163 HTF EMA50[1] 1.3706823884776687 intención 1 FVG vivos ▲/▼ 4 2
+último barrido a favor en la vela 18152 (2013-12-18 19:00:00) = hace 127 velas
+  FVG vivo dir 1 top 1.37123 bot 1.37083 nacido 2013-12-27 02:00:00 | vela-2 H/L 1.37083 1.36917 vela-1 O/C 1.37045 1.37126 cuerpo/ATR 0.8390886016715999 vela0 H/L 1.37235 1.37123
+  FVG vivo dir 1 top 1.37228 bot 1.37136 nacido 2013-12-27 03:00:00 | vela-2 H/L 1.37136 1.37033 vela-1 O/C 1.37123 1.3723 cuerpo/ATR 1.0170184055261011 vela0 H/L 1.37446 1.37228
+  FVG vivo dir 1 top 1.37321 bot 1.37235 nacido 2013-12-27 04:00:00 | vela-2 H/L 1.37235 1.37123 vela-1 O/C 1.37231 1.37344 cuerpo/ATR 1.119822789426571 vela0 H/L 1.37366 1.37321
+  FVG vivo dir 1 top 1.37572 bot 1.37472 nacido 2013-12-27 07:00:00 | vela-2 H/L 1.37472 1.37352 vela-1 O/C 1.37464 1.37627 cuerpo/ATR 1.344157449079781 vela0 H/L 1.37738 1.37572
+  FVG vivo dir -1 top 1.38335 bot 1.38176 nacido 2013-12-27 14:00:00 | vela-2 H/L 1.38619 1.38335 vela-1 O/C 1.3845 1.38163 cuerpo/ATR 1.2831749260592697 vela0 H/L 1.38176 1.37847
+  FVG vivo dir -1 top 1.37847 bot 1.37808 nacido 2013-12-27 16:00:00 | vela-2 H/L 1.38176 1.37847 vela-1 O/C 1.37992 1.37735 cuerpo/ATR 1.12489699309697 vela0 H/L 1.37808 1.37627
+zona tocada 1.37472 riesgo 0.002276717837182529 SL 1.3744932821628175 TP1 1.3790467178371826 TP2 1.381323435674365 TP3 1.3836001535115476 ('R', 'R', 'R') TP3 en R 3.0
+ejecución: {"estado": "operada", "rollover_23": false, "f": 1098100, "t_ent": 23136120, "fill": 1.3768999999999998, "spr": 0.00012, "sd": 2e-05, "piernas": [{"x": 1098173, "t_sal": 23136193, "motivo": "SL", "sal": 1.3744532821628175, "noches": 0, "neto_R": -1.0746688927470076, "bruto_R": -0.9956077121912508, "coste_R": 0.07906118055575678}, {"x": 1098173, "t_sal": 23136193, "motivo": "SL", "sal": 1.3744532821628175, "noches": 0, "neto_R": -1.0746688927470076, "bruto_R": -0.9956077121912508, "coste_R": 0.07906118055575678}, {"x": 1098173, "t_sal": 23136193, "motivo": "SL", "sal": 1.3744532821628175, "noches": 0, "neto_R": -1.0746688927470076, "bruto_R": -0.9956077121912508, "coste_R": 0.07906118055575678}], "tercios_neto_R": -1.0746688927470076, "tercios_bruto_R": -0.9956077121912509}
+  minuto de entrada 2013-12-27 18:00:00 apertura bid 1.37676 spread 0.00012 desliz 2e-05
+   tercio TP 1.3790467178371826 -> SL 2013-12-27 19:13:00 1m de salida OHLC 1.37521 1.37522 1.37421 1.37428 noches 0
+   tercio TP 1.381323435674365 -> SL 2013-12-27 19:13:00 1m de salida OHLC 1.37521 1.37522 1.37421 1.37428 noches 0
+   tercio TP 1.3836001535115476 -> SL 2013-12-27 19:13:00 1m de salida OHLC 1.37521 1.37522 1.37421 1.37428 noches 0
+  pandas: primer toque SL 2013-12-27 19:13:00 | TP1/2/3 [Timestamp('2013-12-30 13:39:00'), Timestamp('2013-12-30 15:59:00'), NaT]
+
+==== señal 250 de 250 ====
+vela 2013-12-27 20:00:00 -> 2013-12-27 21:00:00 minutos 60 OHLC desde 1m crudo: 1.37332 1.37418 1.37317 1.37396 | port: 1.37332 1.37418 1.37317 1.37396
+dir 1 puntos 3 checklist Int,EMA,IA,Barr,HTF = (False, np.True_, np.True_, False, True)
+ATR14 0.002178688368403182 EMA144 1.3712730428023336 rápida 1.3771680294502402 lenta 1.3709707674743101 HTF close[1] 1.37677 HTF EMA50[1] 1.3709211183412895 intención -1 FVG vivos ▲/▼ 3 3
+último barrido a favor en la vela 18152 (2013-12-18 19:00:00) = hace 130 velas
+  FVG vivo dir 1 top 1.37123 bot 1.37083 nacido 2013-12-27 02:00:00 | vela-2 H/L 1.37083 1.36917 vela-1 O/C 1.37045 1.37126 cuerpo/ATR 0.8390886016715999 vela0 H/L 1.37235 1.37123
+  FVG vivo dir 1 top 1.37228 bot 1.37136 nacido 2013-12-27 03:00:00 | vela-2 H/L 1.37136 1.37033 vela-1 O/C 1.37123 1.3723 cuerpo/ATR 1.0170184055261011 vela0 H/L 1.37446 1.37228
+  FVG vivo dir 1 top 1.37321 bot 1.37235 nacido 2013-12-27 04:00:00 | vela-2 H/L 1.37235 1.37123 vela-1 O/C 1.37231 1.37344 cuerpo/ATR 1.119822789426571 vela0 H/L 1.37366 1.37321
+  FVG vivo dir -1 top 1.38335 bot 1.38176 nacido 2013-12-27 14:00:00 | vela-2 H/L 1.38619 1.38335 vela-1 O/C 1.3845 1.38163 cuerpo/ATR 1.2831749260592697 vela0 H/L 1.38176 1.37847
+  FVG vivo dir -1 top 1.37847 bot 1.37808 nacido 2013-12-27 16:00:00 | vela-2 H/L 1.38176 1.37847 vela-1 O/C 1.37992 1.37735 cuerpo/ATR 1.12489699309697 vela0 H/L 1.37808 1.37627
+  FVG vivo dir -1 top 1.37595 bot 1.37418 nacido 2013-12-27 20:00:00 | vela-2 H/L 1.37732 1.37595 vela-1 O/C 1.37619 1.37328 cuerpo/ATR 1.33566600997314 vela0 H/L 1.37418 1.37317
+zona tocada 1.37235 riesgo 0.001827868836840496 SL 1.3721321311631596 TP1 1.3757878688368406 TP2 1.377615737673681 TP3 1.3794436065105216 ('R', 'R', 'R') TP3 en R 3.0
+ejecución: {"estado": "operada", "rollover_23": false, "f": 1098280, "t_ent": 23136300, "fill": 1.3741199999999998, "spr": 0.00012, "sd": 2e-05, "piernas": [{"x": 1098341, "t_sal": 23139241, "motivo": "TP", "sal": 1.3757678688368407, "noches": 2, "neto_R": 0.7702242132834857, "bruto_R": 0.9890582958708376, "coste_R": 0.21883408258735193}, {"x": 1099212, "t_sal": 23140115, "motivo": "TP", "sal": 1.3775957376736812, "noches": 2, "neto_R": 1.7702242132834856, "bruto_R": 1.9890582958708376, "coste_R": 0.21883408258735193}, {"x": 1099277, "t_sal": 23140180, "motivo": "TP", "sal": 1.3794236065105216, "noches": 2, "neto_R": 2.770224213283486, "bruto_R": 2.9890582958708376, "coste_R": 0.21883408258735193}], "tercios_neto_R": 1.7702242132834858, "tercios_bruto_R": 1.9890582958708378}
+  minuto de entrada 2013-12-27 21:00:00 apertura bid 1.37398 spread 0.00012 desliz 2e-05
+   tercio TP 1.3757878688368406 -> TP 2013-12-29 22:01:00 1m de salida OHLC 1.37564 1.3758 1.37559 1.37564 noches 2
+   tercio TP 1.377615737673681 -> TP 2013-12-30 12:35:00 1m de salida OHLC 1.3775 1.3777 1.37745 1.37758 noches 2
+   tercio TP 1.3794436065105216 -> TP 2013-12-30 13:40:00 1m de salida OHLC 1.37915 1.37991 1.37913 1.37985 noches 2
+  pandas: primer toque SL NaT | TP1/2/3 [Timestamp('2013-12-29 22:01:00'), Timestamp('2013-12-30 12:35:00'), Timestamp('2013-12-30 13:40:00')]

@@ -612,3 +612,8 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - P1: 0/8 pruebas pasan. Vela tras la fuerza revierte (−0,08 a −0,01 ATR); con indecisión ≈ sin indecisión.
 - P2: 16 combinaciones, todas E1 sí / E2 no; neta −0,09 R (4H) a −0,57 R (5m). Nunca supera al control sin indecisión.
 - Error de código v1→v2 (SL dentro del spread salía al nivel del SL): corregido en indec.py, todo repetido, N=41. Revisar si afecta a investigacion/tres_regimenes/codigo/motor.py en SL muy cortos (en 4H con SL 2 ATR no debería). Alerta residual de la gemela en 5m (construcción de la gemela; no afecta a la regla).
+
+## Confluencia v7.0 (indicador TradingView "Mapa Jefa") — 19-dic-2026
+- Aronson: port fiel a Python (`investigacion/confluencia_v7/codigo/v7.py`) + versión independiente (`v7_b.py`). E0 pasa: 0 diferencias en señales (EURUSD 1H, GBPJPY 15m, BTC 4H), sin mirada al futuro (10 cortes), 4 señales verificadas a mano.
+- Conteo de señales en DECIDIR (sin resultados): 15m 62.264 · 1H 16.768 · 4H 4.859.
+- Borrador de prerregistro: `investigacion/preregistro_confluencia_v7.md`. Pendiente: revisión visual de 10 casos (paso 4b) y respuestas de la dueña a 8 preguntas. No se ha medido nada.
