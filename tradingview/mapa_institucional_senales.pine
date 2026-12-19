@@ -1,7 +1,9 @@
 //@version=6
-indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v6.4", shorttitle = "Mapa Jefa v6.4", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 100)
+indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v6.5", shorttitle = "Mapa Jefa v6.5", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 100)
 
 // =====================================================================
+// v6.5 (19-dic-2026): la etiqueta del DOL se tapaba con TP2/TP3. Ahora el DOL
+//     va más a la derecha (+28 velas) y las etiquetas ENTRY/SL/TP más cerca (+6).
 // v6.4 (19-dic-2026), tras la captura de BTC 1h:
 //  a) INTENCIÓN más estable: antes la decidía el ÚLTIMO FVG, y un FVG ▼ pequeño
 //     junto al precio volteaba el DOL a una SSL a 8.7 ATR aunque había 3 FVG ▲
@@ -325,8 +327,8 @@ if barstate.islast
         dolTxt := "DOL ▼ SSL"
     if showDOL and not na(dolPrice)
         float distAtr = math.abs(dolPrice - close) / atrVal
-        dolLine := line.new(bar_index, close, bar_index + 12, dolPrice, color = color.new(dolColor, 20), style = line.style_arrow_right, width = 2)
-        dolLabel := label.new(bar_index + 12, dolPrice, dolTxt + "  " + f_fmt(dolPrice) + "  (" + str.tostring(distAtr, "#.0") + " ATR)", color = color.new(dolColor, 15), textcolor = color.white, style = label.style_label_left, size = size.small)
+        dolLine := line.new(bar_index, close, bar_index + 28, dolPrice, color = color.new(dolColor, 20), style = line.style_arrow_right, width = 2)
+        dolLabel := label.new(bar_index + 28, dolPrice, dolTxt + "  " + f_fmt(dolPrice) + "  (" + str.tostring(distAtr, "#.0") + " ATR)", color = color.new(dolColor, 15), textcolor = color.white, style = label.style_label_left, size = size.small)
 
 // ==========================================
 // 9. SEÑALES BUY / SELL
@@ -420,13 +422,13 @@ if buySig or sellSig
         for k = 0 to 4
             float y = array.get(ys, k)
             color c = array.get(cs, k)
-            array.push(lvlLines, line.new(sigBar, y, bar_index + 8, y, color = color.new(c, k == 0 ? 30 : 10), style = k == 0 ? line.style_dashed : line.style_solid, width = 1))
-            array.push(lvlLabels, label.new(bar_index + 8, y, array.get(ts, k) + "  " + f_fmt(y), color = color.new(c, k == 0 ? 0 : 25), textcolor = array.get(tc, k), style = label.style_label_left, size = size.tiny))
+            array.push(lvlLines, line.new(sigBar, y, bar_index + 6, y, color = color.new(c, k == 0 ? 30 : 10), style = k == 0 ? line.style_dashed : line.style_solid, width = 1))
+            array.push(lvlLabels, label.new(bar_index + 6, y, array.get(ts, k) + "  " + f_fmt(y), color = color.new(c, k == 0 ? 0 : 25), textcolor = array.get(tc, k), style = label.style_label_left, size = size.tiny))
 
 if barstate.islast and array.size(lvlLines) > 0
     for k = 0 to array.size(lvlLines) - 1
-        line.set_x2(array.get(lvlLines, k), bar_index + 8)
-        label.set_x(array.get(lvlLabels, k), bar_index + 8)
+        line.set_x2(array.get(lvlLines, k), bar_index + 6)
+        label.set_x(array.get(lvlLabels, k), bar_index + 6)
 
 // ==========================================
 // 11. PANEL
