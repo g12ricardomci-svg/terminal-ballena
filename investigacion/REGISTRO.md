@@ -606,3 +606,9 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - Walk-forward en sombra 2019-22: todas negativas los 4 años. Monte Carlo con $10: P(ruina ≤5 $) 90-99,7 %.
 - Diagnóstico: MERCADO + COSTE (no código, no datos). 2023-2026 sigue intacto.
 - Avisos sin efecto en el veredicto: gemela H-V R2 t=3,4 en VALIDAR (artefacto de construcción), caída H-T 2019 > p95 MC. Corrección de un fallo del MC de la cuenta $10 (anotada).
+
+## Indecisión → fuerza → continuidad (19-dic-2026, Aronson; preregistro 6578861) — 0/16 pasan E2; examen NO abierto
+- Controles: humo del detector 20/20, futuro 1000/1000, velas 800/800, base vs azar ≤0,0004 ATR; revisión visual por Aronson.
+- P1: 0/8 pruebas pasan. Vela tras la fuerza revierte (−0,08 a −0,01 ATR); con indecisión ≈ sin indecisión.
+- P2: 16 combinaciones, todas E1 sí / E2 no; neta −0,09 R (4H) a −0,57 R (5m). Nunca supera al control sin indecisión.
+- Error de código v1→v2 (SL dentro del spread salía al nivel del SL): corregido en indec.py, todo repetido, N=41. Revisar si afecta a investigacion/tres_regimenes/codigo/motor.py en SL muy cortos (en 4H con SL 2 ATR no debería). Alerta residual de la gemela en 5m (construcción de la gemela; no afecta a la regla).
