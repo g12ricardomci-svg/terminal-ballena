@@ -1,0 +1,398 @@
+//@version=6
+indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v6", overlay = true, max_boxes_count = 150, max_lines_count = 150, max_labels_count = 100)
+
+// =====================================================================
+// NOTA DE LA JEFA
+// - Parte A (liquidez, FVG, DOL): es el script original de la dueña, con dos
+//   arreglos: limita cuántas zonas vigila (para que no se acumulen cajas
+//   borradas) y completa la etiqueta del DOL, que quedó sin terminar.
+// - Parte B (señales, EMA 144, SL/TP, panel y escáner): está reconstruida a
+//   partir de las fotos de los ajustes. El código del indicador original no se
+//   ve, así que "Periodo rápido/lento" y "Sensibilidad rápida/lenta" se
+//   interpretan como dos medias suavizadas: rápida = EMA(EMA(cierre,13),8) y
+//   lenta = EMA(EMA(cierre,200),2). BUY/SELL = cruce de las dos medias,
+//   filtrado por la EMA 144.
+// - Herramienta visual, NO validada: los cruces de medias medidos hasta ahora
+//   no dieron ventaja tras el spread (prueba de humo y lecciones 31-33).
+// =====================================================================
+
+// ==========================================
+// 1. PARÁMETROS DE CONFIGURACIÓN (LIQUIDEZ)
+// ==========================================
+string grpLogic = "⚙️ Lógica Institucional"
+int   pivLen       = input.int(12, "Longitud Estructural (Pools)", minval = 5, group = grpLogic)
+float eqTolerance  = input.float(0.15, "Tolerancia EQH/EQL (% ATR)", step = 0.05, minval = 0.01, group = grpLogic)
+float volThreshold = input.float(1.6, "Filtro Volumen Institucional", step = 0.1, minval = 1.0, group = grpLogic)
+int   projBars     = input.int(35, "Proyección en Vivo (Velas)", minval = 10, group = grpLogic)
+int   maxPools     = input.int(40, "Máx. zonas vigiladas por lado", minval = 5, maxval = 70, group = grpLogic)
+bool  showFVG      = input.bool(true, "Mostrar Desequilibrios de Intención (FVG)", group = grpLogic)
+bool  showDOL      = input.bool(true, "Mostrar Objetivo Institucional (Draw on Liquidity)", group = grpLogic)
+
+// ==========================================
+// 2. PERSONALIZACIÓN DE COLORES Y ASPECTO
+// ==========================================
+string grpBSL = "🎨 Colores Buy-Side Liquidity (BSL)"
+color cEQH_bg   = input.color(color.new(#ff1744, 60), "EQH (Alta Liquidez) - Fondo", inline = "eqh", group = grpBSL)
+color cEQH_bd   = input.color(#ff1744, "Borde", inline = "eqh", group = grpBSL)
+color cBSLi_bg  = input.color(color.new(#ff9100, 70), "BSL Institucional - Fondo", inline = "bsli", group = grpBSL)
+color cBSLi_bd  = input.color(#ff9100, "Borde", inline = "bsli", group = grpBSL)
+color cBSL_bg   = input.color(color.new(#78909c, 85), "BSL Normal - Fondo", inline = "bsl", group = grpBSL)
+color cBSL_bd   = input.color(#78909c, "Borde", inline = "bsl", group = grpBSL)
+
+string grpSSL = "🎨 Colores Sell-Side Liquidity (SSL)"
+color cEQL_bg   = input.color(color.new(#00e676, 60), "EQL (Alta Liquidez) - Fondo", inline = "eql", group = grpSSL)
+color cEQL_bd   = input.color(#00e676, "Borde", inline = "eql", group = grpSSL)
+color cSSLi_bg  = input.color(color.new(#00b0ff, 70), "SSL Institucional - Fondo", inline = "ssli", group = grpSSL)
+color cSSLi_bd  = input.color(#00b0ff, "Borde", inline = "ssli", group = grpSSL)
+color cSSL_bg   = input.color(color.new(#78909c, 85), "SSL Normal - Fondo", inline = "ssl", group = grpSSL)
+color cSSL_bd   = input.color(#78909c, "Borde", inline = "ssl", group = grpSSL)
+
+string grpFVG = "🎨 Colores Intención (FVG) y Objetivo (DOL)"
+color cFVG_bull_bg = input.color(color.new(#00e676, 82), "FVG Alcista - Fondo", inline = "fvgb", group = grpFVG)
+color cFVG_bull_bd = input.color(color.new(#00e676, 40), "Borde", inline = "fvgb", group = grpFVG)
+color cFVG_bear_bg = input.color(color.new(#ff1744, 82), "FVG Bajista - Fondo", inline = "fvgs", group = grpFVG)
+color cFVG_bear_bd = input.color(color.new(#ff1744, 40), "Borde", inline = "fvgs", group = grpFVG)
+color cDOL_bull    = input.color(#00e676, "Objetivo DOL Alcista", inline = "dol", group = grpFVG)
+color cDOL_bear    = input.color(#ff1744, "Objetivo DOL Bajista", inline = "dol", group = grpFVG)
+color cDOL_text    = input.color(color.black, "Texto DOL", inline = "dol", group = grpFVG)
+
+string grpSweep = "🎨 Colores Liquidez Tomada y Textos"
+color cTaken_bg  = input.color(color.new(color.gray, 92), "Liquidez Tomada - Fondo", inline = "tkn", group = grpSweep)
+color cTaken_bd  = input.color(color.new(color.gray, 70), "Borde", inline = "tkn", group = grpSweep)
+color cTaken_txt = input.color(color.gray, "Texto Tomada", inline = "tkn", group = grpSweep)
+color cBox_txt   = input.color(color.white, "Texto Cajas Activas", group = grpSweep)
+
+// ==========================================
+// 3. PARÁMETROS DE SEÑALES (DE LAS FOTOS)
+// ==========================================
+string grpSig = "01 - SEÑALES"
+bool showSignals = input.bool(true, "Mostrar BUY / SELL", group = grpSig)
+int  fastLen     = input.int(13, "Periodo rápido", minval = 1, group = grpSig)
+int  slowLen     = input.int(200, "Periodo lento", minval = 2, group = grpSig)
+int  sensFast    = input.int(8, "Sensibilidad rápida", minval = 1, group = grpSig)
+int  sensSlow    = input.int(2, "Sensibilidad lenta", minval = 1, group = grpSig)
+
+string grpTrend = "02 - TENDENCIA"
+bool useEma  = input.bool(true, "Activar filtro EMA", group = grpTrend)
+int  emaLen  = input.int(144, "Periodo EMA", minval = 1, group = grpTrend)
+bool showEma = input.bool(true, "Mostrar EMA", group = grpTrend)
+
+string grpRisk = "03 - ENTRADA, SL Y TP"
+string slMethod = input.string("ATR", "Método Stop Loss", options = ["ATR", "Porcentaje"], group = grpRisk)
+int   slAtrLen  = input.int(14, "Periodo ATR", minval = 1, group = grpRisk)
+float slAtrMult = input.float(1.5, "Multiplicador ATR", step = 0.1, minval = 0.1, group = grpRisk)
+float slPct     = input.float(0.25, "Stop Loss %", step = 0.05, minval = 0.01, group = grpRisk)
+float tp1R      = input.float(1.0, "TP1 - Riesgo/Beneficio", step = 0.5, minval = 0.1, group = grpRisk)
+float tp2R      = input.float(2.0, "TP2 - Riesgo/Beneficio", step = 0.5, minval = 0.1, group = grpRisk)
+float tp3R      = input.float(3.0, "TP3 - Riesgo/Beneficio", step = 0.5, minval = 0.1, group = grpRisk)
+
+string grpVis = "04 - VISUALIZACIÓN"
+bool showLevels = input.bool(true, "Mostrar niveles ENTRY / SL / TP", group = grpVis)
+bool showPanel  = input.bool(true, "Mostrar panel de precios", group = grpVis)
+bool showTrend  = input.bool(true, "Mostrar filtro de tendencia", group = grpVis)
+
+string grpScan = "ACTIVOS A ESCANEAR"
+bool   showScan = input.bool(true, "Mostrar escáner", group = grpScan)
+string sym1 = input.symbol("BINANCE:BTCUSDT", "Símbolo 1", group = grpScan)
+string sym2 = input.symbol("OANDA:XAUUSD", "Símbolo 2 (Oro)", group = grpScan)
+string sym3 = input.symbol("BINANCE:ETHUSDT", "Símbolo 3", group = grpScan)
+string sym4 = input.symbol("FX:EURUSD", "Símbolo 4", group = grpScan)
+
+string grpSigCol = "🎨 Colores de señales"
+color colIaUp = input.color(#00bcd4, "Filtro IA - alcista", inline = "ia", group = grpSigCol)
+color colIaDn = input.color(#e040fb, "bajista", inline = "ia", group = grpSigCol)
+color colEma  = input.color(#ff9800, "EMA", group = grpSigCol)
+color colBuy  = input.color(#4caf50, "BUY", inline = "bs", group = grpSigCol)
+color colSell = input.color(#f23645, "SELL", inline = "bs", group = grpSigCol)
+
+// ==========================================
+// 4. CÁLCULOS DE VOLUMEN Y VOLATILIDAD
+// ==========================================
+float atrVal    = ta.atr(14)
+float avgVol    = ta.sma(volume, 20)
+bool  isVolInst = not na(volume) and volume > (avgVol * volThreshold)
+
+// ==========================================
+// 5. DETECCIÓN DE POOLS DE LIQUIDEZ (EQH / EQL / SWING)
+// ==========================================
+float ph = ta.pivothigh(high, pivLen, pivLen)
+float pl = ta.pivotlow(low, pivLen, pivLen)
+
+var float lastPH = na
+var int   lastPHBar = na
+var float lastPL = na
+var int   lastPLBar = na
+
+var array<box>   bslBoxes  = array.new<box>()
+var array<box>   sslBoxes  = array.new<box>()
+var array<float> activeBSL = array.new<float>()
+var array<float> activeSSL = array.new<float>()
+
+// --- Liquidez superior (BSL) ---
+if not na(ph)
+    bool isEQH      = not na(lastPH) and math.abs(ph - lastPH) <= (atrVal * eqTolerance)
+    bool hasInstVol = isVolInst[pivLen]
+
+    string tag  = isEQH ? "🔥 EQH (Alta Liquidez)" : (hasInstVol ? "⚡ BSL Institucional" : "BSL")
+    color bgCol = isEQH ? cEQH_bg : (hasInstVol ? cBSLi_bg : cBSL_bg)
+    color bdCol = isEQH ? cEQH_bd : (hasInstVol ? cBSLi_bd : cBSL_bd)
+
+    float zoneTop  = isEQH ? math.max(ph, lastPH) : ph
+    float zoneBot  = zoneTop - (atrVal * 0.18)
+    int   startBar = isEQH ? lastPHBar : bar_index[pivLen]
+
+    box b = box.new(left = startBar, top = zoneTop, right = bar_index + projBars, bottom = zoneBot, bgcolor = bgCol, border_color = bdCol, border_width = isEQH ? 2 : 1, text = tag, text_size = size.tiny, text_color = cBox_txt)
+    array.push(bslBoxes, b)
+    array.push(activeBSL, zoneTop)
+    // Arreglo: no vigilar más de maxPools zonas (las más viejas se borran)
+    if array.size(bslBoxes) > maxPools
+        box.delete(array.shift(bslBoxes))
+        array.shift(activeBSL)
+
+    lastPH    := ph
+    lastPHBar := bar_index[pivLen]
+
+// --- Liquidez inferior (SSL) ---
+if not na(pl)
+    bool isEQL      = not na(lastPL) and math.abs(pl - lastPL) <= (atrVal * eqTolerance)
+    bool hasInstVol = isVolInst[pivLen]
+
+    string tag  = isEQL ? "🔥 EQL (Alta Liquidez)" : (hasInstVol ? "⚡ SSL Institucional" : "SSL")
+    color bgCol = isEQL ? cEQL_bg : (hasInstVol ? cSSLi_bg : cSSL_bg)
+    color bdCol = isEQL ? cEQL_bd : (hasInstVol ? cSSLi_bd : cSSL_bd)
+
+    float zoneBot  = isEQL ? math.min(pl, lastPL) : pl
+    float zoneTop  = zoneBot + (atrVal * 0.18)
+    int   startBar = isEQL ? lastPLBar : bar_index[pivLen]
+
+    box b = box.new(left = startBar, top = zoneTop, right = bar_index + projBars, bottom = zoneBot, bgcolor = bgCol, border_color = bdCol, border_width = isEQL ? 2 : 1, text = tag, text_size = size.tiny, text_color = cBox_txt)
+    array.push(sslBoxes, b)
+    array.push(activeSSL, zoneBot)
+    if array.size(sslBoxes) > maxPools
+        box.delete(array.shift(sslBoxes))
+        array.shift(activeSSL)
+
+    lastPL    := pl
+    lastPLBar := bar_index[pivLen]
+
+// ==========================================
+// 6. INTENCIÓN (FVG CON DESPLAZAMIENTO)
+// ==========================================
+float bodySize           = math.abs(close[1] - open[1])
+bool  strongDisplacement = bodySize > (atrVal * 0.8) and (not na(volume[1]) and volume[1] > avgVol[1])
+
+bool bullFVG = low > high[2] and close[1] > open[1] and strongDisplacement
+bool bearFVG = high < low[2] and close[1] < open[1] and strongDisplacement
+
+var int marketIntent = 0
+
+if bullFVG
+    marketIntent := 1
+    if showFVG
+        box.new(left = bar_index[2], top = low, right = bar_index + 15, bottom = high[2], bgcolor = cFVG_bull_bg, border_color = cFVG_bull_bd, text = "Intención Alcista (FVG)", text_size = size.tiny, text_color = cBox_txt)
+
+if bearFVG
+    marketIntent := -1
+    if showFVG
+        box.new(left = bar_index[2], top = low[2], right = bar_index + 15, bottom = high, bgcolor = cFVG_bear_bg, border_color = cFVG_bear_bd, text = "Intención Bajista (FVG)", text_size = size.tiny, text_color = cBox_txt)
+
+// ==========================================
+// 7. GESTIÓN EN VIVO DE POOLS Y BARRIDOS
+// ==========================================
+if array.size(bslBoxes) > 0
+    for i = array.size(bslBoxes) - 1 to 0
+        box b = array.get(bslBoxes, i)
+        float topLvl = array.get(activeBSL, i)
+        if high >= topLvl
+            box.set_right(b, bar_index)
+            box.set_text(b, "✔ Liquidez Tomada")
+            box.set_bgcolor(b, cTaken_bg)
+            box.set_border_color(b, cTaken_bd)
+            box.set_text_color(b, cTaken_txt)
+            array.remove(bslBoxes, i)
+            array.remove(activeBSL, i)
+        else
+            box.set_right(b, bar_index + projBars)
+
+if array.size(sslBoxes) > 0
+    for i = array.size(sslBoxes) - 1 to 0
+        box b = array.get(sslBoxes, i)
+        float botLvl = array.get(activeSSL, i)
+        if low <= botLvl
+            box.set_right(b, bar_index)
+            box.set_text(b, "✔ Liquidez Tomada")
+            box.set_bgcolor(b, cTaken_bg)
+            box.set_border_color(b, cTaken_bd)
+            box.set_text_color(b, cTaken_txt)
+            array.remove(sslBoxes, i)
+            array.remove(activeSSL, i)
+        else
+            box.set_right(b, bar_index + projBars)
+
+// ==========================================
+// 8. OBJETIVO INSTITUCIONAL (DRAW ON LIQUIDITY)
+// ==========================================
+var line  dolLine  = na
+var label dolLabel = na
+
+if showDOL and barstate.islast
+    line.delete(dolLine)
+    label.delete(dolLabel)
+
+    float targetPrice = na
+    string dirText = ""
+    color dolColor = color.gray
+
+    if marketIntent == 1 and array.size(activeBSL) > 0
+        float minDist = 1e10
+        for i = 0 to array.size(activeBSL) - 1
+            float lvl = array.get(activeBSL, i)
+            if lvl > close and (lvl - close) < minDist
+                minDist := lvl - close
+                targetPrice := lvl
+        dirText := "🎯 OBJETIVO INSTITUCIONAL (BSL)"
+        dolColor := cDOL_bull
+
+    else if marketIntent == -1 and array.size(activeSSL) > 0
+        float minDist = 1e10
+        for i = 0 to array.size(activeSSL) - 1
+            float lvl = array.get(activeSSL, i)
+            if lvl < close and (close - lvl) < minDist
+                minDist := close - lvl
+                targetPrice := lvl
+        dirText := "🎯 OBJETIVO INSTITUCIONAL (SSL)"
+        dolColor := cDOL_bear
+
+    if not na(targetPrice)
+        dolLine := line.new(x1 = bar_index, y1 = close, x2 = bar_index + 15, y2 = targetPrice, color = dolColor, style = line.style_arrow_right, width = 2)
+        dolLabel := label.new(x = bar_index + 15, y = targetPrice, text = dirText + "\n" + str.tostring(targetPrice, format.mintick), color = dolColor, textcolor = cDOL_text, style = label.style_label_left, size = size.small)
+
+// ==========================================
+// 9. SEÑALES BUY / SELL (FILTRO IA + EMA 144)
+// ==========================================
+f_lineas() =>
+    float f = ta.ema(ta.ema(close, fastLen), sensFast)
+    float s = ta.ema(ta.ema(close, slowLen), sensSlow)
+    float e = ta.ema(close, emaLen)
+    [f, s, e]
+
+[fastLine, slowLine, emaLine] = f_lineas()
+
+bool trendUp   = not useEma or close > emaLine
+bool trendDown = not useEma or close < emaLine
+
+bool buySig  = ta.crossover(fastLine, slowLine) and trendUp and barstate.isconfirmed
+bool sellSig = ta.crossunder(fastLine, slowLine) and trendDown and barstate.isconfirmed
+
+plot(showTrend ? fastLine : na, "Filtro IA ORO", color = fastLine > slowLine ? colIaUp : colIaDn, linewidth = 2)
+plot(showEma ? emaLine : na, "EMA 144", color = colEma, linewidth = 2)
+plotshape(showSignals and buySig, "BUY", shape.labelup, location.belowbar, colBuy, text = "BUY", textcolor = color.white, size = size.small)
+plotshape(showSignals and sellSig, "SELL", shape.labeldown, location.abovebar, colSell, text = "SELL", textcolor = color.white, size = size.small)
+
+alertcondition(buySig, "BUY", "BUY en {{ticker}} a {{close}}")
+alertcondition(sellSig, "SELL", "SELL en {{ticker}} a {{close}}")
+
+// ==========================================
+// 10. ENTRADA, SL Y TP (ÚLTIMA SEÑAL)
+// ==========================================
+float slAtr = ta.atr(slAtrLen)
+
+var int   sigDir   = 0
+var int   sigBar   = na
+var float entryLvl = na
+var float slLvl    = na
+var float tp1Lvl   = na
+var float tp2Lvl   = na
+var float tp3Lvl   = na
+
+var array<line>  lvlLines  = array.new<line>()
+var array<label> lvlLabels = array.new<label>()
+
+if buySig or sellSig
+    sigDir   := buySig ? 1 : -1
+    sigBar   := bar_index
+    entryLvl := close
+    float riesgo = slMethod == "ATR" ? slAtr * slAtrMult : close * slPct / 100.0
+    slLvl  := entryLvl - sigDir * riesgo
+    tp1Lvl := entryLvl + sigDir * riesgo * tp1R
+    tp2Lvl := entryLvl + sigDir * riesgo * tp2R
+    tp3Lvl := entryLvl + sigDir * riesgo * tp3R
+
+    for ln in lvlLines
+        line.delete(ln)
+    for lb in lvlLabels
+        label.delete(lb)
+    array.clear(lvlLines)
+    array.clear(lvlLabels)
+
+    if showLevels
+        array<float>  ys = array.from(entryLvl, slLvl, tp1Lvl, tp2Lvl, tp3Lvl)
+        array<string> ts = array.from("ENTRY", "SL", "TP1 " + str.tostring(tp1R) + "R", "TP2 " + str.tostring(tp2R) + "R", "TP3 " + str.tostring(tp3R) + "R")
+        array<color>  cs = array.from(color.gray, colSell, colBuy, colBuy, colBuy)
+        for k = 0 to 4
+            float y = array.get(ys, k)
+            color c = array.get(cs, k)
+            array.push(lvlLines, line.new(sigBar, y, bar_index + 10, y, color = c, style = k == 0 ? line.style_dashed : line.style_solid, width = 1))
+            array.push(lvlLabels, label.new(bar_index + 10, y, array.get(ts, k) + "  " + str.tostring(y, format.mintick), color = color.new(c, 20), textcolor = color.white, style = label.style_label_left, size = size.tiny))
+
+if barstate.islast and array.size(lvlLines) > 0
+    for k = 0 to array.size(lvlLines) - 1
+        line.set_x2(array.get(lvlLines, k), bar_index + 10)
+        label.set_x(array.get(lvlLabels, k), bar_index + 10)
+
+// ==========================================
+// 11. PANEL DE PRECIOS
+// ==========================================
+f_fmt(float p) =>
+    na(p) ? "—" : p >= 1000 ? str.tostring(p, "#,###.00") : p >= 10 ? str.tostring(p, "#.000") : str.tostring(p, "#.00000")
+
+var table panel = table.new(position.top_right, 2, 8, bgcolor = color.new(#131722, 10), border_width = 1, border_color = color.new(color.gray, 70))
+
+if showPanel and barstate.islast
+    table.cell(panel, 0, 0, "Señal", text_color = color.gray, text_size = size.small)
+    table.cell(panel, 1, 0, sigDir == 1 ? "BUY" : sigDir == -1 ? "SELL" : "—", text_color = sigDir == 1 ? colBuy : sigDir == -1 ? colSell : color.gray, text_size = size.small)
+    table.cell(panel, 0, 1, "Entrada", text_color = color.gray, text_size = size.small)
+    table.cell(panel, 1, 1, f_fmt(entryLvl), text_color = color.white, text_size = size.small)
+    table.cell(panel, 0, 2, "SL", text_color = color.gray, text_size = size.small)
+    table.cell(panel, 1, 2, f_fmt(slLvl), text_color = colSell, text_size = size.small)
+    table.cell(panel, 0, 3, "TP1", text_color = color.gray, text_size = size.small)
+    table.cell(panel, 1, 3, f_fmt(tp1Lvl), text_color = colBuy, text_size = size.small)
+    table.cell(panel, 0, 4, "TP2", text_color = color.gray, text_size = size.small)
+    table.cell(panel, 1, 4, f_fmt(tp2Lvl), text_color = colBuy, text_size = size.small)
+    table.cell(panel, 0, 5, "TP3", text_color = color.gray, text_size = size.small)
+    table.cell(panel, 1, 5, f_fmt(tp3Lvl), text_color = colBuy, text_size = size.small)
+    table.cell(panel, 0, 6, "Tendencia EMA " + str.tostring(emaLen), text_color = color.gray, text_size = size.small)
+    table.cell(panel, 1, 6, close > emaLine ? "Alcista" : "Bajista", text_color = close > emaLine ? colBuy : colSell, text_size = size.small)
+    table.cell(panel, 0, 7, "DOL", text_color = color.gray, text_size = size.small)
+    table.cell(panel, 1, 7, marketIntent == 1 ? "Arriba (BSL)" : marketIntent == -1 ? "Abajo (SSL)" : "—", text_color = marketIntent == 1 ? cDOL_bull : marketIntent == -1 ? cDOL_bear : color.gray, text_size = size.small)
+
+// ==========================================
+// 12. ESCÁNER DE ACTIVOS (TEMPORALIDAD DEL GRÁFICO)
+// ==========================================
+f_scan() =>
+    [f, s, e] = f_lineas()
+    [close, f > s ? 1 : -1, close > e ? 1 : -1]
+
+[p1, d1, t1] = request.security(sym1, timeframe.period, f_scan())
+[p2, d2, t2] = request.security(sym2, timeframe.period, f_scan())
+[p3, d3, t3] = request.security(sym3, timeframe.period, f_scan())
+[p4, d4, t4] = request.security(sym4, timeframe.period, f_scan())
+
+var table scan = table.new(position.bottom_right, 4, 5, bgcolor = color.new(#131722, 10), border_width = 1, border_color = color.new(color.gray, 70))
+
+f_fila(int r, string sym, float p, int d, int t) =>
+    string nombre = array.get(str.split(sym, ":"), array.size(str.split(sym, ":")) - 1)
+    table.cell(scan, 0, r, nombre, text_color = color.white, text_size = size.small)
+    table.cell(scan, 1, r, f_fmt(p), text_color = color.white, text_size = size.small)
+    table.cell(scan, 2, r, d == 1 ? "▲ IA" : "▼ IA", text_color = d == 1 ? colIaUp : colIaDn, text_size = size.small)
+    table.cell(scan, 3, r, t == 1 ? "▲ EMA" : "▼ EMA", text_color = t == 1 ? colBuy : colSell, text_size = size.small)
+
+if showScan and barstate.islast
+    table.cell(scan, 0, 0, "Activo", text_color = color.gray, text_size = size.small)
+    table.cell(scan, 1, 0, "Precio", text_color = color.gray, text_size = size.small)
+    table.cell(scan, 2, 0, "Filtro IA", text_color = color.gray, text_size = size.small)
+    table.cell(scan, 3, 0, "EMA " + str.tostring(emaLen), text_color = color.gray, text_size = size.small)
+    f_fila(1, sym1, p1, d1, t1)
+    f_fila(2, sym2, p2, d2, t2)
+    f_fila(3, sym3, p3, d3, t3)
+    f_fila(4, sym4, p4, d4, t4)
