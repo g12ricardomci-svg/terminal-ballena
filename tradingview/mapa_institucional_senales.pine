@@ -1,7 +1,13 @@
 //@version=6
-indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v6.2", shorttitle = "Mapa Jefa v6.2", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 100)
+indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v6.3", shorttitle = "Mapa Jefa v6.3", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 100)
 
 // =====================================================================
+// v6.3 (19-dic-2026), tras la captura de BTC 4h:
+//  a) Cuando la señal se cierra (TP3 o SL) el panel dice "Sin señal activa",
+//     se borran sus líneas ENTRY/SL/TP y la confluencia solo se mide si hay
+//     señal activa (antes mostraba un SELL viejo de 80.870 "contra el DOL").
+//  b) Tamaño de letra elegible para panel y escáner (por defecto: normal).
+//  c) EMA 144 oculta por defecto (sigue filtrando y saliendo en el panel).
 // NOTA DE LA JEFA (v6.2, 19-dic-2026)
 // Arreglos sobre la v6.1 tras revisar la captura de BTC 1h:
 //  1) ADAPTATIVO: la longitud de los pivotes y la proyección se ajustan solas a
@@ -87,7 +93,7 @@ int  sensSlow    = input.int(2, "Sensibilidad lenta", minval = 1, group = grpSig
 string grpTrend = "02 - TENDENCIA"
 bool useEma  = input.bool(true, "Activar filtro EMA", group = grpTrend)
 int  emaLen  = input.int(144, "Periodo EMA", minval = 1, group = grpTrend)
-bool showEma = input.bool(true, "Mostrar EMA", group = grpTrend)
+bool showEma = input.bool(false, "Mostrar EMA", group = grpTrend)
 
 string grpRisk = "03 - ENTRADA, SL Y TP"
 string slMethod = input.string("ATR", "Método Stop Loss", options = ["ATR", "Porcentaje"], group = grpRisk)
@@ -103,6 +109,9 @@ bool showLevels = input.bool(true, "Mostrar niveles ENTRY / SL / TP", group = gr
 bool showPanel  = input.bool(true, "Mostrar panel de precios", group = grpVis)
 bool showTrend  = input.bool(true, "Mostrar filtro de tendencia", group = grpVis)
 string panelPos = input.string("Arriba derecha", "Posición del panel", options = ["Arriba derecha", "Arriba izquierda", "Abajo izquierda"], group = grpVis)
+string txtSizeIn = input.string("Normal", "Tamaño de letra (panel y escáner)", options = ["Pequeña", "Normal", "Grande"], group = grpVis)
+string txtSz  = txtSizeIn == "Pequeña" ? size.small : txtSizeIn == "Grande" ? size.large : size.normal
+string txtSz2 = txtSizeIn == "Pequeña" ? size.tiny : txtSizeIn == "Grande" ? size.normal : size.small
 
 string grpScan = "ACTIVOS A ESCANEAR"
 bool   showScan = input.bool(true, "Mostrar escáner", group = grpScan)
@@ -356,6 +365,13 @@ if sigDir != 0 and not cerrada and bar_index > sigBar
         tpMax := hit3 ? 3 : hit2 ? math.max(tpMax, 2) : hit1 ? math.max(tpMax, 1) : tpMax
         if tpMax == 3
             cerrada := true
+    if cerrada
+        for ln in lvlLines
+            line.delete(ln)
+        for lb in lvlLabels
+            label.delete(lb)
+        array.clear(lvlLines)
+        array.clear(lvlLabels)
 
 if buySig or sellSig
     sigDir   := buySig ? 1 : -1
@@ -402,27 +418,30 @@ string pPos = panelPos == "Arriba izquierda" ? position.top_left : panelPos == "
 var table panel = table.new(pPos, 2, 11, bgcolor = cPanelBg, frame_color = cPanelBd, frame_width = 1, border_width = 0)
 
 f_fila_panel(int r, string k, string v, color cv) =>
-    table.cell(panel, 0, r, k, text_color = cTxtSoft, text_size = size.small, text_halign = text.align_left)
-    table.cell(panel, 1, r, v, text_color = cv, text_size = size.small, text_halign = text.align_right)
+    table.cell(panel, 0, r, k, text_color = cTxtSoft, text_size = txtSz, text_halign = text.align_left)
+    table.cell(panel, 1, r, v, text_color = cv, text_size = txtSz, text_halign = text.align_right)
 
 if showPanel and barstate.islast
-    table.cell(panel, 0, 0, "MAPA JEFA", text_color = color.white, text_size = size.small, text_halign = text.align_left, bgcolor = color.new(#2a2e39, 0))
-    table.cell(panel, 1, 0, syminfo.ticker + " · " + f_tfTexto(), text_color = color.white, text_size = size.small, text_halign = text.align_right, bgcolor = color.new(#2a2e39, 0))
-    string sTxt = sigDir == 1 ? "BUY" : sigDir == -1 ? "SELL" : "—"
-    color  sCol = sigDir == 1 ? colBuy : sigDir == -1 ? colSell : cTxtSoft
+    table.cell(panel, 0, 0, "MAPA JEFA", text_color = color.white, text_size = txtSz, text_halign = text.align_left, bgcolor = color.new(#2a2e39, 0))
+    table.cell(panel, 1, 0, syminfo.ticker + " · " + f_tfTexto(), text_color = color.white, text_size = txtSz, text_halign = text.align_right, bgcolor = color.new(#2a2e39, 0))
+    bool activa = sigDir != 0 and not cerrada
+    string dirTxt = sigDir == 1 ? "BUY" : "SELL"
+    string sTxt = activa ? dirTxt : "Sin señal activa"
+    color  sCol = activa ? (sigDir == 1 ? colBuy : colSell) : cTxtSoft
     f_fila_panel(1, "Señal", sTxt, sCol)
-    string est = sigDir == 0 ? "—" : porSL ? (tpMax > 0 ? "SL tras TP" + str.tostring(tpMax) : "SL ✖") : tpMax == 3 ? "TP3 ✔ cerrada" : tpMax > 0 ? "TP" + str.tostring(tpMax) + " ✔ activa" : "Activa"
+    string res  = porSL ? (tpMax > 0 ? "SL tras TP" + str.tostring(tpMax) : "SL ✖") : "TP3 ✔"
+    string est  = sigDir == 0 ? "—" : activa ? (tpMax > 0 ? "TP" + str.tostring(tpMax) + " ✔ en curso" : "En curso") : "Última " + dirTxt + ": " + res
     color  eCol = porSL ? colSell : tpMax > 0 ? colBuy : color.white
     f_fila_panel(2, "Estado", est, eCol)
-    f_fila_panel(3, "Entrada", f_fmt(entryLvl), color.white)
-    f_fila_panel(4, "SL", f_fmt(slLvl), colSell)
-    f_fila_panel(5, "TP1 · " + str.tostring(tp1R) + "R", f_fmt(tp1Lvl), colBuy)
-    f_fila_panel(6, "TP2 · " + str.tostring(tp2R) + "R", f_fmt(tp2Lvl), colBuy)
-    f_fila_panel(7, "TP3 · " + str.tostring(tp3R) + "R", f_fmt(tp3Lvl), colBuy)
+    f_fila_panel(3, "Entrada", activa ? f_fmt(entryLvl) : "—", color.white)
+    f_fila_panel(4, "SL", activa ? f_fmt(slLvl) : "—", colSell)
+    f_fila_panel(5, "TP1 · " + str.tostring(tp1R) + "R", activa ? f_fmt(tp1Lvl) : "—", colBuy)
+    f_fila_panel(6, "TP2 · " + str.tostring(tp2R) + "R", activa ? f_fmt(tp2Lvl) : "—", colBuy)
+    f_fila_panel(7, "TP3 · " + str.tostring(tp3R) + "R", activa ? f_fmt(tp3Lvl) : "—", colBuy)
     f_fila_panel(8, "EMA " + str.tostring(emaLen), close > emaLine ? "Alcista" : "Bajista", close > emaLine ? colBuy : colSell)
     f_fila_panel(9, "DOL", marketIntent == 1 ? "Arriba · " + f_fmt(dolPrice) : marketIntent == -1 ? "Abajo · " + f_fmt(dolPrice) : "—", marketIntent == 1 ? cDOL_bull : marketIntent == -1 ? cDOL_bear : cTxtSoft)
-    string conf = sigDir == 0 or marketIntent == 0 ? "—" : sigDir == marketIntent ? "A favor del DOL ✔" : "Contra el DOL ⚠"
-    f_fila_panel(10, "Confluencia", conf, sigDir == marketIntent ? colBuy : color.orange)
+    string conf = not activa or marketIntent == 0 ? "—" : sigDir == marketIntent ? "A favor del DOL ✔" : "Contra el DOL ⚠"
+    f_fila_panel(10, "Confluencia", conf, not activa ? cTxtSoft : sigDir == marketIntent ? colBuy : color.orange)
 
 // ==========================================
 // 12. ESCÁNER (TEMPORALIDAD DEL GRÁFICO)
@@ -441,20 +460,20 @@ var table scan = table.new(position.bottom_right, 4, 6, bgcolor = cPanelBg, fram
 f_fila(int r, string sym, float p, int d, int t) =>
     array<string> partes = str.split(sym, ":")
     string nombre = array.get(partes, array.size(partes) - 1)
-    table.cell(scan, 0, r, nombre, text_color = color.white, text_size = size.small, text_halign = text.align_left)
-    table.cell(scan, 1, r, f_fmt(p), text_color = color.white, text_size = size.small, text_halign = text.align_right)
-    table.cell(scan, 2, r, d == 1 ? "▲" : "▼", text_color = d == 1 ? colIaUp : colIaDn, text_size = size.small)
-    table.cell(scan, 3, r, t == 1 ? "▲" : "▼", text_color = t == 1 ? colBuy : colSell, text_size = size.small)
+    table.cell(scan, 0, r, nombre, text_color = color.white, text_size = txtSz, text_halign = text.align_left)
+    table.cell(scan, 1, r, f_fmt(p), text_color = color.white, text_size = txtSz, text_halign = text.align_right)
+    table.cell(scan, 2, r, d == 1 ? "▲" : "▼", text_color = d == 1 ? colIaUp : colIaDn, text_size = txtSz)
+    table.cell(scan, 3, r, t == 1 ? "▲" : "▼", text_color = t == 1 ? colBuy : colSell, text_size = txtSz)
 
 if showScan and barstate.islast
-    table.cell(scan, 0, 0, "ESCÁNER", text_color = color.white, text_size = size.small, text_halign = text.align_left, bgcolor = color.new(#2a2e39, 0))
-    table.cell(scan, 1, 0, f_tfTexto(), text_color = color.white, text_size = size.small, text_halign = text.align_right, bgcolor = color.new(#2a2e39, 0))
+    table.cell(scan, 0, 0, "ESCÁNER", text_color = color.white, text_size = txtSz, text_halign = text.align_left, bgcolor = color.new(#2a2e39, 0))
+    table.cell(scan, 1, 0, f_tfTexto(), text_color = color.white, text_size = txtSz, text_halign = text.align_right, bgcolor = color.new(#2a2e39, 0))
     table.cell(scan, 2, 0, "", bgcolor = color.new(#2a2e39, 0))
     table.cell(scan, 3, 0, "", bgcolor = color.new(#2a2e39, 0))
-    table.cell(scan, 0, 1, "Activo", text_color = cTxtSoft, text_size = size.tiny, text_halign = text.align_left)
-    table.cell(scan, 1, 1, "Precio", text_color = cTxtSoft, text_size = size.tiny, text_halign = text.align_right)
-    table.cell(scan, 2, 1, "IA", text_color = cTxtSoft, text_size = size.tiny)
-    table.cell(scan, 3, 1, "EMA", text_color = cTxtSoft, text_size = size.tiny)
+    table.cell(scan, 0, 1, "Activo", text_color = cTxtSoft, text_size = txtSz2, text_halign = text.align_left)
+    table.cell(scan, 1, 1, "Precio", text_color = cTxtSoft, text_size = txtSz2, text_halign = text.align_right)
+    table.cell(scan, 2, 1, "IA", text_color = cTxtSoft, text_size = txtSz2)
+    table.cell(scan, 3, 1, "EMA", text_color = cTxtSoft, text_size = txtSz2)
     f_fila(2, sym1, p1, d1, t1)
     f_fila(3, sym2, p2, d2, t2)
     f_fila(4, sym3, p3, d3, t3)
