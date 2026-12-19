@@ -588,3 +588,8 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - Minería: 50.892 reglas; 10 al examen, 9 mantienen signo; todas pierden dinero.
 - Operables O1 −0,106 R, O2 −0,087 R (0/4 años), O3 sin operaciones → NINGUNA PASA. DSR 0.
 - 15 desviaciones declaradas (spreads sin revisar en MT5, definiciones abiertas). Código y resultados en investigacion/camino_liquidez/. Pendiente: auditoría de Prado.
+
+## Prueba de humo del motor (19-dic-2026, Aronson-B) — SUPERADA
+- Regla trivial: EURUSD 1H 2018, SMA10×SMA30, SL 20 / TP 40 pips, sin filtros. 198 trades, 33,8 % acierto (empate 2:1 = 33,3 %), bruto +2,04 R, coste 22,02 R (0,111 R/trade), neto −19,98 R.
+- Motor del estudio vs simulador propio desde cero: 198/198 idénticos (179/179 con el filtro 21-24 UTC). Primer y último trade verificados a mano con velas 1m.
+- Observaciones (baja): filtro 21-24 UTC está dentro del simulador (declararlo); coste por noche = 1 spread por cada 21:00 (aprox. conservadora del swap); en O1 sin R fijo, R de largos ≈1,2 pips mayor. Ninguna cambia veredictos.
