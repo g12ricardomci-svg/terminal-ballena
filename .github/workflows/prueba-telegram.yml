@@ -1,0 +1,43 @@
+name: Prueba Telegram
+
+# 🧪 Manda a Telegram UN mensaje de prueba del 🔱 Mapa Divino y otro de 🕯 Vela Mecha (pedido 20-dic-2026:
+# "Prueba si llegan los mensajes al telegram"). Usa el mismo camino que la jefa (enviar + filtro de avisos + sus
+# chats). Los mensajes dicen PRUEBA: son la última señal real de BTC, ya pasada, no para operar. No toca el bot.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy requests ccxt yfinance
+      - name: Enviar mensajes de prueba
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          JEFA_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
+          JEFA_FINBERT: "0"
+        run: |
+          python - <<'PY'
+          import ballena_analista as a, mapa_divino as md, vela_mecha as vm
+          bd = a.bd
+          V = lambda c, tf: bd.solo_cerradas(bd.obtener(c, tf), tf)
+          c = a.registrar("Bitcoin")
+          h1, d15 = V(c, "1h"), V(c, "15m")
+          h4 = h1.resample("4h", label="left", closed="left").agg(
+              {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+          s, _ = md._v7().correr(md.preparar(d15, h4, "15m"), {"spread": 0.0}, guardar_foto=False)
+          cab = "🧪 PRUEBA (no operar) · señal ya pasada de {:%d-%b %H:%M} UTC\n"
+          a.enviar(cab.format(d15.index[s[-1]["barra"]]) + md.mensaje_entrada("Bitcoin", "15m", s[-1], bd.fmt), True)
+          A = vm.analizar(d15, h1, True)
+          t = max(i for i in range(len(d15)) if vm.sesgo(A, i)["sesgo"] != "ESPERAR")
+          a.enviar(cab.format(d15.index[t]) + vm.mensaje("Bitcoin", "15m", vm.sesgo(A, t), bd.fmt), True)
+          print("CHATS:", len(a.chats_jefa()))
+          PY
