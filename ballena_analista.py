@@ -3267,7 +3267,7 @@ def esperar_con_s2(mem, a, seg=300):
 
 
 def ronda_mapa_divino(mem, mandar=True, ahora=None):
-    """🔱 MAPA DIVINO (tradingview/mapa_divino.pine) en los mercados del escáner, 15m y 1H. Reglas en mapa_divino.py."""
+    """🔱 MAPA DIVINO (tradingview/mapa_divino.pine) en los mercados del escáner, 5m, 15m y 1H. Reglas en mapa_divino.py."""
     try:
         import mapa_divino as md
         n = md.ronda(mem, enviar, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
@@ -3284,7 +3284,7 @@ def _familia(m):
 
 
 def ronda_vela_mecha(mem, mandar=True, ahora=None):
-    """🕯 VELA MECHA (tradingview/vela_mecha.pine = 1D Range Pro v4.10) en los mercados del escáner, 15m y 1H."""
+    """🕯 VELA MECHA (tradingview/vela_mecha.pine = 1D Range Pro v4.10) en los mercados del escáner, 5m, 15m y 1H."""
     try:
         import vela_mecha as vm
         n = vm.ronda(mem, enviar, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), ESCANER_MERCADOS,

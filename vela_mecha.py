@@ -20,8 +20,8 @@ import numpy as np
 import pandas as pd
 
 ACTIVO = True
-TFS = ["15m", "1h"]
-TF_MIN = {"15m": 15, "1h": 60}
+TFS = ["5m", "15m", "1h"]                # 20-dic: "en 5M, 15M y una hora"
+TF_MIN = {"5m": 5, "15m": 15, "1h": 60}
 CLAVE = "vela_mecha"
 ETIQUETA = "🕯 VELA MECHA"
 
