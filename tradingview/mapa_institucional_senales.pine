@@ -2,7 +2,7 @@
 indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v7.1", shorttitle = "Mapa Jefa v7.1", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 150)
 
 // =====================================================================
-// v7.1 (20-dic-2026) — 8 FILTROS DE LOS LIBROS (revisión visual 4/10, decididos
+// v7.1 (20-dic-2026, rev. avisos inline) — 8 FILTROS DE LOS LIBROS (revisión visual 4/10, decididos
 //  ANTES de ver números; grupo "05 - FILTROS v7.1", se pueden apagar):
 //   1) Barrido OBLIGATORIO a favor en las últimas 20 velas (Wyckoff, ICT)
 //   2) TP1 solo en liquidez real; TP entre 0.8R y 5R; huecos con +1R topado a 5R (Brooks)
@@ -64,32 +64,32 @@ int   projBars = autoTF ? autoProj : projBarsIn
 // 2. COLORES
 // ==========================================
 string grpBSL = "🎨 Colores Buy-Side Liquidity (BSL)"
-color cEQH_bg   = input.color(color.new(#ff1744, 75), "EQH - Fondo", inline = "eqh", group = grpBSL)
-color cEQH_bd   = input.color(#ff1744, "Borde", inline = "eqh", group = grpBSL)
-color cBSLi_bg  = input.color(color.new(#ff9100, 80), "BSL Institucional - Fondo", inline = "bsli", group = grpBSL)
-color cBSLi_bd  = input.color(#ff9100, "Borde", inline = "bsli", group = grpBSL)
-color cBSL_bg   = input.color(color.new(#78909c, 88), "BSL Normal - Fondo", inline = "bsl", group = grpBSL)
-color cBSL_bd   = input.color(color.new(#78909c, 40), "Borde", inline = "bsl", group = grpBSL)
+color cEQH_bg   = input.color(color.new(#ff1744, 75), "EQH (fondo / borde)", inline = "eqh", group = grpBSL)
+color cEQH_bd   = input.color(#ff1744, "", inline = "eqh", group = grpBSL)
+color cBSLi_bg  = input.color(color.new(#ff9100, 80), "BSL Institucional (fondo / borde)", inline = "bsli", group = grpBSL)
+color cBSLi_bd  = input.color(#ff9100, "", inline = "bsli", group = grpBSL)
+color cBSL_bg   = input.color(color.new(#78909c, 88), "BSL Normal (fondo / borde)", inline = "bsl", group = grpBSL)
+color cBSL_bd   = input.color(color.new(#78909c, 40), "", inline = "bsl", group = grpBSL)
 
 string grpSSL = "🎨 Colores Sell-Side Liquidity (SSL)"
-color cEQL_bg   = input.color(color.new(#00e676, 75), "EQL - Fondo", inline = "eql", group = grpSSL)
-color cEQL_bd   = input.color(#00e676, "Borde", inline = "eql", group = grpSSL)
-color cSSLi_bg  = input.color(color.new(#00b0ff, 80), "SSL Institucional - Fondo", inline = "ssli", group = grpSSL)
-color cSSLi_bd  = input.color(#00b0ff, "Borde", inline = "ssli", group = grpSSL)
-color cSSL_bg   = input.color(color.new(#78909c, 88), "SSL Normal - Fondo", inline = "ssl", group = grpSSL)
-color cSSL_bd   = input.color(color.new(#78909c, 40), "Borde", inline = "ssl", group = grpSSL)
+color cEQL_bg   = input.color(color.new(#00e676, 75), "EQL (fondo / borde)", inline = "eql", group = grpSSL)
+color cEQL_bd   = input.color(#00e676, "", inline = "eql", group = grpSSL)
+color cSSLi_bg  = input.color(color.new(#00b0ff, 80), "SSL Institucional (fondo / borde)", inline = "ssli", group = grpSSL)
+color cSSLi_bd  = input.color(#00b0ff, "", inline = "ssli", group = grpSSL)
+color cSSL_bg   = input.color(color.new(#78909c, 88), "SSL Normal (fondo / borde)", inline = "ssl", group = grpSSL)
+color cSSL_bd   = input.color(color.new(#78909c, 40), "", inline = "ssl", group = grpSSL)
 
 string grpFVG = "🎨 Colores FVG y DOL"
-color cFVG_bull_bg = input.color(color.new(#00e676, 88), "FVG Alcista - Fondo", inline = "fvgb", group = grpFVG)
-color cFVG_bull_bd = input.color(color.new(#00e676, 55), "Borde", inline = "fvgb", group = grpFVG)
-color cFVG_bear_bg = input.color(color.new(#ff1744, 88), "FVG Bajista - Fondo", inline = "fvgs", group = grpFVG)
-color cFVG_bear_bd = input.color(color.new(#ff1744, 55), "Borde", inline = "fvgs", group = grpFVG)
-color cDOL_bull    = input.color(#00e676, "DOL Alcista", inline = "dol", group = grpFVG)
-color cDOL_bear    = input.color(#ff1744, "DOL Bajista", inline = "dol", group = grpFVG)
+color cFVG_bull_bg = input.color(color.new(#00e676, 88), "FVG Alcista (fondo / borde)", inline = "fvgb", group = grpFVG)
+color cFVG_bull_bd = input.color(color.new(#00e676, 55), "", inline = "fvgb", group = grpFVG)
+color cFVG_bear_bg = input.color(color.new(#ff1744, 88), "FVG Bajista (fondo / borde)", inline = "fvgs", group = grpFVG)
+color cFVG_bear_bd = input.color(color.new(#ff1744, 55), "", inline = "fvgs", group = grpFVG)
+color cDOL_bull    = input.color(#00e676, "DOL (alcista / bajista)", inline = "dol", group = grpFVG)
+color cDOL_bear    = input.color(#ff1744, "", inline = "dol", group = grpFVG)
 
 string grpSweep = "🎨 Liquidez tomada y textos"
-color cTaken_bg  = input.color(color.new(color.gray, 94), "Tomada - Fondo", inline = "tkn", group = grpSweep)
-color cTaken_bd  = input.color(color.new(color.gray, 80), "Borde", inline = "tkn", group = grpSweep)
+color cTaken_bg  = input.color(color.new(color.gray, 94), "Tomada (fondo / borde)", inline = "tkn", group = grpSweep)
+color cTaken_bd  = input.color(color.new(color.gray, 80), "", inline = "tkn", group = grpSweep)
 color cBox_txt   = input.color(color.new(color.white, 20), "Texto de las cajas", group = grpSweep)
 
 // ==========================================
@@ -147,11 +147,11 @@ string sym3 = input.symbol("BINANCE:ETHUSDT", "Símbolo 3", group = grpScan)
 string sym4 = input.symbol("FX:EURUSD", "Símbolo 4", group = grpScan)
 
 string grpSigCol = "🎨 Colores de señales"
-color colIaUp = input.color(#00bcd4, "Filtro IA - alcista", inline = "ia", group = grpSigCol)
-color colIaDn = input.color(#e040fb, "bajista", inline = "ia", group = grpSigCol)
+color colIaUp = input.color(#00bcd4, "Filtro IA (alcista / bajista)", inline = "ia", group = grpSigCol)
+color colIaDn = input.color(#e040fb, "", inline = "ia", group = grpSigCol)
 color colEma  = input.color(#ff9800, "EMA", group = grpSigCol)
-color colBuy  = input.color(#26a69a, "BUY", inline = "bs", group = grpSigCol)
-color colSell = input.color(#ef5350, "SELL", inline = "bs", group = grpSigCol)
+color colBuy  = input.color(#26a69a, "BUY / SELL", inline = "bs", group = grpSigCol)
+color colSell = input.color(#ef5350, "", inline = "bs", group = grpSigCol)
 
 color cPanelBg  = color.new(#0e1117, 8)
 color cPanelBd  = color.new(#363a45, 0)
