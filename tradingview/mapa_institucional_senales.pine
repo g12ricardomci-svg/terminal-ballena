@@ -1,7 +1,17 @@
 //@version=6
-indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v7.0", shorttitle = "Mapa Jefa v7.0", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 150)
+indicator("Mapa Institucional: Liquidez, Intención (DOL) y Señales v7.1", shorttitle = "Mapa Jefa v7.1", overlay = true, max_boxes_count = 200, max_lines_count = 100, max_labels_count = 150)
 
 // =====================================================================
+// v7.1 (20-dic-2026) — 8 FILTROS DE LOS LIBROS (revisión visual 4/10, decididos
+//  ANTES de ver números; grupo "05 - FILTROS v7.1", se pueden apagar):
+//   1) Barrido OBLIGATORIO a favor en las últimas 20 velas (Wyckoff, ICT)
+//   2) TP1 solo en liquidez real; TP entre 0.8R y 5R; huecos con +1R topado a 5R (Brooks)
+//   3) Vela señal cierra en su tercio extremo (Nison, Brooks)
+//   4) Premium/descuento: BUY bajo la mitad del rango de 50 velas, SELL encima (ICT)
+//   5) No entrar tras 2 velas fuertes (cuerpo >= 0.8 ATR) en contra (Brooks)
+//   6) Riesgo >= 8 x spread (Tharp) — pon tu spread en el input; 0 = no se usa
+//   7) Sin señales con la vela cerrando viernes >= 16:00 UTC
+//   8) Solo Londres (07-10 UTC) y Nueva York (12-15 UTC), por el cierre de la vela
 // v7.0 (19-dic-2026) — SEÑAL DE CONFLUENCIA con todo el mapa:
 //  GATILLO (obligatorio): el precio vuelve a un FVG vivo a favor y cierra con
 //    vela a favor sin rellenarlo (retesteo / mitigación).
@@ -99,6 +109,12 @@ int  fastLen      = input.int(13, "Periodo rápido", minval = 1, group = grpSig)
 int  slowLen      = input.int(200, "Periodo lento", minval = 2, group = grpSig)
 int  sensFast     = input.int(8, "Sensibilidad rápida", minval = 1, group = grpSig)
 int  sensSlow     = input.int(2, "Sensibilidad lenta", minval = 1, group = grpSig)
+
+string grpV71 = "05 - FILTROS v7.1 (libros)"
+bool  v71      = input.bool(true, "Activar filtros v7.1", group = grpV71)
+float maxTpR   = input.float(5.0, "TP máximo (R)", step = 0.5, minval = 1.0, group = grpV71)
+float spreadIn = input.float(0.0, "Spread típico (en precio, 0 = no usar)", step = 0.00001, minval = 0.0, group = grpV71)
+bool  useKZ    = input.bool(true, "Solo Londres 07-10 y Nueva York 12-15 UTC", group = grpV71)
 
 string grpTrend = "02 - TENDENCIA"
 bool useEma  = input.bool(true, "Activar filtro EMA (modo cruce)", group = grpTrend)
@@ -364,19 +380,22 @@ f_ck(bool c) =>
 plot(showTrend ? fastLine : na, "Filtro IA ORO", color = fastLine > slowLine ? colIaUp : colIaDn, linewidth = 2)
 plot(showEma ? emaLine : na, "EMA 144", color = colEma, linewidth = 2)
 
-// TP por escalera de liquidez: 3 niveles a >= 0.8R; si faltan, +1R
+// TP por escalera de liquidez: niveles a >= 0.8R (v7.1: y <= maxTpR); si faltan, +1R (v7.1: topado)
 f_tps(int dir, float entry, float risk) =>
+    float capR = v71 ? maxTpR : 1e9
     array<float> cand = array.new<float>()
     array<float> src = dir == 1 ? activeBSL : activeSSL
     for lvl in src
-        if dir * (lvl - entry) / risk >= 0.8
+        float rr = dir * (lvl - entry) / risk
+        if rr >= 0.8 and rr <= capR
             array.push(cand, lvl)
     array.sort(cand, dir == 1 ? order.ascending : order.descending)
     int n = array.size(cand)
+    float tope = entry + dir * risk * capR
     float a1 = n > 0 ? array.get(cand, 0) : entry + dir * risk * tp1R
-    float a2 = n > 1 ? array.get(cand, 1) : a1 + dir * risk
-    float a3 = n > 2 ? array.get(cand, 2) : a2 + dir * risk
-    [a1, a2, a3, n > 0 ? "LIQ" : "R", n > 1 ? "LIQ" : "R", n > 2 ? "LIQ" : "R"]
+    float a2 = n > 1 ? array.get(cand, 1) : (dir == 1 ? math.min(a1 + risk, tope) : math.max(a1 - risk, tope))
+    float a3 = n > 2 ? array.get(cand, 2) : (dir == 1 ? math.min(a2 + risk, tope) : math.max(a2 - risk, tope))
+    [a1, a2, a3, n > 0 ? "LIQ" : "R", n > 1 ? "LIQ" : "R", n > 2 ? "LIQ" : "R", n]
 
 float riskL = atrVal
 float riskS = atrVal
@@ -385,8 +404,25 @@ if not na(bullZoneBot)
 if not na(bearZoneTop)
     riskS := math.max((math.max(bearZoneTop, high) + 0.1 * atrVal) - close, minRiskAtr * atrVal)
 
-[l1, l2, l3, ls1, ls2, ls3] = f_tps(1, close, riskL)
-[s1, s2, s3, ss1, ss2, ss3] = f_tps(-1, close, riskS)
+[l1, l2, l3, ls1, ls2, ls3, nLiqL] = f_tps(1, close, riskL)
+[s1, s2, s3, ss1, ss2, ss3, nLiqS] = f_tps(-1, close, riskS)
+
+// Filtros v7.1 (libros)
+float rngV   = high - low
+bool  velaL  = rngV > 0 and close >= low + rngV * 2.0 / 3.0
+bool  velaS  = rngV > 0 and close <= high - rngV * 2.0 / 3.0
+float midPD  = (ta.highest(high, 50) + ta.lowest(low, 50)) / 2
+bool  zonaL  = close <= midPD
+bool  zonaS  = close >= midPD
+bool  dosContraL = close[1] < open[1] and close[2] < open[2] and math.abs(close[1] - open[1]) >= 0.8 * atrVal and math.abs(close[2] - open[2]) >= 0.8 * atrVal
+bool  dosContraS = close[1] > open[1] and close[2] > open[2] and math.abs(close[1] - open[1]) >= 0.8 * atrVal and math.abs(close[2] - open[2]) >= 0.8 * atrVal
+bool  sprL   = spreadIn <= 0 or riskL >= 8 * spreadIn
+bool  sprS   = spreadIn <= 0 or riskS >= 8 * spreadIn
+int   minsC  = hour(time_close, "UTC") * 60 + minute(time_close, "UTC")
+bool  viernesTarde = dayofweek(time_close, "UTC") == dayofweek.friday and minsC >= 960
+bool  enKZ   = not useKZ or (minsC > 420 and minsC <= 600) or (minsC > 720 and minsC <= 900)
+bool  okV71L = not v71 or (sweepUpOk and nLiqL > 0 and velaL and zonaL and not dosContraL and sprL and not viernesTarde and enKZ)
+bool  okV71S = not v71 or (sweepDnOk and nLiqS > 0 and velaS and zonaS and not dosContraS and sprS and not viernesTarde and enKZ)
 
 // ==========================================
 // 9. ESTADO DE LA OPERACIÓN
@@ -440,8 +476,8 @@ if sigDir != 0 and not cerrada and bar_index > sigBar
 // ==========================================
 bool libre = not oneAtATime or sigDir == 0 or cerrada
 
-bool confBuy  = modoConf and libre and not na(bullZoneBot) and scoreL >= minScore and (l3 - close) / riskL >= minRR
-bool confSell = modoConf and libre and not na(bearZoneTop) and scoreS >= minScore and (close - s3) / riskS >= minRR
+bool confBuy  = modoConf and libre and not na(bullZoneBot) and scoreL >= minScore and (l3 - close) / riskL >= minRR and okV71L
+bool confSell = modoConf and libre and not na(bearZoneTop) and scoreS >= minScore and (close - s3) / riskS >= minRR and okV71S
 
 bool trendUp   = not useEma or close > emaLine
 bool trendDown = not useEma or close < emaLine
@@ -549,7 +585,7 @@ f_tfTexto() =>
     tfMin < 60 ? str.tostring(tfMin, "#") + "m" : tfMin < 1440 ? str.tostring(tfMin / 60, "#") + "H" : tfMin < 10080 ? "D" : tfMin < 40320 ? "W" : "M"
 
 string pPos = panelPos == "Arriba izquierda" ? position.top_left : panelPos == "Abajo izquierda" ? position.bottom_left : position.top_right
-var table panel = table.new(pPos, 2, 14, bgcolor = cPanelBg, frame_color = cPanelBd, frame_width = 1, border_width = 0)
+var table panel = table.new(pPos, 2, 16, bgcolor = cPanelBg, frame_color = cPanelBd, frame_width = 1, border_width = 0)
 
 f_fila_panel(int r, string k, string v, color cv) =>
     table.cell(panel, 0, r, k, text_color = cTxtSoft, text_size = txtSz, text_halign = text.align_left)
@@ -583,6 +619,9 @@ if showPanel and barstate.islast
     f_fila_panel(12, "DOL (FVG " + str.tostring(nUp) + "▲/" + str.tostring(nDn) + "▼)", marketIntent == 1 ? "Arriba · " + f_fmt(dolPrice) : marketIntent == -1 ? "Abajo · " + f_fmt(dolPrice) : "—", marketIntent == 1 ? cDOL_bull : marketIntent == -1 ? cDOL_bear : cTxtSoft)
     string conf = not activa or marketIntent == 0 ? "—" : sigDir == marketIntent ? "A favor del DOL ✔" : "Contra el DOL ⚠"
     f_fila_panel(13, "Señal vs DOL", conf, not activa ? cTxtSoft : sigDir == marketIntent ? colBuy : color.orange)
+    string kzTxt = f_ck(not viernesTarde) + " " + f_ck(enKZ)
+    f_fila_panel(14, "v7.1 ▲ Bar·TP·Vela·Zona·2v·Spr·Vie·Hora", v71 ? f_ck(sweepUpOk) + " " + f_ck(nLiqL > 0) + " " + f_ck(velaL) + " " + f_ck(zonaL) + " " + f_ck(not dosContraL) + " " + f_ck(sprL) + " " + kzTxt : "apagado", colBuy)
+    f_fila_panel(15, "v7.1 ▼ Bar·TP·Vela·Zona·2v·Spr·Vie·Hora", v71 ? f_ck(sweepDnOk) + " " + f_ck(nLiqS > 0) + " " + f_ck(velaS) + " " + f_ck(zonaS) + " " + f_ck(not dosContraS) + " " + f_ck(sprS) + " " + kzTxt : "apagado", colSell)
 
 // ==========================================
 // 13. ESCÁNER (TEMPORALIDAD DEL GRÁFICO)
