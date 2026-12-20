@@ -2534,6 +2534,8 @@ AVISOS_PERMITIDOS = ("WILLIAMS %R",)
 AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("MAPA DIVINO",)
 # 🕯 20-dic-2026: "Y este también móntalo a la jefa … se va a llamar vela mecha" → VELA MECHA (vela_mecha.py).
 AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("VELA MECHA",)
+# 🪤 20-dic-2026: "lo incrustas en la jefa y lo llamas la trampa y que me envíes mensajes al Telegram" → LA TRAMPA.
+AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("LA TRAMPA",)
 
 
 def aviso_permitido(msg):
@@ -3296,6 +3298,19 @@ def ronda_vela_mecha(mem, mandar=True, ahora=None):
         print(f"  ! 🕯 Vela Mecha: {e}", flush=True)
 
 
+def ronda_la_trampa(mem, mandar=True, ahora=None):
+    """🪤 LA TRAMPA (la_trampa.py / tradingview/la_trampa.pine): entra después de la cacería de stops. 12 mercados, 5m/15m/1H."""
+    try:
+        import la_trampa as lt
+        n = lt.ronda(mem, enviar, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), ESCANER_MERCADOS,
+                     _familia, fmt=bd.fmt, abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
+        if n:
+            print(f"  -> 🪤 La Trampa: {n} aviso(s)", flush=True)
+            mem.guardar()
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! 🪤 La Trampa: {e}", flush=True)
+
+
 def correr_jefa(a):
     mem = Memoria(a.estado)
     preparar_riki(a.estado_riki)
@@ -3323,6 +3338,7 @@ def correr_jefa(a):
             ronda_estrella(mem, a.enviar)                     # ⭐ COMBO: SÍ llega
             ronda_mapa_divino(mem, a.enviar)                  # 🔱 MAPA DIVINO: SÍ llega (pedido 20-dic-2026)
             ronda_vela_mecha(mem, a.enviar)                   # 🕯 VELA MECHA: SÍ llega (pedido 20-dic-2026)
+            ronda_la_trampa(mem, a.enviar)                    # 🪤 LA TRAMPA: SÍ llega (pedido 20-dic-2026)
             ronda_oro(mem, a.enviar and ORO_AVISOS)
             ronda_brujula(mem, a.enviar and BRUJULA_AVISOS)   # 🔕 se calcula en silencio (no paso el examen como entrada)
             ronda_crt(mem, a.enviar and CRT_AVISOS)           # 🐋🔬 Ballena Escáner: CRT + naturaleza (SÍ llega)

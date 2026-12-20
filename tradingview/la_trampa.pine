@@ -1,0 +1,255 @@
+//@version=6
+// 🪤 LA TRAMPA v1.0 — entra DESPUÉS de la cacería de stops, del lado del cazador.
+// Misma lógica que la_trampa.py (la jefa en Telegram).
+// Montones de stops: máx/mín de AYER, máx/mín de la SEMANA PASADA y TECHOS/SUELOS IGUALES (2 pivotes sin tocar a < 0,1 ATR).
+// Cacería: la vela mete la mecha más allá de un montón intacto y CIERRA de vuelta dentro.
+//   Arriba → cazaron stops de compra → SHORT.  Abajo → cazaron stops de venta → LONG.
+// Plan: entrada al cierre · SL detrás de la mecha + colchón (fuera de otros montones) · TP1 = 1R · TP2 antes del montón contrario.
+// Sin validar con dinero. Lote mínimo.
+indicator("La Trampa v1.0", shorttitle = "La Trampa", overlay = true, max_lines_count = 300, max_labels_count = 200)
+
+// ─── Entradas
+piv       = input.int(5, "Pivote izq/der", minval = 2)
+eqTol     = input.float(0.10, "Techos/suelos iguales: tolerancia (x ATR)", minval = 0.01, step = 0.01)
+slBuf     = input.float(0.30, "Colchón del SL detrás de la mecha (x ATR)", minval = 0.0, step = 0.05)
+tpBuf     = input.float(0.10, "TP2 antes del montón contrario (x ATR)", minval = 0.0, step = 0.05)
+minRR     = input.float(1.5, "R:R mínimo hasta el montón contrario", minval = 0.5, step = 0.1)
+maxPiv    = input.int(30, "Pivotes guardados por lado", minval = 5)
+verMont   = input.bool(true, "Dibujar montones de stops")
+verPlan   = input.bool(true, "Dibujar plan (entrada, SL, TP1, TP2)")
+largoPlan = input.int(20, "Largo de las líneas del plan (velas)", minval = 5, maxval = 400)
+
+colArr = color.new(color.red, 0)
+colAba = color.new(color.teal, 0)
+
+atr = ta.atr(14)
+
+// ─── Montones del día y de la semana anteriores
+[pdh, pdl] = request.security(syminfo.tickerid, "D", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+[pwh, pwl] = request.security(syminfo.tickerid, "W", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+
+// extremos del día/semana en curso ANTES de esta vela (para saber si el montón sigue intacto)
+var float dHi = na
+var float dLo = na
+var float wHi = na
+var float wLo = na
+if timeframe.change("D")
+    dHi := na
+    dLo := na
+if timeframe.change("W")
+    wHi := na
+    wLo := na
+
+bool pdhOk = not na(pdh) and (na(dHi) or dHi < pdh)
+bool pdlOk = not na(pdl) and (na(dLo) or dLo > pdl)
+bool pwhOk = not na(pwh) and (na(wHi) or wHi < pwh)
+bool pwlOk = not na(pwl) and (na(wLo) or wLo > pwl)
+
+// pivotes sin tocar y techos/suelos iguales vivos
+var array<float> pivH = array.new<float>()
+var array<float> pivL = array.new<float>()
+var array<float> eqH  = array.new<float>()
+var array<float> eqL  = array.new<float>()
+
+f_nom(int typ, bool arriba) =>
+    typ == 3 ? (arriba ? "máx. semana pasada" : "mín. semana pasada") : typ == 2 ? (arriba ? "máx. de ayer" : "mín. de ayer") : (arriba ? "techos iguales" : "suelos iguales")
+
+// ─── 1) ¿Cazaron un montón en esta vela?  (fuerza: semana 3 > ayer 2 > iguales 1)
+float upLvl = na
+int   upTyp = 0
+float dnLvl = na
+int   dnTyp = 0
+if not na(atr)
+    if pwhOk and high > pwh and close < pwh
+        upLvl := pwh
+        upTyp := 3
+    if upTyp < 2 and pdhOk and high > pdh and close < pdh
+        upLvl := pdh
+        upTyp := 2
+    if upTyp == 0
+        for x in eqH
+            if high > x and close < x and (na(upLvl) or x > upLvl)
+                upLvl := x
+                upTyp := 1
+    if pwlOk and low < pwl and close > pwl
+        dnLvl := pwl
+        dnTyp := 3
+    if dnTyp < 2 and pdlOk and low < pdl and close > pdl
+        dnLvl := pdl
+        dnTyp := 2
+    if dnTyp == 0
+        for x in eqL
+            if low < x and close > x and (na(dnLvl) or x < dnLvl)
+                dnLvl := x
+                dnTyp := 1
+
+// ─── 2) Plan SHORT (cazaron stops de compra arriba)
+bool  sigS  = false
+float sSL   = na
+float sTP1  = na
+float sTP2  = na
+float sDest = na
+int   sDTyp = 0
+if upTyp > 0
+    float e  = close
+    float sl = high + slBuf * atr
+    if pdhOk and pdh > high and math.abs(pdh - sl) <= slBuf * atr
+        sl := pdh + slBuf * atr
+    if pwhOk and pwh > high and math.abs(pwh - sl) <= slBuf * atr
+        sl := pwh + slBuf * atr
+    for x in eqH
+        if x > high and math.abs(x - sl) <= slBuf * atr
+            sl := x + slBuf * atr
+    float r = sl - e
+    float best = na
+    int   bTyp = 0
+    if r > 0
+        if pdlOk and pdl < e and (e - (pdl + tpBuf * atr)) / r >= minRR
+            best := pdl
+            bTyp := 2
+        if pwlOk and pwl < e and (e - (pwl + tpBuf * atr)) / r >= minRR and (na(best) or pwl > best)
+            best := pwl
+            bTyp := 3
+        for x in eqL
+            if x < e and (e - (x + tpBuf * atr)) / r >= minRR and (na(best) or x > best)
+                best := x
+                bTyp := 1
+    if not na(best)
+        sigS  := true
+        sSL   := sl
+        sTP1  := e - r
+        sTP2  := best + tpBuf * atr
+        sDest := best
+        sDTyp := bTyp
+
+// ─── 3) Plan LONG (cazaron stops de venta abajo)
+bool  sigL  = false
+float lSL   = na
+float lTP1  = na
+float lTP2  = na
+float lDest = na
+int   lDTyp = 0
+if dnTyp > 0
+    float e  = close
+    float sl = low - slBuf * atr
+    if pdlOk and pdl < low and math.abs(pdl - sl) <= slBuf * atr
+        sl := pdl - slBuf * atr
+    if pwlOk and pwl < low and math.abs(pwl - sl) <= slBuf * atr
+        sl := pwl - slBuf * atr
+    for x in eqL
+        if x < low and math.abs(x - sl) <= slBuf * atr
+            sl := x - slBuf * atr
+    float r = e - sl
+    float best = na
+    int   bTyp = 0
+    if r > 0
+        if pdhOk and pdh > e and ((pdh - tpBuf * atr) - e) / r >= minRR
+            best := pdh
+            bTyp := 2
+        if pwhOk and pwh > e and ((pwh - tpBuf * atr) - e) / r >= minRR and (na(best) or pwh < best)
+            best := pwh
+            bTyp := 3
+        for x in eqH
+            if x > e and ((x - tpBuf * atr) - e) / r >= minRR and (na(best) or x < best)
+                best := x
+                bTyp := 1
+    if not na(best)
+        sigL  := true
+        lSL   := sl
+        lTP1  := e + r
+        lTP2  := best - tpBuf * atr
+        lDest := best
+        lDTyp := bTyp
+
+// ─── 4) Dibujo del plan
+if sigS and verPlan
+    label.new(bar_index, high, "🪤 SHORT\nCazaron stops sobre " + f_nom(upTyp, true), style = label.style_label_down, color = colArr, textcolor = color.white, size = size.small)
+    line.new(bar_index, close, bar_index + largoPlan, close, color = color.gray, width = 1)
+    line.new(bar_index, sSL, bar_index + largoPlan, sSL, color = color.red, style = line.style_dashed, width = 1)
+    line.new(bar_index, sTP1, bar_index + largoPlan, sTP1, color = color.lime, style = line.style_dotted, width = 1)
+    line.new(bar_index, sTP2, bar_index + largoPlan, sTP2, color = color.green, width = 2)
+if sigL and verPlan
+    label.new(bar_index, low, "🪤 LONG\nCazaron stops bajo " + f_nom(dnTyp, false), style = label.style_label_up, color = colAba, textcolor = color.white, size = size.small)
+    line.new(bar_index, close, bar_index + largoPlan, close, color = color.gray, width = 1)
+    line.new(bar_index, lSL, bar_index + largoPlan, lSL, color = color.red, style = line.style_dashed, width = 1)
+    line.new(bar_index, lTP1, bar_index + largoPlan, lTP1, color = color.lime, style = line.style_dotted, width = 1)
+    line.new(bar_index, lTP2, bar_index + largoPlan, lTP2, color = color.green, width = 2)
+
+// ─── 5) Alertas (al cierre de la vela)
+if sigS
+    alert("🪤 LA TRAMPA SHORT " + syminfo.ticker + " · cazaron stops sobre " + f_nom(upTyp, true) + " " + str.tostring(upLvl, format.mintick) + " · entrada " + str.tostring(close, format.mintick) + " · SL " + str.tostring(sSL, format.mintick) + " · TP1 " + str.tostring(sTP1, format.mintick) + " · TP2 " + str.tostring(sTP2, format.mintick) + " (antes de " + f_nom(sDTyp, false) + ")", alert.freq_once_per_bar_close)
+if sigL
+    alert("🪤 LA TRAMPA LONG " + syminfo.ticker + " · cazaron stops bajo " + f_nom(dnTyp, false) + " " + str.tostring(dnLvl, format.mintick) + " · entrada " + str.tostring(close, format.mintick) + " · SL " + str.tostring(lSL, format.mintick) + " · TP1 " + str.tostring(lTP1, format.mintick) + " · TP2 " + str.tostring(lTP2, format.mintick) + " (antes de " + f_nom(lDTyp, true) + ")", alert.freq_once_per_bar_close)
+alertcondition(sigS, "La Trampa SHORT", "🪤 LA TRAMPA: cazaron stops de compra → SHORT")
+alertcondition(sigL, "La Trampa LONG", "🪤 LA TRAMPA: cazaron stops de venta → LONG")
+
+// ─── 6) La vela consume montones (los tocados ya no tienen stops)
+if array.size(pivH) > 0
+    for i = array.size(pivH) - 1 to 0
+        if high > array.get(pivH, i)
+            array.remove(pivH, i)
+if array.size(eqH) > 0
+    for i = array.size(eqH) - 1 to 0
+        if high > array.get(eqH, i)
+            array.remove(eqH, i)
+if array.size(pivL) > 0
+    for i = array.size(pivL) - 1 to 0
+        if low < array.get(pivL, i)
+            array.remove(pivL, i)
+if array.size(eqL) > 0
+    for i = array.size(eqL) - 1 to 0
+        if low < array.get(eqL, i)
+            array.remove(eqL, i)
+
+dHi := na(dHi) ? high : math.max(dHi, high)
+dLo := na(dLo) ? low : math.min(dLo, low)
+wHi := na(wHi) ? high : math.max(wHi, high)
+wLo := na(wLo) ? low : math.min(wLo, low)
+
+// ─── 7) Pivotes nuevos → techos/suelos iguales
+ph = ta.pivothigh(high, piv, piv)
+pl = ta.pivotlow(low, piv, piv)
+if not na(ph) and not na(atr)
+    bool hecho = false
+    if array.size(pivH) > 0
+        for i = 0 to array.size(pivH) - 1
+            float p = array.get(pivH, i)
+            if math.abs(p - ph) <= eqTol * atr
+                array.push(eqH, math.max(p, ph))
+                array.remove(pivH, i)
+                hecho := true
+                break
+    if not hecho
+        array.push(pivH, ph)
+    if array.size(pivH) > maxPiv
+        array.shift(pivH)
+if not na(pl) and not na(atr)
+    bool hecho = false
+    if array.size(pivL) > 0
+        for i = 0 to array.size(pivL) - 1
+            float p = array.get(pivL, i)
+            if math.abs(p - pl) <= eqTol * atr
+                array.push(eqL, math.min(p, pl))
+                array.remove(pivL, i)
+                hecho := true
+                break
+    if not hecho
+        array.push(pivL, pl)
+    if array.size(pivL) > maxPiv
+        array.shift(pivL)
+
+// ─── 8) Montones de stops en el gráfico (rojo = stops de compra arriba, verde = stops de venta abajo)
+plot(verMont and pdhOk ? pdh : na, "Máx. de ayer (stops de compra)", color = colArr, style = plot.style_linebr, linewidth = 1)
+plot(verMont and pdlOk ? pdl : na, "Mín. de ayer (stops de venta)", color = colAba, style = plot.style_linebr, linewidth = 1)
+plot(verMont and pwhOk ? pwh : na, "Máx. semana pasada (stops de compra)", color = colArr, style = plot.style_linebr, linewidth = 2)
+plot(verMont and pwlOk ? pwl : na, "Mín. semana pasada (stops de venta)", color = colAba, style = plot.style_linebr, linewidth = 2)
+
+var array<line> eqLines = array.new<line>()
+if barstate.islast and verMont
+    for l in eqLines
+        line.delete(l)
+    array.clear(eqLines)
+    for x in eqH
+        array.push(eqLines, line.new(bar_index - 30, x, bar_index + 10, x, color = colArr, style = line.style_dotted, width = 2))
+    for x in eqL
+        array.push(eqLines, line.new(bar_index - 30, x, bar_index + 10, x, color = colAba, style = line.style_dotted, width = 2))
