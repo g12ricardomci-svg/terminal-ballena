@@ -3,7 +3,9 @@
  - pivotes con ventanas rodantes de pandas;
  - cada FVG lleva precalculada su vela de relleno y cada zona de liquidez su vela de toma (búsqueda hacia delante en
    bloque); luego un recorrido por eventos aplica los topes (6 FVG, 12 zonas por lado), los barridos y las señales.
-Solo usa de comun.py la carga 1m y las velas del gráfico (mismos datos, otra lógica)."""
+Solo usa de comun.py la carga 1m y las velas del gráfico (mismos datos, otra lógica).
+v7.1 (20-dic-2026): correr_b(..., v71=True) añade los 8 filtros con otra lógica (filtros71_b vectorizado con pandas,
+escalera71_b en unidades de R). De comun.py solo toma además la tabla de spreads (dato, no lógica)."""
 import numpy as np
 import pandas as pd
 from comun import clave_dia
@@ -75,7 +77,59 @@ def primer_desde(cond_fn, starts, N):
     return out
 
 
-def correr_b(d, m, V, desde_barra=1000):
+def filtros71_b(V, m, atr):
+    """v7.1, port B: los filtros que no dependen del riesgo ni de la liquidez, vectorizados con pandas.
+    Devuelve dict de arrays booleanos por vela (L = compra, S = venta)."""
+    O, H, L, C = (pd.Series(np.asarray(V[k], float)) for k in ("O", "H", "L", "C"))
+    rg = H - L
+    f = {}
+    f["velaL"] = ((rg > 0) & (C - L >= rg * 2.0 / 3.0)).values          # cierre en el tercio alto
+    f["velaS"] = ((rg > 0) & (H - C >= rg * 2.0 / 3.0)).values          # cierre en el tercio bajo
+    mid = (H.rolling(50).max() + L.rolling(50).min()) / 2.0
+    f["zonaL"] = (C <= mid).values                                       # nan -> False
+    f["zonaS"] = (C >= mid).values
+    cuerpo = (C - O)
+    fuerte = cuerpo.abs()
+    a = pd.Series(atr)
+    baj1 = (cuerpo.shift(1) < 0) & (fuerte.shift(1) >= 0.8 * a)
+    baj2 = (cuerpo.shift(2) < 0) & (fuerte.shift(2) >= 0.8 * a)
+    alc1 = (cuerpo.shift(1) > 0) & (fuerte.shift(1) >= 0.8 * a)
+    alc2 = (cuerpo.shift(2) > 0) & (fuerte.shift(2) >= 0.8 * a)
+    f["dosL"] = (baj1 & baj2).values
+    f["dosS"] = (alc1 & alc2).values
+    tc = pd.to_datetime(np.asarray(V["fin"], np.int64) * 60, unit="s")
+    mins = tc.hour.values * 60 + tc.minute.values
+    f["vie"] = (tc.dayofweek.values == 4) & (mins >= 16 * 60)
+    f["kz"] = ((mins > 7 * 60) & (mins <= 10 * 60)) | ((mins > 12 * 60) & (mins <= 15 * 60))
+    return f
+
+
+def escalera71_b(dd, entry, rk, niveles, cap=5.0):
+    """TP v7.1 (port B): niveles en R, filtro [0,8 ; 5], orden por distancia; huecos +1R topado a 5R."""
+    x = np.asarray(niveles, float)
+    rr = dd * (x - entry) / rk
+    rr = np.sort(rr[(rr >= 0.8) & (rr <= cap)])
+    tps_r = list(rr[:3])
+    n = len(rr)
+    if not tps_r:
+        tps_r = [1.0]
+    while len(tps_r) < 3:
+        tps_r.append(min(tps_r[-1] + 1.0, cap))
+    # niveles reales donde son LIQ (para no arrastrar redondeo), R donde se rellena
+    lv = sorted((v for v in niveles if 0.8 <= dd * (v - entry) / rk <= cap), key=lambda v: dd * (v - entry))
+    out = []
+    for i in range(3):
+        if i < len(lv):
+            out.append(lv[i])
+        elif i == 0:
+            out.append(entry + dd * rk)
+        else:
+            prev = out[-1]
+            out.append(min(prev + rk, entry + rk * cap) if dd == 1 else max(prev - rk, entry - rk * cap))
+    return out, n
+
+
+def correr_b(d, m, V, desde_barra=1000, v71=False):
     O, H, L, C = (np.asarray(V[k], float) for k in ("O", "H", "L", "C"))
     N = len(C); tf = V["tf"]
     n = {15: 10, 60: 12, 240: 10}[tf]
@@ -84,6 +138,10 @@ def correr_b(d, m, V, desde_barra=1000):
     atr = rma_b(tr, 14)
     fast = ema_b(ema_b(C, 13), 8); slow = ema_b(ema_b(C, 200), 2); e144 = ema_b(C, 144)
     hup = htf_b(d, m, V, tf)
+    if v71:
+        from comun import spread as _sp
+        F = filtros71_b(V, m, atr)
+        sprd = _sp(m)
     vol = V.get("V")
     avgv = pd.Series(vol).rolling(20).mean().values if vol is not None else None
     # pivotes
@@ -185,6 +243,14 @@ def correr_b(d, m, V, desde_barra=1000):
             a1 = lv[0] if len(lv) > 0 else C[t] + dd * rk
             a2 = lv[1] if len(lv) > 1 else a1 + dd * rk
             a3 = lv[2] if len(lv) > 2 else a2 + dd * rk
+            if v71:
+                (a1, a2, a3), nliq = escalera71_b(dd, C[t], rk, [pools[dd][k][1] for k in alive[dd]])
+                lado = "L" if dd == 1 else "S"
+                ok71 = ((t - (swU if dd == 1 else swD) <= 20) and nliq > 0 and F["vela" + lado][t] and
+                        F["zona" + lado][t] and not F["dos" + lado][t] and rk >= 8 * sprd and not F["vie"][t]
+                        and F["kz"][t])
+                if not ok71:
+                    continue
             if dd * (a3 - C[t]) / rk >= 2.0:
                 sig.append((t, dd, int(sc), C[t] - dd * rk, a1, a2, a3))
                 abierta = (dd, t, C[t] - dd * rk, a3)

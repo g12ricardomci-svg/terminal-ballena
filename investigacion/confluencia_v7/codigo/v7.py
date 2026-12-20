@@ -4,6 +4,9 @@ con TODOS los inputs por defecto. Cada bloque cita la sección del Pine. Sin mir
  - la temporalidad mayor es la vela mayor anterior ya cerrada (comun.htf_up);
  - todo lo demás usa solo velas <= t.
 
+v7.1 (20-dic-2026): con p={"v71": True} aplica los 8 filtros del Pine v7.1 (ver f71); con v71=False es v7.0 tal cual
+(el código v7.0 no se ha borrado; a las señales v7.0 solo se les añade el diagnóstico "f71" para el embudo).
+
 IMPL (declaradas en el prerregistro §2.3):
  - ta.pivothigh con empates: la vela pivote debe ser ESTRICTAMENTE mayor que las L de la izquierda y MAYOR O IGUAL que
    las L de la derecha (con techos iguales gana el de la izquierda). ta.pivotlow simétrico. No se puede comprobar sin
@@ -15,7 +18,24 @@ IMPL (declaradas en el prerregistro §2.3):
 import numpy as np
 
 DEF = dict(autoTF=True, eqTolerance=0.15, maxPools=12, maxFVG=6, minScore=3, minRR=2.0, minRiskAtr=0.5,
-           sweepLook=20, oneAtATime=True, tp1R=1.0)
+           sweepLook=20, oneAtATime=True, tp1R=1.0,
+           # v7.1 (20-dic-2026, Pine v7.1 grupo "05 - FILTROS v7.1"). v71=False -> v7.0 exacto (código v7.0 intacto).
+           v71=False, maxTpR=5.0, spread=None, useKZ=True, filtros=(1, 2, 3, 4, 5, 6, 7, 8))
+# NOTA v7.1: en Python el filtro 6 usa el spread de la tabla de Vantage del prerregistro (comun.spread(m)); en el Pine
+# es el input "Spread típico" (por defecto 0 = filtro apagado). Diferencia declarada.
+# `filtros` = qué filtros v7.1 se aplican (para el embudo acumulado 1..k); por defecto los 8.
+
+
+def kz_ok(fin):
+    """Filtro 8: minutos UTC del CIERRE de la vela en (07:00, 10:00] o (12:00, 15:00]."""
+    mc = int(fin) % 1440
+    return (420 < mc <= 600) or (720 < mc <= 900)
+
+
+def viernes_tarde(fin):
+    """Filtro 7: el cierre de la vela cae en viernes (UTC) a las 16:00 o más tarde."""
+    fin = int(fin)
+    return ((fin // 1440) + 3) % 7 == 4 and fin % 1440 >= 960
 
 
 def piv_len(tfmin):
@@ -51,6 +71,46 @@ def correr(V, p=None, guardar_foto=True, desde_barra=0):
     N = len(C)
     pl_n = piv_len(V["tf"])
     ph, pl = pivotes(H, L, pl_n)
+    spr = p["spread"]
+    if spr is None and "m" in V:
+        from comun import spread as _spread
+        spr = _spread(V["m"])
+    FIN = V["fin"]
+
+    def f71(d, t, entry, risk, src_pools, sweep_ok):
+        """Los 8 filtros v7.1 para la dirección d en la vela t (Pine v7.1, líneas okV71L/okV71S).
+        Devuelve (tupla de 8 booleanos, (tp1, tp2, tp3, fuentes, n_candidatos)) con la escalera v7.1."""
+        a = atr[t]
+        cap = p["maxTpR"]
+        cand = sorted([z[0] for z in src_pools if 0.8 <= d * (z[0] - entry) / risk <= cap], reverse=(d == -1))
+        n = len(cand)
+        tope = entry + d * risk * cap
+        a1 = cand[0] if n > 0 else entry + d * risk * p["tp1R"]
+        a2 = cand[1] if n > 1 else (min(a1 + risk, tope) if d == 1 else max(a1 - risk, tope))
+        a3 = cand[2] if n > 2 else (min(a2 + risk, tope) if d == 1 else max(a2 - risk, tope))
+        rng = H[t] - L[t]
+        if d == 1:
+            vela = rng > 0 and C[t] >= L[t] + rng * 2.0 / 3.0
+        else:
+            vela = rng > 0 and C[t] <= H[t] - rng * 2.0 / 3.0
+        if t >= 49:
+            mid = (H[t - 49:t + 1].max() + L[t - 49:t + 1].min()) / 2
+            zona = (C[t] <= mid) if d == 1 else (C[t] >= mid)
+        else:
+            zona = False                                   # ta.highest con < 50 velas = na -> falso
+        b1 = abs(C[t - 1] - O[t - 1]) >= 0.8 * a
+        b2 = abs(C[t - 2] - O[t - 2]) >= 0.8 * a
+        if d == 1:
+            dos = C[t - 1] < O[t - 1] and C[t - 2] < O[t - 2] and b1 and b2
+        else:
+            dos = C[t - 1] > O[t - 1] and C[t - 2] > O[t - 2] and b1 and b2
+        sprok = (spr is None or spr <= 0) or risk >= 8 * spr
+        ck = (bool(sweep_ok), n > 0 and d * (a3 - entry) / risk >= p["minRR"], bool(vela), bool(zona), not dos,
+              bool(sprok), not viernes_tarde(FIN[t]), (not p["useKZ"]) or kz_ok(FIN[t]))
+        return ck, (a1, a2, a3, ("LIQ" if n > 0 else "R", "LIQ" if n > 1 else "R", "LIQ" if n > 2 else "R"), n)
+
+    def pasa71(ck):
+        return all(ck[k - 1] for k in p["filtros"])
 
     # estado (variables `var` del Pine)
     lastPH = np.nan; lastPHBar = -1; lastPL = np.nan; lastPLBar = -1
@@ -175,12 +235,32 @@ def correr(V, p=None, guardar_foto=True, desde_barra=0):
         if not libre:
             continue
         buy = sell = False
-        if not np.isnan(bullZoneBot) and scoreL >= p["minScore"]:
-            l1, l2, l3, srcL = tps(1, C[t], riskL)
-            buy = (l3 - C[t]) / riskL >= p["minRR"]
-        if not buy and not np.isnan(bearZoneTop) and scoreS >= p["minScore"]:
-            s1, s2, s3, srcS = tps(-1, C[t], riskS)
-            sell = (C[t] - s3) / riskS >= p["minRR"]
+        ckL = ckS = None
+        if not p["v71"]:
+            # ---- v7.0 (sin cambios)
+            if not np.isnan(bullZoneBot) and scoreL >= p["minScore"]:
+                l1, l2, l3, srcL = tps(1, C[t], riskL)
+                buy = (l3 - C[t]) / riskL >= p["minRR"]
+                if buy:
+                    ckL, _ = f71(1, t, C[t], riskL, bsl, sweepUpOk)      # solo diagnóstico (embudo)
+            if not buy and not np.isnan(bearZoneTop) and scoreS >= p["minScore"]:
+                s1, s2, s3, srcS = tps(-1, C[t], riskS)
+                sell = (C[t] - s3) / riskS >= p["minRR"]
+                if sell:
+                    ckS, _ = f71(-1, t, C[t], riskS, ssl, sweepDnOk)
+        else:
+            # ---- v7.1: confBuy = gatillo y puntos >= min y (l3 - close)/riskL >= minRR y okV71L (escalera v7.1)
+            if not np.isnan(bullZoneBot) and scoreL >= p["minScore"]:
+                ckL, (l1, l2, l3, srcL, _n) = f71(1, t, C[t], riskL, bsl, sweepUpOk)
+                fl = list(ckL)
+                if 2 not in p["filtros"]:      # embudo sin el filtro 2: escalera v7.0
+                    l1, l2, l3, srcL = tps(1, C[t], riskL)
+                buy = (l3 - C[t]) / riskL >= p["minRR"] and pasa71(fl)
+            if not buy and not np.isnan(bearZoneTop) and scoreS >= p["minScore"]:
+                ckS, (s1, s2, s3, srcS, _n) = f71(-1, t, C[t], riskS, ssl, sweepDnOk)
+                if 2 not in p["filtros"]:
+                    s1, s2, s3, srcS = tps(-1, C[t], riskS)
+                sell = (C[t] - s3) / riskS >= p["minRR"] and pasa71(ckS)
         if buy or sell:
             d = 1 if buy else -1
             rk = riskL if buy else riskS
@@ -195,7 +275,8 @@ def correr(V, p=None, guardar_foto=True, desde_barra=0):
                  "O": float(O[t]), "H": float(H[t]), "L": float(L[t]), "intent": intent, "nUp": nUp, "nDn": nDn,
                  "ema144": float(e144[t]), "fast": float(fast[t]), "slow": float(slow[t]),
                  "htfC": float(V["htfC"][t]), "htfE": float(V["htfE"][t]),
-                 "ult_barrido": (lastBullSweep if buy else lastBearSweep), "cierre_pine": None}
+                 "ult_barrido": (lastBullSweep if buy else lastBearSweep), "cierre_pine": None,
+                 "f71": tuple(bool(x) for x in (ckL if buy else ckS)), "v71": bool(p["v71"])}
             if guardar_foto:
                 s["fvg"] = [list(z) for z in fvg]
                 s["bsl"] = [list(z) for z in bsl]

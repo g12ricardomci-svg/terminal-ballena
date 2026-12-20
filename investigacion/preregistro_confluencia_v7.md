@@ -220,3 +220,54 @@ Se informan también, sin decidir: medias por nivel de puntos (3, 4, 5) y las do
    - Hacen falta **≥ 7 de 10 "sí"**. Si no, primero se corrige la regla (y eso cambia la hipótesis).
 3. Spreads y valor de 0,01 lote revisados en el MT5 de Vantage.
 4. sha256 del Pine (`b4288f14…`), del código y de este archivo, apuntados en REGISTRO.md antes de abrir VALIDAR.
+
+---
+
+# v7.1 · Los 8 filtros de los libros (Aronson, 20-dic-2026)
+
+**Borrador para que la dueña lo apruebe.** El texto de v7.0 de arriba se mantiene tal cual; esta sección lo amplía. v7.1 es **otra hipótesis** (§7: un cambio de regla lleva su propio prerregistro y suma pruebas).
+
+## A · Por qué existe v7.1
+- La revisión visual 4b de v7.0 (`confluencia_v7/revision_libros_douglas.md`, según principios de Brooks, Wyckoff, Tharp, M. Douglas, Elder, Murphy, Nison, ICT) dio **4 "sí" de 10** (3 dudo, 3 no): no llega a 7/10, así que v7.0 **no se mide** y primero se corrige la regla.
+- Patrones vistos: 0 de 10 con barrido; 5 de 10 con TP inventados (R) o a más de 6 R; el spread pesa en 15m; entradas tras velas fuertes en contra, en mitad del rango, en hora asiática o el viernes tarde.
+- **Los 8 cambios se decidieron ANTES de ver ningún número** (ningún R, ningún % de aciertos, ninguna vela posterior a una entrada de v7.1). Lo único que se ha mirado después son **recuentos de señales** (abajo, §D).
+
+## B · Las reglas v7.1 (todas obligatorias para dar señal)
+La especificación es `tradingview/mapa_institucional_senales.pine` **v7.1** (sha256 `e934912b…c3f837`, grupo "05 - FILTROS v7.1"). Es v7.0 en modo Confluencia **más**:
+1. **Barrido obligatorio:** BUY solo si hubo un barrido alcista (SSL tomada y cierre de vuelta por encima) en las últimas 20 velas, incluida la de la señal. SELL simétrico con BSL. Los puntos siguen contándose 0-5 (incluido este) y el mínimo sigue en 3.
+2. **Escalera de TP:** candidatos = zonas de liquidez vivas a favor a **entre 0,8 R y 5 R**. Hace falta **al menos 1** (TP1 siempre es liquidez real); si no, no hay señal. De la más cercana a la más lejana: TP1 = cand[0]; TP2 = cand[1] o, si no hay, mín(TP1 + 1 R; entrada + 5 R); TP3 = cand[2] o mín(TP2 + 1 R; entrada + 5 R) (en la dirección de la operación). Etiqueta "LIQ" o "R". Sigue exigiéndose TP3 ≥ 2 R.
+3. **Vela de la señal:** BUY si cierre ≥ mínimo + ⅔ × (máximo − mínimo); SELL si cierre ≤ máximo − ⅔ × (máximo − mínimo). Vela sin rango → no.
+4. **Premium/descuento:** mitad = (máximo de 50 velas + mínimo de 50 velas) / 2, incluida la de la señal. BUY solo si cierre ≤ mitad; SELL solo si cierre ≥ mitad.
+5. **No entrar tras 2 velas fuertes en contra:** BUY bloqueada si las velas [1] y [2] son las dos bajistas con cuerpo ≥ 0,8 × ATR14 (ATR de la vela de la señal). SELL simétrico.
+6. **Riesgo ≥ 8 spreads:** en Python, el spread de Vantage de §5 para ese mercado. **Diferencia declarada:** en el Pine es el input "Spread típico" (en precio), que por defecto vale 0 = filtro apagado; la dueña tendría que poner su spread para ver en pantalla lo mismo que se mide.
+7. **Viernes:** no hay señal nueva si la vela **cierra** en viernes a las 16:00 UTC o más tarde.
+8. **Killzones:** la hora de **cierre** de la vela (UTC) tiene que estar en (07:00, 10:00] o (12:00, 15:00]. En 4H (velas cortadas a las 22 UTC) solo valen las que cierran a las 10:00 y a las 14:00.
+
+Todo lo demás de §2-§5 (SL, una operación a la vez, ejecución en 1m, costes, tramos, candado) no cambia. El código: `confluencia_v7/codigo/v7.py` con `{"v71": True}` (port A) y `v7_b.py` con `v71=True` (port B).
+
+## C · E0 v7.1 — HECHO, PASA (`confluencia_v7/log_e0.md`, sección v7.1)
+- Port A = port B en EURUSD 1H 2011-2013 (14 = 14), GBPJPY 15m 2011-2013 (26 = 26) y BTCUSDT 4H (1 = 1). v7.0 sigue idéntico.
+- Truncado 10/10 (semilla 20261220).
+- Primera y última señal de EURUSD 1H comprobadas a mano en los 8 filtros (sin mirar el resultado).
+
+## D · Recuentos ya vistos (solo nº de señales, DECIDIR)
+- v7.1 deja **1.756 señales en 15m, 550 en 1H y 284 en 4H** (v7.0: 62.264 / 16.768 / 4.859). Tabla: `confluencia_v7/conteo_senales_decidir_v71.csv`. Embudo filtro a filtro en `log_e0.md`.
+- **Aviso que hay que resolver ANTES de E1:** el listón de E1 de v7.0 (≥ 300 operaciones y ≥ 12 pares con ≥ 30 cada uno) se escribió para v7.0. Con v7.1, en 1H solo 5 pares llegan a 30 y en 4H ninguno. Si se deja así, 1H y 4H mueren en E1 por falta de muestra. Cambiarlo ahora es legítimo (solo se han visto recuentos, no resultados), pero tiene que decidirlo la dueña y quedar escrito antes de E1. Propuesta del equipo: para v7.1, E1 pasa una celda/grupo con **≥ 300 operaciones en total**; las celdas de un solo mercado se informan sin decidir.
+
+## E · Revisión visual 4b de v7.1
+- 10 casos NUEVOS: `confluencia_v7/casos_v71_1.png` … `casos_v71_10.png` (código `codigo/casos_v71.py`).
+- Sorteo: semilla **20261221**; orden de temporalidades [1H, 15m, 1H, 4H, 1H, 15m, 1H, 4H, 1H, 1H]; un mercado distinto en cada caso; solo señales v7.1 de DECIDIR con entrada operable.
+- Cortados en la vela de la entrada (no se ve el después). El cuadro muestra los 5 puntos y los 8 filtros ✔, y se dibuja la mitad del rango de 50 velas.
+- Hace falta **≥ 7 de 10 "sí"** antes de medir.
+
+## F · Respuestas propuestas por el equipo a las preguntas de §9 — **pendiente de confirmación de la dueña**
+1. **Tercios y lote mínimo:** la **vista decisiva en dinero es 0,01 lote con una sola salida** (todo en un TP, sin partir). Los **tercios se informan en R** (no deciden en $). *(Falta que la dueña diga en qué TP sale la salida única; propuesta: TP1, que siempre es liquidez real en v7.1.)* — pendiente de confirmación de la dueña.
+2. **Volumen:** se acepta la diferencia (en forex de HistData no hay volumen y el filtro de volumen del FVG no actúa). — pendiente de confirmación de la dueña.
+3. **SL:** **no se mueve** al tocar TP1 (fiel al Pine). — pendiente de confirmación de la dueña.
+4. **Viernes y rollover:** se descartan las señales del viernes sin precio y se retrasan a las 23:00 las del rollover (con v7.1 casi no quedan: filtros 7 y 8). — pendiente de confirmación de la dueña.
+5. **Foco (paso 4c):** **1H, mayores + cruces, sin los exóticos USDMXN, USDZAR, USDNOK y USDSEK, en Londres/NY** (las killzones ya lo imponen). **Se miden todas las celdas**, pero la celda **principal declarada de antemano** es ese foco (479 señales en DECIDIR; 486 si entra USDSGD — **duda: USDSGD no está en la lista de exóticos a quitar; propuesta: fuera, por ser exótico**). Las demás celdas solo se informan. — pendiente de confirmación de la dueña.
+6. **Pruebas:** la celda principal es la que decide; las otras cuentan para el N del Sharpe deflactado de E5 (v7.1 suma sus propias pruebas a las de v7.0).
+
+## G · Mi apuesta para v7.1 (antes de medir)
+- Menos señales y más "limpias" a la vista, pero la pregunta sigue siendo la misma: neto > 0 R tras el spread y mejor que la gemela al azar.
+- Probabilidad de que la celda principal pase el examen: **≤ 10 %**. Riesgo principal: poca muestra (≈ 50 señales/año en el foco 1H), que hace casi imposible distinguir una ventaja pequeña del azar.

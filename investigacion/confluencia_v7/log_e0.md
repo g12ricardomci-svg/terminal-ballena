@@ -80,3 +80,83 @@ Tabla completa por mercado y temporalidad: `investigacion/confluencia_v7/conteo_
 - En 4H, ~1 de cada 9 señales cierra a las 22:00 UTC (rollover) y su entrada se retrasa a las 23:00.
 - Más de un tercio de las señales (15m 24.028, 1H 5.902, 4H 1.555) tienen el TP3 "relleno con R" (no había 3 zonas de liquidez a ≥ 0,8 R).
 - "Sin precio" = señal al cierre del viernes (no hay precio en los 60 minutos siguientes). Se cuentan y no se operan.
+
+---
+
+# v7.1 · E0 de los 8 filtros de los libros — Aronson, 20-dic-2026
+
+Solo mecánica y recuentos. **No se ha simulado ninguna salida** (no se llama a `ejecutar.simular`) y no se mira ninguna vela posterior a la señal.
+
+- **Referencia:** `tradingview/mapa_institucional_senales.pine` v7.1 (sha256 `e934912b…c3f837`), ya actualizado por la coordinadora; coincide con la especificación de los 8 filtros.
+- **Código:** `codigo/v7.py` con `p={"v71": True}` (el código v7.0 sigue intacto: con `v71=False` da las mismas 250 señales que antes, comparado contra una copia previa del archivo); `codigo/v7_b.py` con `correr_b(..., v71=True)` (filtros vectorizados con pandas y escalera de TP en unidades de R, otra lógica); `codigo/e0_v71.py`. Salida: `e0_v71_salida.txt`.
+- **Diferencia declarada (filtro 6):** en Python el spread es el de la tabla de Vantage del prerregistro (EURUSD 0,00012…); en el Pine es el input "Spread típico", por defecto 0 = filtro apagado.
+
+## 1 · Resultado
+
+| Comprobación | Resultado |
+|---|---|
+| Cruce A/B v7.1, EURUSD 1H 2011-2013 | **14 = 14, idénticas** (vela, lado, puntos, SL, TP1, TP2, TP3) |
+| Cruce A/B v7.1, GBPJPY 15m 2011-2013 | **26 = 26, idénticas** |
+| Cruce A/B v7.1, BTCUSDT 4H DECIDIR | **1 = 1, idénticas** |
+| Cruce A/B v7.0 en los mismos tramos (regresión) | 250 = 250 · 959 = 959 · 20 = 20, idénticas |
+| Truncado v7.1 (10 cortes al azar, semilla **20261220**, EURUSD 1H) | **10/10** iguales (no mira al futuro) |
+
+**E0 v7.1: PASA.** No hubo que corregir nada.
+
+## 2 · Comprobación a mano de la primera y la última señal v7.1 (EURUSD 1H 2011-2013)
+
+ATR = ATR14 de la vela de la señal. Velas OHLC y rango de 50 velas recalculados desde la 1m cruda con pandas: coinciden con el port.
+
+### Primera · BUY 5/5 · vela 2011-05-03 09:00 → 10:00 UTC (martes)
+Vela: O 1,4784 · H 1,4811 · L 1,4754 · C 1,4805. ATR = 0,00320626. Zona FVG tocada: suelo 1,4743.
+Riesgo = 1,4805 − (mín(1,4743; 1,4754) − 0,1 × 0,00320626) = 0,0062 + 0,00032063 = **0,00652063** (2,03 ATR). SL = 1,47397937.
+1. **Barrido:** SSL 1,4762 (pivote confirmado el 02-may 17:00, sin tocar hasta entonces: mínimo posterior 1,4770). En esta misma vela L 1,4754 ≤ 1,4762 y C 1,4805 > 1,4762 → barrido alcista hace **0 velas** (≤ 20) ✔.
+2. **TP:** única BSL viva arriba 1,4901 → (1,4901 − 1,4805) / 0,00652063 = **1,47 R** (entre 0,8 y 5) ✔ → TP1 = 1,4901 (LIQ). TP2 = mín(1,4901 + 0,00652063; 1,4805 + 5 × 0,00652063 = 1,51310313) = **1,49662063** (2,47 R, R). TP3 = mín(1,50314125; 1,51310313) = **1,50314125** (3,47 R ≥ 2) ✔.
+3. **Vela:** rango 0,0057; L + ⅔ × rango = 1,4754 + 0,0038 = 1,4792; C 1,4805 ≥ 1,4792 ✔ (cierra al 89 % del rango).
+4. **Descuento:** 50 velas (29-abr 03:00 … 03-may 09:00): máx H 1,4901, mín L 1,4754 → mitad **1,48275**; C 1,4805 ≤ 1,48275 ✔.
+5. **Dos velas en contra:** [1] 08:00 O 1,4814 → C 1,4783, bajista, cuerpo 0,0031 = 0,97 ATR (≥ 0,8); [2] 07:00 O 1,4832 → C 1,4813, bajista, cuerpo 0,0019 = 0,59 ATR (< 0,8) → no son las dos fuertes → no bloquea ✔ (por poco).
+6. **Riesgo ≥ 8 spreads:** 0,00652063 ≥ 8 × 0,00012 = 0,00096 ✔ (54 spreads).
+7. **Viernes ≥ 16 UTC:** cierra martes 10:00 → no ✔.
+8. **Killzone:** cierre 10:00 = 600 min, dentro de (420, 600] ✔ (justo en el borde).
+
+### Última · SELL 4/5 · vela 2013-12-24 08:00 → 09:00 UTC (martes)
+Vela: O 1,36874 · H 1,36876 · L 1,36717 · C 1,36736. ATR = 0,00102045. Zona FVG tocada: techo 1,36931. Puntos: intención ✖ (resto ✔).
+Riesgo = (máx(1,36931; 1,36876) + 0,1 × 0,00102045) − 1,36736 = 0,00195 + 0,00010204 = **0,00205204** (2,01 ATR). SL = 1,36941204.
+1. **Barrido:** BSL 1,37085 (pivote confirmado el 23-dic 04:00). Vela del 23-dic 15:00: H 1,37162 ≥ 1,37085 y C 1,37046 < 1,37085 → barrido bajista hace **17 velas** (≤ 20) ✔.
+2. **TP:** SSL vivas abajo: 1,36245 (2,39 R), 1,36191 (2,66 R), 1,35423 (6,40 R, > 5 R: fuera), y más lejos. TP1 = **1,36245** (LIQ), TP2 = **1,36191** (LIQ), TP3 = máx(1,36191 − 0,00205204; 1,36736 − 5 × 0,00205204) = máx(1,35985796; 1,35709978) = **1,35985796** (3,66 R ≥ 2, R) ✔. (En v7.0 el TP3 habría sido la SSL de 1,35423 a 6,40 R.)
+3. **Vela:** rango 0,00159; H − ⅔ × rango = 1,36876 − 0,00106 = 1,36770; C 1,36736 ≤ 1,36770 ✔ (cierra al 12 % del rango).
+4. **Premium:** 50 velas (20-dic 07:00 … 24-dic 08:00): máx H 1,37162, mín L 1,36245 → mitad **1,367035**; C 1,36736 ≥ 1,367035 ✔.
+5. **Dos velas en contra:** [1] 07:00 alcista 0,0003 = 0,29 ATR; [2] 06:00 alcista 0,0005 = 0,49 ATR → alcistas pero no fuertes ✔.
+6. **Riesgo:** 0,00205204 ≥ 0,00096 ✔ (17 spreads).
+7. **Viernes:** martes ✔.
+8. **Killzone:** cierre 09:00 = 540 min ∈ (420, 600] ✔.
+
+## 3 · Recuento v7.1 en DECIDIR (solo nº de señales)
+
+Tabla por mercado: `conteo_senales_decidir_v71.csv` (código `codigo/conteo_decidir_v71.py`). Estado de la entrada (sin salida): 2.589 operables, 1 "SL dentro del spread" (GBPAUD 15m), 0 "sin precio", 0 retrasadas por rollover (los filtros 7 y 8 las quitan).
+
+| Temporalidad | v7.0 | **v7.1** | Compras / ventas | Mercados con ≥ 30 |
+|---|---|---|---|---|
+| 15m | 62.264 | **1.756** | 879 / 877 | 19 de 26 |
+| 1H | 16.768 | **550** | 267 / 283 | 5 de 26 |
+| 4H | 4.859 | **284** | 147 / 137 | 0 de 26 |
+
+Foco propuesto (1H, 7 mayores + 12 cruces): **479** señales en 9 años (486 si se suma USDSGD).
+
+### Embudo de filtros (orden 1 → 8)
+**Estático** = de las señales v7.0, cuántas siguen tras los filtros 1..k, evaluados en su propia vela. **Acumulado** = la regla re-ejecutada con los filtros 1..k (al quitar señales se libera "una a la vez" y salen señales nuevas; k = 8 es v7.1).
+
+| Tras filtro | 15m estático | 15m acum. | 1H estático | 1H acum. | 4H estático | 4H acum. |
+|---|---|---|---|---|---|---|
+| v7.0 | 62.264 | 62.264 | 16.768 | 16.768 | 4.859 | 4.859 |
+| 1 barrido | 12.924 | 20.329 | 2.168 | 3.587 | 810 | 1.219 |
+| 2 TP liquidez (0,8-5 R) | 10.155 | 18.598 | 1.728 | 3.230 | 658 | 1.121 |
+| 3 vela tercio extremo | 7.502 | 16.064 | 1.257 | 2.760 | 447 | 928 |
+| 4 premium/descuento | 3.593 | 9.743 | 588 | 1.619 | 215 | 555 |
+| 5 dos velas en contra | 3.355 | 9.459 | 542 | 1.565 | 208 | 546 |
+| 6 riesgo ≥ 8 spreads | 1.217 | 3.934 | 421 | 1.284 | 202 | 535 |
+| 7 viernes ≥ 16 UTC | 1.152 | 3.800 | 388 | 1.226 | 182 | 511 |
+| 8 killzones | 437 | **1.756** | 130 | **550** | 70 | **284** |
+
+Cada filtro por separado (de las v7.0, cuántas pasan solo ese): 15m / 1H / 4H — barrido 12.924 / 2.168 / 810 · TP 45.608 / 12.304 / 3.644 · vela 43.336 / 11.250 / 3.211 · premium/descuento 13.805 / 3.038 / 1.012 · dos en contra 60.875 / 16.376 / 4.782 · riesgo 18.905 / 11.338 / 4.469 · viernes 59.221 / 15.549 / 4.543 · killzone 19.613 / 4.619 / 1.627.
+Los que más recortan: barrido (solo ~1 de cada 5-8 señales v7.0 tenía barrido), premium/descuento y killzones; el de riesgo ≥ 8 spreads pesa mucho en 15m.
