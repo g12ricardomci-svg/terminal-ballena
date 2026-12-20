@@ -1,0 +1,281 @@
+//@version=6
+indicator("Rango Diario 50%: Barrido + Confirmación v1.0", shorttitle = "Rango 1D Barrido v1.0", overlay = true, max_lines_count = 400, max_labels_count = 400)
+
+// =====================================================================
+// v1.0 (20-dic-2026) — Estrategia "vela diaria anterior" (vídeo):
+//  NIVELES: máximo, mínimo y 50% de la vela DIARIA anterior (sin repintar).
+//    El día lo marca la sesión del símbolo (en forex suele ser 17:00 NY).
+//  BARRIDO: una vela pasa el máximo o el mínimo con la mecha y CIERRA de
+//    vuelta dentro del rango (triángulo pequeño).
+//  CONFIRMACIÓN: en las N velas siguientes (4 por defecto) una vela cierra
+//    más allá del extremo contrario de la vela del barrido.
+//    Tras barrer el mínimo: cierra por encima de su máximo -> BUY.
+//    Tras barrer el máximo: cierra por debajo de su mínimo -> SELL.
+//    Si antes cierra fuera del rango diario, el barrido se anula.
+//  ENTRADA al cierre de la vela de confirmación.
+//  SL al otro lado de la mecha del barrido (+ margen en ATR).
+//  TP = 50% del día anterior (salida única). El extremo contrario se dibuja
+//    solo como referencia ("EXT").
+//  FILTROS: recorrido mínimo hasta el 50% (en R), horario Londres / Nueva
+//    York, sin viernes tarde, riesgo máximo en $ con tu lote, 1 operación
+//    por día. Si una confirmación se descarta sale un punto gris: toca el
+//    punto para ver el motivo.
+//  Pensado para 15 minutos.
+//  AVISO: criterios PROPUESTOS (pendientes de confirmar) y NO medidos.
+//  Herramienta visual: no es una prueba de que funcione.
+// =====================================================================
+
+// ==========================================
+// 1. PARÁMETROS
+// ==========================================
+string g1 = "01 - NIVELES DEL DÍA ANTERIOR"
+int    diasVer    = input.int(5, "Días a mostrar", minval = 1, maxval = 30, group = g1)
+bool   verRelleno = input.bool(true, "Sombrear mitad alta / mitad baja", group = g1)
+
+string g2 = "02 - BARRIDO Y CONFIRMACIÓN"
+int    nConf   = input.int(4, "Velas para confirmar (tras el barrido)", minval = 1, maxval = 20, group = g2)
+float  bufAtr  = input.float(0.1, "Margen del SL (x ATR)", step = 0.05, minval = 0.0, group = g2)
+float  minR    = input.float(1.0, "Recorrido mínimo hasta el 50% (R)", step = 0.25, minval = 0.25, group = g2)
+bool   unaDia  = input.bool(true, "Máximo 1 operación por día", group = g2)
+
+string g3 = "03 - HORARIO (UTC)"
+bool   useSes    = input.bool(true, "Solo Londres y Nueva York", group = g3)
+int    lonIni    = input.int(7, "Londres desde (hora UTC)", minval = 0, maxval = 23, group = g3)
+int    lonFin    = input.int(10, "Londres hasta (hora UTC)", minval = 1, maxval = 24, group = g3)
+int    nyIni     = input.int(12, "Nueva York desde (hora UTC)", minval = 0, maxval = 23, group = g3)
+int    nyFin     = input.int(15, "Nueva York hasta (hora UTC)", minval = 1, maxval = 24, group = g3)
+bool   noViernes = input.bool(true, "Sin señales el viernes desde las 16:00 UTC", group = g3)
+
+string g4 = "04 - RIESGO (CUENTA PEQUEÑA)"
+bool   useRiesgo  = input.bool(true, "Descartar si el riesgo pasa del máximo", group = g4)
+float  maxRiesgo  = input.float(5.0, "Riesgo máximo por operación ($)", step = 0.5, minval = 0.5, group = g4)
+float  unidadesIn = input.float(0.0, "Unidades con tu lote (0 = auto)", minval = 0.0, group = g4, tooltip = "Con 0.01 lote: forex = 1.000 unidades, oro = 1 onza, BTC = 0.01. Con 0 se usa: forex 1000, cripto 0.01, resto 1. Para índices pon lo que diga tu broker.")
+
+string g5 = "05 - VISUAL"
+bool   verSig    = input.bool(true, "Mostrar BUY / SELL", group = g5)
+bool   verNiv    = input.bool(true, "Mostrar entrada, SL y TP", group = g5)
+bool   verBarr   = input.bool(true, "Marcar barridos", group = g5)
+bool   verPanel  = input.bool(true, "Mostrar panel", group = g5)
+string txtSizeIn = input.string("Normal", "Tamaño de letra del panel", options = ["Pequeña", "Normal", "Grande"], group = g5)
+color  cH        = input.color(#ef5350, "Color máximo 1D", group = g5)
+color  cM        = input.color(#f5a623, "Color 50%", group = g5)
+color  cL        = input.color(#26a69a, "Color mínimo 1D", group = g5)
+color  cBuy      = input.color(#26a69a, "Color BUY / TP", group = g5)
+color  cSell     = input.color(#ef5350, "Color SELL / SL", group = g5)
+
+string txtSz = txtSizeIn == "Pequeña" ? size.small : txtSizeIn == "Grande" ? size.large : size.normal
+color  cBg   = color.new(#0e1117, 8)
+color  cBd   = color.new(#363a45, 0)
+color  cSoft = color.new(#b2b5be, 0)
+
+f_fmt(float p) =>
+    na(p) ? "—" : p >= 1000 ? str.tostring(p, "#,###.00") : p >= 10 ? str.tostring(p, "#.000") : str.tostring(p, "#.00000")
+
+// ==========================================
+// 2. DATOS: VELA DIARIA ANTERIOR, ATR, RIESGO EN $
+// ==========================================
+float atr   = ta.atr(14)
+float tfMin = timeframe.in_seconds() / 60.0
+
+[pdh, pdl] = request.security(syminfo.tickerid, "D", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+float mid      = (pdh + pdl) / 2
+bool  hayNiv   = not na(pdh) and not na(pdl)
+bool  nuevoDia = ta.change(time("D")) != 0
+
+float fxUsd    = request.currency_rate(syminfo.currency, "USD", ignore_invalid_currency = true)
+float unidades = unidadesIn > 0 ? unidadesIn : syminfo.type == "forex" ? 1000.0 : syminfo.type == "crypto" ? 0.01 : 1.0
+
+f_usd(float riesgoPrecio) =>
+    riesgoPrecio * unidades * nz(fxUsd, 1.0)
+
+// Horario (por la hora de apertura de la vela, en UTC)
+int  hUTC   = hour(time, "UTC")
+bool enLon  = hUTC >= lonIni and hUTC < lonFin
+bool enNY   = hUTC >= nyIni and hUTC < nyFin
+bool vieTar = noViernes and dayofweek(time, "UTC") == dayofweek.friday and hUTC >= 16
+bool horaOk = (not useSes or enLon or enNY) and not vieTar
+
+// ==========================================
+// 3. LÍNEAS DEL DÍA ANTERIOR
+// ==========================================
+var array<line> diaLn = array.new<line>()
+var line dH = na
+var line dM = na
+var line dL = na
+
+if nuevoDia and hayNiv
+    dH := line.new(bar_index, pdh, bar_index, pdh, color = cH, width = 2)
+    dM := line.new(bar_index, mid, bar_index, mid, color = cM, width = 1, style = line.style_dashed)
+    dL := line.new(bar_index, pdl, bar_index, pdl, color = cL, width = 2)
+    if verRelleno
+        linefill.new(dH, dM, color.new(cH, 93))
+        linefill.new(dM, dL, color.new(cL, 93))
+    array.push(diaLn, dH)
+    array.push(diaLn, dM)
+    array.push(diaLn, dL)
+    while array.size(diaLn) > diasVer * 3
+        line.delete(array.shift(diaLn))
+
+if not na(dH)
+    line.set_x2(dH, bar_index)
+    line.set_x2(dM, bar_index)
+    line.set_x2(dL, bar_index)
+
+var label lbH = na
+var label lbM = na
+var label lbL = na
+if barstate.islast and hayNiv
+    label.delete(lbH)
+    label.delete(lbM)
+    label.delete(lbL)
+    lbH := label.new(bar_index + 2, pdh, "1D H  " + f_fmt(pdh), style = label.style_label_left, color = color.new(cH, 25), textcolor = color.white, size = size.tiny)
+    lbM := label.new(bar_index + 2, mid, "50%  " + f_fmt(mid), style = label.style_label_left, color = color.new(cM, 15), textcolor = color.new(#131722, 0), size = size.tiny)
+    lbL := label.new(bar_index + 2, pdl, "1D L  " + f_fmt(pdl), style = label.style_label_left, color = color.new(cL, 25), textcolor = color.white, size = size.tiny)
+
+// ==========================================
+// 4. ESTADO
+// ==========================================
+var int   swDir    = 0      // 1 = mínimo barrido (busca BUY), -1 = máximo barrido (busca SELL)
+var int   swBar    = na
+var float swConf   = na     // nivel que debe romper la confirmación
+var float swExt    = na     // extremo del barrido (para el SL)
+var bool  operoHoy = false
+
+var int    tDir = 0
+var int    tBar = na
+var float  tEnt = na
+var float  tSL  = na
+var float  tTP  = na
+var float  tExt = na
+var string tRes = "—"
+var line   lnE  = na
+var line   lnS  = na
+var line   lnT  = na
+var line   lnX  = na
+var label  lbE  = na
+var label  lbS  = na
+var label  lbT  = na
+
+if nuevoDia
+    swDir    := 0
+    operoHoy := false
+
+// 4a) Seguimiento de la operación abierta
+if tDir != 0 and bar_index > tBar
+    bool hitSL = tDir == 1 ? low <= tSL : high >= tSL
+    bool hitTP = tDir == 1 ? high >= tTP : low <= tTP
+    if hitSL or hitTP
+        tRes := hitSL ? "SL ✖" : "TP ✔"
+        float yR = tDir == 1 ? (hitSL ? low : high) : (hitSL ? high : low)
+        label.new(bar_index, yR, hitSL ? "✖ SL" : "✔ TP", color = color.new(hitSL ? cSell : cBuy, 20), textcolor = color.white, style = (tDir == 1) == hitSL ? label.style_label_up : label.style_label_down, size = size.tiny)
+        label.delete(lbE)
+        label.delete(lbS)
+        label.delete(lbT)
+        tDir := 0
+    else if not na(lbE)
+        label.set_x(lbE, bar_index + 12)
+        label.set_x(lbS, bar_index + 12)
+        label.set_x(lbT, bar_index + 12)
+    for ln in array.from(lnE, lnS, lnT, lnX)
+        if not na(ln)
+            line.set_x2(ln, bar_index)
+
+// 4b) Confirmación de un barrido pendiente
+bool sigBuy  = false
+bool sigSell = false
+
+if barstate.isconfirmed and swDir != 0 and bar_index > swBar
+    if bar_index - swBar > nConf
+        swDir := 0
+    else
+        swExt := swDir == 1 ? math.min(swExt, low) : math.max(swExt, high)
+        bool fuera = swDir == 1 ? close < pdl : close > pdh
+        bool confi = swDir == 1 ? close > swConf : close < swConf
+        if fuera
+            swDir := 0
+        else if confi
+            float ent = close
+            float sl  = swDir == 1 ? swExt - bufAtr * atr : swExt + bufAtr * atr
+            float rk  = math.abs(ent - sl)
+            float rr  = rk > 0 ? (swDir == 1 ? mid - ent : ent - mid) / rk : 0.0
+            float usd = f_usd(rk)
+            string motivo = ""
+            if rr < minR
+                motivo += rr <= 0 ? "ya pasó el 50%. " : "poco recorrido (" + str.tostring(rr, "#.0") + "R). "
+            if not horaOk
+                motivo += "fuera de horario. "
+            if useRiesgo and usd > maxRiesgo
+                motivo += "riesgo ≈ $" + str.tostring(usd, "#.00") + ". "
+            if tDir != 0
+                motivo += "operación abierta. "
+            if unaDia and operoHoy
+                motivo += "ya hubo operación hoy. "
+            if motivo == ""
+                sigBuy   := swDir == 1
+                sigSell  := swDir == -1
+                tDir     := swDir
+                tBar     := bar_index
+                tEnt     := ent
+                tSL      := sl
+                tTP      := mid
+                tExt     := swDir == 1 ? pdh : pdl
+                tRes     := "En curso"
+                operoHoy := true
+                if verSig
+                    label.new(bar_index, swDir == 1 ? low : high, (swDir == 1 ? "BUY  " : "SELL  ") + str.tostring(rr, "#.0") + "R", color = swDir == 1 ? cBuy : cSell, textcolor = color.white, style = swDir == 1 ? label.style_label_up : label.style_label_down, size = size.small)
+                lnE := verNiv ? line.new(bar_index, ent, bar_index + 1, ent, color = color.new(color.silver, 20), style = line.style_dashed) : na
+                lnS := verNiv ? line.new(bar_index, sl, bar_index + 1, sl, color = cSell, width = 2) : na
+                lnT := verNiv ? line.new(bar_index, mid, bar_index + 1, mid, color = cBuy, width = 2) : na
+                lnX := verNiv ? line.new(bar_index, tExt, bar_index + 1, tExt, color = color.new(cBuy, 50), style = line.style_dotted) : na
+                lbE := verNiv ? label.new(bar_index + 12, ent, "ENTRADA  " + f_fmt(ent), style = label.style_label_left, color = color.new(color.silver, 10), textcolor = color.new(#131722, 0), size = size.tiny) : na
+                lbS := verNiv ? label.new(bar_index + 12, sl, "SL  " + f_fmt(sl) + "  ≈ $" + str.tostring(usd, "#.00"), style = label.style_label_left, color = color.new(cSell, 20), textcolor = color.white, size = size.tiny) : na
+                lbT := verNiv ? label.new(bar_index + 12, mid, "TP 50%  " + f_fmt(mid) + "  " + str.tostring(rr, "#.0") + "R", style = label.style_label_left, color = color.new(cBuy, 20), textcolor = color.white, size = size.tiny) : na
+                string msg = (swDir == 1 ? "BUY " : "SELL ") + syminfo.ticker + " " + timeframe.period + " | Entrada " + f_fmt(ent) + " | SL " + f_fmt(sl) + " | TP 50% " + f_fmt(mid) + " | Riesgo ≈ $" + str.tostring(usd, "#.00")
+                alert(msg, alert.freq_once_per_bar_close)
+            else
+                label.new(bar_index, swDir == 1 ? low : high, "", color = color.new(color.gray, 35), style = label.style_circle, size = size.tiny, tooltip = "Confirmó, pero se descarta: " + motivo)
+            swDir := 0
+
+// 4c) Nuevo barrido (mecha fuera, cierre dentro del rango)
+bool barrioBajo = hayNiv and low < pdl and close > pdl and close < pdh
+bool barrioAlto = hayNiv and high > pdh and close < pdh and close > pdl
+bool unBarrido  = barrioBajo != barrioAlto
+
+if barstate.isconfirmed and unBarrido
+    swDir  := barrioBajo ? 1 : -1
+    swBar  := bar_index
+    swConf := barrioBajo ? high : low
+    swExt  := barrioBajo ? low : high
+
+plotshape(verBarr and barstate.isconfirmed and unBarrido and barrioBajo, "Barrido del mínimo", shape.triangleup, location.belowbar, color.new(cBuy, 30), size = size.tiny)
+plotshape(verBarr and barstate.isconfirmed and unBarrido and barrioAlto, "Barrido del máximo", shape.triangledown, location.abovebar, color.new(cSell, 30), size = size.tiny)
+
+alertcondition(sigBuy, "BUY tras barrido", "BUY tras barrido del mínimo diario en {{ticker}} ({{interval}}) a {{close}}")
+alertcondition(sigSell, "SELL tras barrido", "SELL tras barrido del máximo diario en {{ticker}} ({{interval}}) a {{close}}")
+
+// ==========================================
+// 5. PANEL
+// ==========================================
+var table pan = table.new(position.top_right, 2, 11, bgcolor = cBg, frame_color = cBd, frame_width = 1, border_width = 0)
+
+f_fila(int r, string k, string v, color c) =>
+    table.cell(pan, 0, r, k, text_color = cSoft, text_size = txtSz, text_halign = text.align_left)
+    table.cell(pan, 1, r, v, text_color = c, text_size = txtSz, text_halign = text.align_right)
+
+if verPanel and barstate.islast
+    table.cell(pan, 0, 0, "RANGO 1D · BARRIDO", text_color = color.white, text_size = txtSz, text_halign = text.align_left, bgcolor = color.new(#2a2e39, 0))
+    table.cell(pan, 1, 0, syminfo.ticker + " · " + timeframe.period, text_color = color.white, text_size = txtSz, text_halign = text.align_right, bgcolor = color.new(#2a2e39, 0))
+    f_fila(1, "Máximo 1D", f_fmt(pdh), cH)
+    f_fila(2, "50%", f_fmt(mid), cM)
+    f_fila(3, "Mínimo 1D", f_fmt(pdl), cL)
+    string lado = not hayNiv ? "—" : close > pdh ? "Fuera, arriba" : close < pdl ? "Fuera, abajo" : close >= mid ? "Encima del 50%" : "Debajo del 50%"
+    f_fila(4, "Precio", lado, close >= mid ? cBuy : cSell)
+    int    quedan = swDir == 0 ? 0 : math.max(nConf - (bar_index - swBar), 0)
+    string bTxt   = swDir == 0 ? "Esperando barrido" : (swDir == 1 ? "Mínimo barrido · BUY si cierra > " : "Máximo barrido · SELL si cierra < ") + f_fmt(swConf) + " (" + str.tostring(quedan) + " velas)"
+    f_fila(5, "Barrido", bTxt, swDir == 1 ? cBuy : swDir == -1 ? cSell : cSoft)
+    bool abierta = tDir != 0
+    f_fila(6, "Operación", abierta ? (tDir == 1 ? "BUY en curso" : "SELL en curso") : "Última: " + tRes, abierta ? (tDir == 1 ? cBuy : cSell) : cSoft)
+    f_fila(7, "Entrada / SL", abierta ? f_fmt(tEnt) + " / " + f_fmt(tSL) : "—", color.white)
+    f_fila(8, "TP 50% / EXT", abierta ? f_fmt(tTP) + " / " + f_fmt(tExt) : "—", cBuy)
+    f_fila(9, "Riesgo con tu lote", abierta ? "≈ $" + str.tostring(f_usd(math.abs(tEnt - tSL)), "#.00") : "—", abierta and f_usd(math.abs(tEnt - tSL)) > maxRiesgo ? cSell : color.white)
+    f_fila(10, "Horario ahora", tfMin > 60 ? "Usa 15 min ⚠" : horaOk ? "Permitido ✔" : "Fuera de horario ✖", tfMin > 60 ? color.orange : horaOk ? cBuy : cSoft)
