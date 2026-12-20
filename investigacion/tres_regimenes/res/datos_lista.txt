@@ -1,0 +1,9 @@
+par-años 2010-2022 con < 200.000 minutos (posible falta):
+   mkt  anio                        archivo  minutos
+AUDJPY  2012 revalida_x1/hd/audjpy_2012.zip    33047
+USDMXN  2010 revalida_x1/hd/usdmxn_2010.zip    34327
+USDZAR  2010 revalida_x1/hd/usdzar_2010.zip    34126
+
+usa varias fuentes: Empty DataFrame
+Columns: [mkt, anio, archivo]
+Index: []

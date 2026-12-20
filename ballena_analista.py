@@ -2529,6 +2529,9 @@ AVISOS_WILLIAMS_Y_2TOQUE = ("WILLIAMS %R", "2.º TOQUE")
 # 16-dic: "solo deja William y vamos a perfeccionarla" → a Telegram SOLO llega 📉📈 Williams %R 30m.
 # Lo demás se sigue midiendo en papel. Para volver: AVISOS_PERMITIDOS = AVISOS_WILLIAMS_Y_2TOQUE (o AVISOS_AMPLIOS)
 AVISOS_PERMITIDOS = ("WILLIAMS %R",)
+# 🔱 20-dic-2026: "lo montes a la jefa al bot y que me envíe mensajes al Telegram" → se suma el MAPA DIVINO
+# (mapa_divino.py). Para quitarlo: mapa_divino.ACTIVO = False (o sacar "MAPA DIVINO" de esta lista).
+AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("MAPA DIVINO",)
 
 
 def aviso_permitido(msg):
@@ -3261,6 +3264,18 @@ def esperar_con_s2(mem, a, seg=300):
             print(f"  ! 🎯 2.º toque rápido: {e}", flush=True)
 
 
+def ronda_mapa_divino(mem, mandar=True, ahora=None):
+    """🔱 MAPA DIVINO (tradingview/mapa_divino.pine) en BTC, oro, ETH y EUR/USD, 15m y 1H. Reglas en mapa_divino.py."""
+    try:
+        import mapa_divino as md
+        n = md.ronda(mem, enviar, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), fmt=bd.fmt, ahora=ahora)
+        if n:
+            print(f"  -> 🔱 Mapa Divino: {n} aviso(s)", flush=True)
+            mem.guardar()
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! 🔱 Mapa Divino: {e}", flush=True)
+
+
 def correr_jefa(a):
     mem = Memoria(a.estado)
     preparar_riki(a.estado_riki)
@@ -3286,6 +3301,7 @@ def correr_jefa(a):
         try:
             print(f"  -> {ronda_jefa(mem, a.enviar and JEFA_AVISOS)} mensajes", flush=True)   # primero las entradas
             ronda_estrella(mem, a.enviar)                     # ⭐ COMBO: SÍ llega
+            ronda_mapa_divino(mem, a.enviar)                  # 🔱 MAPA DIVINO: SÍ llega (pedido 20-dic-2026)
             ronda_oro(mem, a.enviar and ORO_AVISOS)
             ronda_brujula(mem, a.enviar and BRUJULA_AVISOS)   # 🔕 se calcula en silencio (no paso el examen como entrada)
             ronda_crt(mem, a.enviar and CRT_AVISOS)           # 🐋🔬 Ballena Escáner: CRT + naturaleza (SÍ llega)

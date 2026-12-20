@@ -1,0 +1,979 @@
+//@version=6
+indicator("1D Range Pro v4.10: IFC Tape", overlay = true, max_labels_count = 95, max_boxes_count = 80, max_bars_back = 500)
+
+// =====================================================================
+// v4.10 (20-dic-2026) — CORRECCIONES sobre v4.9 (la idea no cambia):
+//  1) "3D" ahora son 3 DÍAS reales: el cierre de hace N días se pide a la
+//     vela diaria (antes eran N velas del gráfico: en 1H = 3 horas).
+//  2) Cruce 50% simétrico: el cruce ↓ exige abrir arriba y cerrar abajo,
+//     igual que el cruce ↑ exige abrir abajo y cerrar arriba.
+//  3) Estructura: un máximo más bajo (LH) ahora también marca sesgo bajista.
+//  4) La "Lectura", la burbuja, el humor y la convicción usan la última vela
+//     CERRADA (no cambian en cada tick). Input para volver a la vela viva.
+//  5) Tracker de barridos: el 50% ya no se cuenta en la misma vela del barrido.
+//  6) max_bars_back = 500 para el perfil de volumen (evita error al cargar).
+//  AVISO: las cifras del panel salen solo de las velas cargadas y sin costes;
+//  son una guía visual, no una prueba. "Delta" y "Tape" son estimaciones.
+// =====================================================================
+
+// ==========================================
+// 1. PARÁMETROS
+// ==========================================
+string tf_htf         = input.timeframe("D", "Temporalidad de referencia (1D)")
+int    lookback_3d    = input.int(3, "Velas de 1D para contexto 3D", minval = 2, maxval = 10)
+float  sweep_tol      = input.float(0.15, "Tolerancia ruptura vs barrido (%)", minval = 0.01, step = 0.05) / 100.0
+float  inval_atr_k    = input.float(1.75, "Invalidación (x ATR fuera del rango)", minval = 0.25, maxval = 4.0, step = 0.25)
+float  rvol_thresh    = input.float(1.15, "Umbral Volumen Relativo (RVOL)", minval = 0.5, step = 0.1)
+int    vol_len        = input.int(20, "Longitud media volumen", minval = 5)
+int    atr_len        = input.int(14, "Longitud ATR", minval = 5)
+
+// Regla 50% última vela cerrada -> vela en formación + Duelo / Densidad
+bool   show_last50_rule = input.bool(true, "Marcar 50% última vela cerrada")
+bool   color_live_bar   = input.bool(true, "Colorear vela en formación (cuerpo rojo / mecha verde)")
+bool   live_reading     = input.bool(false, "Lectura con vela en formación (repinta)")
+int    duel_len         = input.int(80, "Ventana duelo / densidad (velas)", minval = 10, maxval = 300)
+float  wick_dens_weight = input.float(0.5, "Peso mechas en densidad", minval = 0.0, maxval = 1.0, step = 0.1)
+float  eff_blend_weight = input.float(0.3, "Peso efectividad 50% en duelo", minval = 0.0, maxval = 0.7, step = 0.05)
+
+// Acción del Precio: Dirección por Cuerpos/Mechas, Indecisión, Fuerza y Continuidad
+int    pa_len         = input.int(6, "Ventana dirección PA cuerpo/mecha (velas)", minval = 2, maxval = 30)
+float  wick_k_pa      = input.float(0.6, "Peso neto mechas en PA", minval = 0.0, maxval = 1.5, step = 0.1)
+bool   show_pa_marks  = input.bool(true, "Marcadores de cinta (Fuerza / Continuidad)")
+bool   show_tape_tag  = input.bool(true, "Burbuja viva junto a la última vela")
+bool   show_fvg       = input.bool(true, "Huecos 3-velas (FVG aprox.)")
+int    swing_len      = input.int(5, "Sensibilidad estructura (swing)", minval = 2, maxval = 15)
+float  min_body_ratio = input.float(0.58, "Cuerpo mínimo para fuerza", minval = 0.3, maxval = 0.9, step = 0.05)
+float  indec_max_body = input.float(0.32, "Cuerpo máximo para indecisión", minval = 0.1, maxval = 0.6, step = 0.02)
+float  wick_rej_ratio = input.float(0.55, "Mecha mínima para rechazo", minval = 0.3, maxval = 0.9, step = 0.05)
+
+// Plan táctico
+bool   show_plan_lvls = input.bool(true, "Mostrar plan táctico (ENT/SL/TP1/TP2)")
+bool   show_entry_lvl = input.bool(true, "Mostrar nivel de entrada pullback (ENT)")
+bool   show_tp2       = input.bool(true, "Mostrar TP2")
+float  plan_sl_atr_k  = input.float(1.0, "SL continuación (x ATR)", minval = 0.2, maxval = 3.0, step = 0.1)
+string tp_mode        = input.string("Extensión 1D", "Modo TP1 continuación", options = ["ATR + Rango", "Extensión 1D", "Fijo ATR"])
+float  plan_tp1_atr_k = input.float(3.2, "TP1 continuación (x ATR)", minval = 0.5, maxval = 12.0, step = 0.2)
+float  plan_tp2_atr_k = input.float(5.8, "TP2 extensión (x ATR)", minval = 1.0, maxval = 20.0, step = 0.5)
+float  range_ext_k    = input.float(0.30, "Fracción rango 1D para TP1", minval = 0.1, maxval = 1.5, step = 0.05)
+float  min_rr_req     = input.float(1.2, "R:R mínimo aceptable", minval = 0.5, maxval = 5.0, step = 0.1)
+
+// Perfil de volumen y bandas
+bool   show_profile   = input.bool(true, "Mostrar perfil de volumen (VP aprox.)")
+bool   show_poc_only  = input.bool(false, "Solo marcar POC")
+int    prof_lookback  = input.int(120, "Velas para perfil", minval = 30, maxval = 300)
+int    prof_bins      = input.int(18, "Escalones (bins)", minval = 6, maxval = 24)
+int    prof_bars_max  = input.int(36, "Ancho máximo perfil (velas)", minval = 8, maxval = 100)
+
+bool   show_heatmap   = input.bool(true, "Mostrar bandas 1D suaves")
+float  liq_band_atr   = input.float(0.45, "Grosor banda (x ATR)", minval = 0.15, maxval = 1.5, step = 0.05)
+int    liq_bars_fwd   = input.int(95, "Largo bandas (velas)", minval = 20, maxval = 300)
+int    liq_alpha_base = input.int(84, "Transparencia bandas (60-95)", minval = 50, maxval = 95)
+
+// Visuales y panel
+bool   only_sweeps_tr = input.bool(true, "Tracker solo mide SWEEPS")
+bool   show_fill      = input.bool(true, "Relleno sutil del rango 1D")
+bool   show_signals   = input.bool(true, "Marcadores Sweep / BRK / RE")
+bool   show_panel     = input.bool(true, "Mostrar Dashboard IFC")
+string panel_size_opt = input.string("Normal", "Tamaño de fuente panel", options = ["Compacto", "Normal"])
+
+// Paleta sobria
+color  col_high       = color.new(#e05a67, 0)
+color  col_mid        = color.new(#e5a93c, 0)
+color  col_low        = color.new(#2bb69b, 0)
+color  col_cont       = color.new(#38bdf8, 0)
+color  col_ink_base   = color.new(#0f131a, 0)
+color  col_fill       = color.new(#64748b, 95)
+color  col_ink_bg     = color.new(#0f131a, 6)
+color  col_card_bg    = color.new(#161c26, 12)
+color  col_border     = color.new(#2c3648, 35)
+
+// ==========================================
+// 2. DATOS HTF (1D) Y CONTEXTO 3D
+// ==========================================
+[h1d, l1d, c1d, o1d, t1d] = request.security(
+     syminfo.tickerid,
+     tf_htf,
+     [high[1], low[1], close[1], open[1], time[1]],
+     lookahead = barmerge.lookahead_off
+ )
+
+// v4.10: cierre de hace N DÍAS (antes: N velas del gráfico)
+float c_3d_ago  = request.security(syminfo.tickerid, tf_htf, close[lookback_3d], lookahead = barmerge.lookahead_off)
+float h_3d      = request.security(syminfo.tickerid, tf_htf, ta.highest(high, lookback_3d)[1], lookahead = barmerge.lookahead_off)
+float l_3d      = request.security(syminfo.tickerid, tf_htf, ta.lowest(low, lookback_3d)[1],  lookahead = barmerge.lookahead_off)
+
+bool  has_1d    = not na(h1d) and not na(l1d) and not na(t1d)
+float mid1d     = has_1d ? (h1d + l1d) * 0.5 : na
+float range1d   = has_1d ? math.max(h1d - l1d, syminfo.mintick) : na
+float range3d   = (not na(h_3d) and not na(l_3d)) ? math.max(h_3d - l_3d, syminfo.mintick) : syminfo.mintick
+bool  new_1d    = ta.change(t1d) != 0
+
+// ==========================================
+// 3. MÉTRICAS DE RÉGIMEN, TA GLOBAL Y DELTA
+// ==========================================
+float ema_fast = ta.ema(close, 50)
+float ema_slow = ta.ema(close, 200)
+float vol_ma   = ta.sma(volume, vol_len)
+float rvol     = (vol_ma > 0 and volume > 0) ? volume / vol_ma : na
+float atr_val  = ta.atr(atr_len)
+
+float p_hi_glob = ta.highest(high, prof_lookback)
+float p_lo_glob = ta.lowest(low, prof_lookback)
+
+float ret_3d   = (not na(c_3d_ago) and c_3d_ago > 0) ? (close - c_3d_ago) / c_3d_ago : 0.0
+bool  trend_up = ret_3d > 0.025 and ema_fast > ema_slow
+bool  trend_dn = ret_3d < -0.025 and ema_fast < ema_slow
+bool  is_range = not trend_up and not trend_dn
+string regimen = trend_up ? "Alcista 3D" : trend_dn ? "Bajista 3D" : "Rango"
+
+bool vol_feed_ok = not na(rvol) and rvol > 0.1
+bool high_vol_ok = vol_feed_ok and rvol >= rvol_thresh
+
+float hl_rng      = math.max(high - low, syminfo.mintick)
+float body_len    = math.abs(close - open)
+float upper_wick  = high - math.max(open, close)
+float lower_wick  = math.min(open, close) - low
+float body_ratio  = body_len / hl_rng
+float up_wick_r   = upper_wick / hl_rng
+float lo_wick_r   = lower_wick / hl_rng
+
+float close_ratio = ((close - low) - (high - close)) / hl_rng
+float delta_est   = nz(volume) * close_ratio
+float cum_delta   = ta.cum(delta_est)
+float delta_12    = cum_delta - nz(cum_delta[12], cum_delta)
+
+// ==========================================
+// 4. REGLA 50% + DENSIDAD CUERPOS/MECHAS + DUELO
+// ==========================================
+float  last_mid50      = bar_index >= 1 ? (high[1] + low[1]) * 0.5 : na
+// v4.10: cruce simétrico (↓ exige abrir arriba, ↑ exige abrir abajo)
+bool   live_body_down  = not na(last_mid50) and close < last_mid50 and open >= last_mid50
+bool   live_body_up    = not na(last_mid50) and close > last_mid50 and open <= last_mid50
+bool   live_wick_def   = not na(last_mid50) and low < last_mid50 and close >= last_mid50
+
+// v4.10: la lectura usa la última vela CERRADA, salvo que se pida la viva
+bool   usar_viva = live_reading or barstate.isconfirmed
+bool   dec_down  = usar_viva ? live_body_down : live_body_down[1]
+bool   dec_up    = usar_viva ? live_body_up   : live_body_up[1]
+bool   dec_wick  = usar_viva ? live_wick_def  : live_wick_def[1]
+
+string mid50_dir =
+     live_body_down ? "CRUCE ↓ (Rojo)" :
+     live_body_up   ? "CRUCE ↑ (Verde)" :
+     live_wick_def  ? "MECHA ↓ (Def.)" :
+     "SIN CRUCE"
+
+color mid50_col =
+     live_body_down ? color.new(#ef4444, 0) :
+     live_body_up   ? color.new(#22c55e, 0) :
+     live_wick_def  ? color.new(#38bdf8, 0) :
+     color.silver
+
+color live_bar_col =
+     live_body_down ? color.new(#ef4444, 0) :
+     live_body_up   ? color.new(#22c55e, 0) :
+     live_wick_def  ? color.new(#22c55e, 0) :
+     na
+
+barcolor(color_live_bar and barstate.islast ? live_bar_col : na, title = "Vela viva 50%")
+
+// Densidad normalizada por vela (cuerpos y mechas)
+float body_buy_d  = close > open ? (close - open) / hl_rng : 0.0
+float body_sell_d = close < open ? (open - close) / hl_rng : 0.0
+float wick_buy_d  = lower_wick / hl_rng
+float wick_sell_d = upper_wick / hl_rng
+
+float sum_body_buy  = math.sum(body_buy_d,  duel_len)
+float sum_body_sell = math.sum(body_sell_d, duel_len)
+float sum_wick_buy  = math.sum(wick_buy_d,  duel_len)
+float sum_wick_sell = math.sum(wick_sell_d, duel_len)
+
+float dens_buy_total  = sum_body_buy  + wick_dens_weight * sum_wick_buy
+float dens_sell_total = sum_body_sell + wick_dens_weight * sum_wick_sell
+float dens_total      = math.max(dens_buy_total + dens_sell_total, 1e-9)
+
+float dens_buy_pct  = (dens_buy_total  / dens_total) * 100.0
+float dens_sell_pct = (dens_sell_total / dens_total) * 100.0
+
+// Tracker histórico en velas confirmadas (sin repintar estadísticas)
+var int   mid50_bars_tot = 0
+var int   cnt_down       = 0
+var int   cnt_up         = 0
+var int   cnt_wick       = 0
+
+var int   eff_down       = 0
+var int   no_down        = 0
+var int   eff_up         = 0
+var int   no_up          = 0
+var int   eff_wick       = 0
+var int   no_wick        = 0
+
+var int   pend_type      = 0 // -1 = cruce abajo, 1 = cruce arriba, 2 = defensa mecha
+var float pend_hi        = na
+var float pend_lo        = na
+var float pend_mid       = na
+
+float buy_pts  = 0.0
+float sell_pts = 0.0
+float eval_bar = 0.0
+
+if barstate.isconfirmed and bar_index >= 2
+    float prev_mid = (high[1] + low[1]) * 0.5
+    eval_bar := 1.0
+
+    if close > prev_mid and open <= prev_mid
+        buy_pts += 1.5
+    else if close < prev_mid and open >= prev_mid
+        sell_pts += 1.5
+
+    if low < prev_mid and close >= prev_mid
+        buy_pts += 1.0
+    else if high > prev_mid and close <= prev_mid
+        sell_pts += 1.0
+
+    if pend_type != 0
+        bool ok_now =
+             pend_type == -1 ? (low < pend_lo or close < pend_mid) :
+             pend_type == 1  ? (high > pend_hi or close > pend_mid) :
+             (high > pend_hi or close >= pend_mid)
+
+        if pend_type == -1
+            if ok_now
+                eff_down += 1
+                sell_pts += 2.0
+            else
+                no_down += 1
+                buy_pts += 0.5
+        else if pend_type == 1
+            if ok_now
+                eff_up += 1
+                buy_pts += 2.0
+            else
+                no_up += 1
+                sell_pts += 0.5
+        else
+            if ok_now
+                eff_wick += 1
+                buy_pts += 2.0
+            else
+                no_wick += 1
+                sell_pts += 0.5
+        pend_type := 0
+
+    bool c_down = close < prev_mid and open >= prev_mid
+    bool c_up   = close > prev_mid and open <= prev_mid
+    bool c_wick = not c_down and not c_up and (low < prev_mid and close >= prev_mid)
+
+    mid50_bars_tot += 1
+    if c_down
+        cnt_down  += 1
+        pend_type := -1
+        pend_hi   := high
+        pend_lo   := low
+        pend_mid  := prev_mid
+    else if c_up
+        cnt_up    += 1
+        pend_type := 1
+        pend_hi   := high
+        pend_lo   := low
+        pend_mid  := prev_mid
+    else if c_wick
+        cnt_wick  += 1
+        pend_type := 2
+        pend_hi   := high
+        pend_lo   := low
+        pend_mid  := prev_mid
+
+int   mid50_crossed   = cnt_down + cnt_up + cnt_wick
+float mid50_cross_pct = mid50_bars_tot > 0 ? (mid50_crossed / mid50_bars_tot) * 100.0 : 0.0
+float pct_down        = mid50_bars_tot > 0 ? (cnt_down / mid50_bars_tot) * 100.0 : 0.0
+float pct_up          = mid50_bars_tot > 0 ? (cnt_up / mid50_bars_tot) * 100.0 : 0.0
+
+int   mid50_eff       = eff_down + eff_up + eff_wick
+int   mid50_no_eff    = no_down + no_up + no_wick
+int   mid50_eval_tot  = mid50_eff + mid50_no_eff
+float mid50_eff_pct   = mid50_eval_tot > 0 ? (mid50_eff / mid50_eval_tot) * 100.0 : 0.0
+
+int   duel_bars_n = int(math.sum(eval_bar, duel_len))
+float buy_score   = math.sum(buy_pts,  duel_len)
+float sell_score  = math.sum(sell_pts, duel_len)
+float total_duel  = buy_score + sell_score
+
+float eff_buy_pct  = total_duel > 0 ? (buy_score  / total_duel) * 100.0 : 50.0
+float eff_sell_pct = total_duel > 0 ? (sell_score / total_duel) * 100.0 : 50.0
+
+float buy_dom_pct  = (1.0 - eff_blend_weight) * dens_buy_pct  + eff_blend_weight * eff_buy_pct
+float sell_dom_pct = (1.0 - eff_blend_weight) * dens_sell_pct + eff_blend_weight * eff_sell_pct
+
+string duel_winner =
+     buy_dom_pct >= 55  ? "GANAN COMPRADORES" :
+     sell_dom_pct >= 55 ? "GANAN VENDEDORES" :
+     "EMPATE / RANGO"
+
+color duel_col =
+     buy_dom_pct >= 55  ? color.new(#22c55e, 0) :
+     sell_dom_pct >= 55 ? color.new(#ef4444, 0) :
+     color.new(#e5a93c, 0)
+
+// ==========================================
+// 5. MOTOR IFC: DIRECCIÓN PA (CUERPOS+MECHAS), INDECISIÓN, FUERZA Y CONTINUIDAD
+// ==========================================
+float body_net   = (close - open) / hl_rng
+float wick_net   = lo_wick_r - up_wick_r
+float bar_net_pa = body_net + wick_k_pa * wick_net
+float tramo_pa   = math.sum(bar_net_pa, pa_len)
+
+string dir_pa =
+     tramo_pa >  0.35 and bar_net_pa > 0  ? "SUBE (C+M)" :
+     tramo_pa < -0.35 and bar_net_pa < 0  ? "BAJA (C+M)" :
+     bar_net_pa > 0 and tramo_pa <= 0     ? "REBOTE / ABS" :
+     bar_net_pa < 0 and tramo_pa >= 0     ? "RECHAZO / FRENO" :
+     "NEUTRO"
+
+color dir_pa_col =
+     str.contains(dir_pa, "SUBE") ? col_low :
+     str.contains(dir_pa, "BAJA") ? col_high :
+     str.contains(dir_pa, "REBOTE") ? col_cont :
+     str.contains(dir_pa, "RECHAZO") ? col_high :
+     col_mid
+
+float piv_hi = ta.pivothigh(high, swing_len, swing_len)
+float piv_lo = ta.pivotlow(low, swing_len, swing_len)
+var float last_sh = na
+var float last_sl = na
+var int   struct_bias = 0
+
+// v4.10: un máximo más bajo (LH) también marca sesgo bajista
+if not na(piv_hi)
+    if not na(last_sh) and piv_hi > last_sh
+        struct_bias := 1
+    else if not na(last_sh) and piv_hi < last_sh
+        struct_bias := -1
+    last_sh := piv_hi
+
+if not na(piv_lo)
+    if not na(last_sl) and piv_lo > last_sl
+        struct_bias := 1
+    else if not na(last_sl) and piv_lo < last_sl
+        struct_bias := -1
+    last_sl := piv_lo
+
+bool bull_rejection = lower_wick > 0 and lo_wick_r >= wick_rej_ratio and close >= open
+bool bear_rejection = upper_wick > 0 and up_wick_r >= wick_rej_ratio and close <= open
+
+bool bull_force = close > open and body_ratio >= min_body_ratio and hl_rng >= atr_val * 0.85
+bool bear_force = close < open and body_ratio >= min_body_ratio and hl_rng >= atr_val * 0.85
+
+bool is_indecision = (body_ratio <= indec_max_body) or (bull_rejection and bear_rejection) or (not bull_force and not bear_force and math.abs(close_ratio) < 0.25)
+
+bool prev_bull_force = (close[1] > open[1] and (math.abs(close[1] - open[1]) / math.max(high[1] - low[1], syminfo.mintick)) >= min_body_ratio) or (close[2] > open[2] and (math.abs(close[2] - open[2]) / math.max(high[2] - low[2], syminfo.mintick)) >= min_body_ratio)
+bool prev_bear_force = (close[1] < open[1] and (math.abs(close[1] - open[1]) / math.max(high[1] - low[1], syminfo.mintick)) >= min_body_ratio) or (close[2] < open[2] and (math.abs(close[2] - open[2]) / math.max(high[2] - low[2], syminfo.mintick)) >= min_body_ratio)
+
+bool bull_continuation = close > open and prev_bull_force and low >= low[1] - atr_val * 0.25 and (struct_bias >= 0 or (has_1d and close > h1d))
+bool bear_continuation = close < open and prev_bear_force and high <= high[1] + atr_val * 0.25 and (struct_bias <= 0 or (has_1d and close < l1d))
+
+int up_streak = 0
+int dn_streak = 0
+for k = 0 to 4
+    if close[k] > open[k]
+        up_streak += 1
+    else
+        break
+for k = 0 to 4
+    if close[k] < open[k]
+        dn_streak += 1
+    else
+        break
+
+bool bull_exhaustion = up_streak >= 3 and (bear_rejection or (vol_feed_ok and rvol < 0.75))
+bool bear_exhaustion = dn_streak >= 3 and (bull_rejection or (vol_feed_ok and rvol < 0.75))
+
+bool fvg_bull = bar_index >= 2 and low > high[2]
+bool fvg_bear = bar_index >= 2 and high < low[2]
+
+bool price_up_tape_weak = close > open and (delta_12 < 0 or (vol_feed_ok and rvol < 0.4))
+bool price_dn_tape_weak = close < open and (delta_12 > 0 or (vol_feed_ok and rvol < 0.4))
+
+string ifc_state =
+     bull_continuation ? "CONTINUIDAD L" :
+     bear_continuation ? "CONTINUIDAD S" :
+     bull_force        ? "FUERZA L" :
+     bear_force        ? "FUERZA S" :
+     is_indecision     ? "INDECISIÓN" :
+     "TRANSICIÓN"
+
+color ifc_col =
+     str.contains(ifc_state, "CONTINUIDAD") ? col_cont :
+     str.contains(ifc_state, "L") ? col_low :
+     str.contains(ifc_state, "S") ? col_high :
+     col_mid
+
+string mood_txt =
+     dec_down ? "CRUCE 50% ABAJO ↓" :
+     dec_up   ? "CRUCE 50% ARRIBA ↑" :
+     dec_wick ? "REBOTE MECHA 50%" :
+     bull_exhaustion ? "EUFORIA CANSADA" :
+     bear_exhaustion ? "MIEDO AGOTADO" :
+     price_up_tape_weak ? "SUBIDA FRÁGIL" :
+     price_dn_tape_weak ? "CAÍDA FRÁGIL" :
+     bull_continuation ? "RITMO SOSTENIDO" :
+     bear_continuation ? "PRESIÓN VIVA" :
+     bull_force ? "CONVICCIÓN L" :
+     bear_force ? "CONVICCIÓN S" :
+     "PAUSA / DUDA"
+
+color mood_col =
+     dec_down ? col_high :
+     dec_up   ? col_low :
+     dec_wick ? col_cont :
+     str.contains(mood_txt, "RITMO") or str.contains(mood_txt, "CONVICCIÓN L") ? col_low :
+     str.contains(mood_txt, "PRESIÓN") or str.contains(mood_txt, "CONVICCIÓN S") ? col_high :
+     col_mid
+
+// ==========================================
+// 6. EVENTOS 1D Y ESTADÍSTICA
+// ==========================================
+bool sweep_high = has_1d and high > h1d and close < h1d and high[1] <= h1d
+bool sweep_low  = has_1d and low < l1d and close > l1d and low[1] >= l1d
+
+bool break_high = has_1d and close > h1d * (1.0 + sweep_tol) and close[1] <= h1d * (1.0 + sweep_tol)
+bool break_low  = has_1d and close < l1d * (1.0 - sweep_tol) and close[1] >= l1d * (1.0 - sweep_tol)
+
+bool reenter_from_high = has_1d and close < h1d and close[1] > h1d
+bool reenter_from_low  = has_1d and close > l1d and close[1] < l1d
+
+var int   state       = 0
+var bool  ev_is_range = false
+var bool  hit_50_cur  = false
+
+var int r_total   = 0
+var int r_hit_50  = 0
+var int r_hit_ext = 0
+var int r_fail    = 0
+
+var int t_total   = 0
+var int t_hit_50  = 0
+var int t_hit_ext = 0
+var int t_fail    = 0
+
+var int sweep_cnt  = 0
+var int brk_cnt    = 0
+var int brk_retest = 0
+var int brk_state  = 0
+
+if new_1d
+    state      := 0
+    hit_50_cur := false
+    brk_state  := 0
+
+if sweep_high or sweep_low
+    sweep_cnt += 1
+
+if break_high
+    brk_cnt   += 1
+    brk_state := 1
+if break_low
+    brk_cnt   += 1
+    brk_state := -1
+
+if has_1d
+    if brk_state == 1 and low <= mid1d
+        brk_retest += 1
+        brk_state  := 0
+    else if brk_state == -1 and high >= mid1d
+        brk_retest += 1
+        brk_state  := 0
+
+bool trig_high = only_sweeps_tr ? sweep_high : (has_1d and high >= h1d and high[1] < h1d)
+bool trig_low  = only_sweeps_tr ? sweep_low  : (has_1d and low <= l1d and low[1] > l1d)
+
+float inval_buf = not na(atr_val) ? atr_val * inval_atr_k : 0.0
+
+// v4.10: el seguimiento empieza en la vela SIGUIENTE al barrido
+bool just_trig = false
+
+if state == 0 and has_1d and not na(atr_val)
+    if trig_high
+        state       := 1
+        ev_is_range := is_range
+        hit_50_cur  := false
+        just_trig   := true
+        if is_range
+            r_total += 1
+        else
+            t_total += 1
+    else if trig_low
+        state       := -1
+        ev_is_range := is_range
+        hit_50_cur  := false
+        just_trig   := true
+        if is_range
+            r_total += 1
+        else
+            t_total += 1
+
+if state == 1 and has_1d and not just_trig
+    if not hit_50_cur and low <= mid1d
+        hit_50_cur := true
+        if ev_is_range
+            r_hit_50 += 1
+        else
+            t_hit_50 += 1
+    if low <= l1d
+        if ev_is_range
+            r_hit_ext += 1
+        else
+            t_hit_ext += 1
+        state := 0
+    else if close > h1d + inval_buf
+        if ev_is_range
+            r_fail += 1
+        else
+            t_fail += 1
+        state := 0
+else if state == -1 and has_1d and not just_trig
+    if not hit_50_cur and high >= mid1d
+        hit_50_cur := true
+        if ev_is_range
+            r_hit_50 += 1
+        else
+            t_hit_50 += 1
+    if high >= h1d
+        if ev_is_range
+            r_hit_ext += 1
+        else
+            t_hit_ext += 1
+        state := 0
+    else if close < l1d - inval_buf
+        if ev_is_range
+            r_fail += 1
+        else
+            t_fail += 1
+        state := 0
+
+float r_wr_50  = r_total > 0 ? (r_hit_50 / r_total) * 100.0 : 0.0
+float r_wr_ext = r_total > 0 ? (r_hit_ext / r_total) * 100.0 : 0.0
+float r_wr_fl  = r_total > 0 ? (r_fail / r_total) * 100.0 : 0.0
+
+float t_wr_50  = t_total > 0 ? (t_hit_50 / t_total) * 100.0 : 0.0
+float t_wr_ext = t_total > 0 ? (t_hit_ext / t_total) * 100.0 : 0.0
+float t_wr_fl  = t_total > 0 ? (t_fail / t_total) * 100.0 : 0.0
+
+float brk_ret_pct = brk_cnt > 0 ? (brk_retest / brk_cnt) * 100.0 : 0.0
+
+// ==========================================
+// 7. PLAN, R:R Y DECISIÓN HUMANA (0-100)
+// ==========================================
+int    active_n = is_range ? r_total : t_total
+string conf_txt = active_n >= 40 ? "ALTA" : active_n >= 15 ? "MEDIA" : "BAJA"
+color  conf_col = active_n >= 40 ? col_low : active_n >= 15 ? col_mid : col_high
+
+bool above_1d_high = has_1d and close > h1d
+bool below_1d_low  = has_1d and close < l1d
+
+string sesgo_op =
+     above_1d_high and trend_up ? "PB LONG" :
+     below_1d_low  and trend_dn ? "PB SHORT" :
+     reenter_from_high and is_range ? "RE SHORT" :
+     reenter_from_low  and is_range ? "RE LONG" :
+     sweep_high and is_range    ? "SWEEP S" :
+     sweep_low  and is_range    ? "SWEEP L" :
+     "ESPERAR"
+
+float plan_entry = na
+float plan_sl    = na
+float plan_tp1   = na
+float plan_tp2   = na
+string plan_side = ""
+
+if has_1d and not na(atr_val)
+    float ext_1d_up   = range1d * range_ext_k
+    float tp1_atr_up  = h1d + atr_val * plan_tp1_atr_k
+    float tp1_rng_up  = h1d + ext_1d_up
+    float tp1_up_calc = tp_mode == "Extensión 1D" ? tp1_rng_up : tp_mode == "Fijo ATR" ? tp1_atr_up : math.max(tp1_atr_up, tp1_rng_up)
+
+    float tp1_atr_dn  = l1d - atr_val * plan_tp1_atr_k
+    float tp1_rng_dn  = l1d - ext_1d_up
+    float tp1_dn_calc = tp_mode == "Extensión 1D" ? tp1_rng_dn : tp_mode == "Fijo ATR" ? tp1_atr_dn : math.min(tp1_atr_dn, tp1_rng_dn)
+
+    if above_1d_high and trend_up
+        plan_side  := "LONG"
+        plan_entry := h1d
+        plan_sl    := h1d - atr_val * plan_sl_atr_k
+        plan_tp1   := math.max(close + atr_val * 1.2, tp1_up_calc)
+        plan_tp2   := math.max(plan_tp1 + atr_val * 1.8, h1d + atr_val * plan_tp2_atr_k)
+    else if below_1d_low and trend_dn
+        plan_side  := "SHORT"
+        plan_entry := l1d
+        plan_sl    := l1d + atr_val * plan_sl_atr_k
+        plan_tp1   := math.min(close - atr_val * 1.2, tp1_dn_calc)
+        plan_tp2   := math.min(plan_tp1 - atr_val * 1.8, l1d - atr_val * plan_tp2_atr_k)
+    else if reenter_from_high and is_range
+        plan_side  := "SHORT"
+        plan_entry := close
+        plan_sl    := h1d + inval_buf * 0.6
+        plan_tp1   := mid1d
+        plan_tp2   := l1d
+    else if reenter_from_low and is_range
+        plan_side  := "LONG"
+        plan_entry := close
+        plan_sl    := l1d - inval_buf * 0.6
+        plan_tp1   := mid1d
+        plan_tp2   := h1d
+
+float risk_mkt = not na(plan_sl) ? math.abs(close - plan_sl) : na
+float rew_mkt  = not na(plan_tp1) ? math.abs(plan_tp1 - close) : na
+float rr_mkt   = (not na(risk_mkt) and risk_mkt > 0 and not na(rew_mkt)) ? rew_mkt / risk_mkt : na
+
+float risk_pb  = (not na(plan_sl) and not na(plan_entry)) ? math.abs(plan_entry - plan_sl) : na
+float rew_pb   = (not na(plan_tp1) and not na(plan_entry)) ? math.abs(plan_tp1 - plan_entry) : na
+float rr_pb    = (not na(risk_pb) and risk_pb > 0 and not na(rew_pb)) ? rew_pb / risk_pb : na
+
+bool  rr_mkt_ok = not na(rr_mkt) and rr_mkt >= min_rr_req
+bool  rr_pb_ok  = not na(rr_pb)  and rr_pb  >= min_rr_req
+
+string rr_mkt_txt = na(rr_mkt) ? "—" : str.tostring(rr_mkt, "#.##") + (rr_mkt_ok ? " OK" : " LOW")
+string rr_pb_txt  = na(rr_pb)  ? "—" : str.tostring(rr_pb,  "#.##") + (rr_pb_ok  ? " OK" : " WAIT")
+
+int conv = 45
+if plan_side == "LONG"
+    conv += trend_up ? 15 : -10
+    conv += struct_bias == 1 ? 10 : -10
+    conv += rr_pb_ok ? 15 : -15
+    conv += high_vol_ok ? 10 : -10
+    conv += bull_continuation ? 10 : 0
+    conv += (dec_wick or dec_up) ? 8 : 0
+    conv += buy_dom_pct >= 55 ? 5 : 0
+    conv += tramo_pa > 0.35 ? 5 : 0
+    conv -= dec_down ? 12 : 0
+    conv -= bull_exhaustion ? 20 : 0
+else if plan_side == "SHORT"
+    conv += trend_dn ? 15 : -10
+    conv += struct_bias == -1 ? 10 : -10
+    conv += rr_pb_ok ? 15 : -15
+    conv += high_vol_ok ? 10 : -10
+    conv += bear_continuation ? 10 : 0
+    conv += dec_down ? 8 : 0
+    conv += sell_dom_pct >= 55 ? 5 : 0
+    conv += tramo_pa < -0.35 ? 5 : 0
+    conv -= (dec_wick or dec_up) ? 10 : 0
+    conv -= bear_exhaustion ? 20 : 0
+else
+    conv := 25
+conv := math.max(0, math.min(100, conv))
+
+string decision_human =
+     dec_down ? "Cruza 50% hacia abajo ↓: manda la caída." :
+     dec_up   ? "Cruza 50% hacia arriba ↑: manda el rebote." :
+     dec_wick ? "Mecha bajo 50% defendida: sube." :
+     plan_side == "" ? "Manos quietas: no hay historia clara." :
+     is_indecision ? "Indecisión en la vela: deja que rompa o absorba." :
+     plan_side == "LONG" and (bull_exhaustion or price_up_tape_weak) ? "No persigas: arriba huele a cansancio. Espera ENT." :
+     plan_side == "LONG" and bull_continuation and rr_pb_ok and not rr_mkt_ok ? "Continuidad sana, mal precio: alerta en ENT." :
+     plan_side == "LONG" and not rr_mkt_ok and rr_pb_ok ? "Buen plan, mal precio: alerta en ENT y deja que baje." :
+     plan_side == "LONG" and (bull_force or bull_continuation) and rr_mkt_ok and high_vol_ok ? "Fuerza y continuidad: LONG con SL disciplinado." :
+     plan_side == "SHORT" and (bear_exhaustion or price_dn_tape_weak) ? "No persigas: abajo hay rebote latente. Espera ENT." :
+     plan_side == "SHORT" and bear_continuation and rr_pb_ok and not rr_mkt_ok ? "Continuidad bajista, mal precio: alerta en ENT." :
+     plan_side == "SHORT" and not rr_mkt_ok and rr_pb_ok ? "Buen plan, mal precio: alerta en ENT y mide reacción." :
+     plan_side == "SHORT" and (bear_force or bear_continuation) and rr_mkt_ok and high_vol_ok ? "Fuerza y continuidad: SHORT con SL disciplinado." :
+     "Mira la cinta: falta volumen para comprometerte."
+
+string tape_bubble =
+     dec_down ? "BAJA ↓ · 50% ROTO" :
+     dec_up   ? "SUBE ↑ · 50% CRUZADO" :
+     dec_wick ? "SUBE · MECHA 50%" :
+     plan_side == "" ? "PAUSA" :
+     is_indecision ? "INDECISIÓN · ENT " + str.tostring(plan_entry, format.mintick) :
+     (plan_side == "LONG" and (bull_exhaustion or price_up_tape_weak)) ? "NO PERSEGUIR · ENT " + str.tostring(plan_entry, format.mintick) :
+     (plan_side == "SHORT" and (bear_exhaustion or price_dn_tape_weak)) ? "NO PERSEGUIR · ENT " + str.tostring(plan_entry, format.mintick) :
+     (not rr_mkt_ok and rr_pb_ok) ? "ESPERAR PB " + str.tostring(plan_entry, format.mintick) :
+     ifc_state + " · CONV " + str.tostring(conv)
+
+// ==========================================
+// 8. MARCADORES, BURBUJA VIVA Y ALERTAS
+// ==========================================
+plotshape(show_last50_rule and barstate.islast and live_wick_def,  title = "Defensa mecha 50%", style = shape.triangleup,   location = location.belowbar, color = #38bdf8, size = size.tiny)
+plotshape(show_last50_rule and barstate.islast and live_body_up,    title = "Cruce 50% arriba",    style = shape.triangleup,   location = location.belowbar, color = #22c55e, size = size.tiny)
+plotshape(show_last50_rule and barstate.islast and live_body_down,  title = "Cruce 50% abajo",     style = shape.triangledown, location = location.abovebar, color = #ef4444, size = size.tiny)
+
+plotshape(show_pa_marks and bull_continuation, title = "Continuidad alcista", style = shape.diamond,      location = location.belowbar, color = col_cont, size = size.tiny)
+plotshape(show_pa_marks and bear_continuation, title = "Continuidad bajista", style = shape.diamond,      location = location.abovebar, color = col_cont, size = size.tiny)
+plotshape(show_pa_marks and bull_rejection and not sweep_low,  title = "Rechazo alcista", style = shape.triangleup,   location = location.belowbar, color = color.new(col_low, 25),  size = size.tiny)
+plotshape(show_pa_marks and bear_rejection and not sweep_high, title = "Rechazo bajista", style = shape.triangledown, location = location.abovebar, color = color.new(col_high, 25), size = size.tiny)
+plotshape(show_pa_marks and (bull_exhaustion or bear_exhaustion), title = "Agotamiento", style = shape.xcross, location = location.abovebar, color = color.new(col_mid, 10), size = size.tiny)
+
+plotshape(show_signals and sweep_high, title = "Sweep High", style = shape.triangledown, location = location.abovebar, color = color.new(col_high, high_vol_ok ? 0 : 45), size = size.tiny)
+plotshape(show_signals and sweep_low,  title = "Sweep Low",  style = shape.triangleup,   location = location.belowbar, color = color.new(col_low,  high_vol_ok ? 0 : 45), size = size.tiny)
+plotshape(show_signals and break_high, title = "Break High", style = shape.diamond,      location = location.abovebar, color = color.new(#60a5fa, 20), size = size.tiny)
+plotshape(show_signals and break_low,  title = "Break Low",  style = shape.diamond,      location = location.belowbar, color = color.new(#fb923c, 20), size = size.tiny)
+plotshape(show_signals and (reenter_from_high or reenter_from_low), title = "Re-entry", style = shape.circle, location = location.bottom, color = color.new(col_mid, 25), size = size.tiny)
+
+alertcondition(sweep_high, title = "1D Sweep High", message = "Barrido sobre 1D High en {{ticker}} ({{interval}})")
+alertcondition(sweep_low,  title = "1D Sweep Low",  message = "Barrido bajo 1D Low en {{ticker}} ({{interval}})")
+alertcondition(bull_continuation or bear_continuation, title = "Continuidad IFC", message = "Continuidad de vela detectada en {{ticker}} ({{interval}})")
+alertcondition(live_body_down, title = "50% Vela Cruce Abajo", message = "Cruce bajista bajo 50% de la última vela en {{ticker}} ({{interval}})")
+alertcondition(live_body_up,   title = "50% Vela Cruce Arriba", message = "Cruce alcista sobre 50% de la última vela en {{ticker}} ({{interval}})")
+alertcondition(live_wick_def,  title = "50% Vela Defendida (Mecha)", message = "Mecha bajo el 50% con cierre arriba en {{ticker}} ({{interval}})")
+
+// ==========================================
+// 9. CAPA GRÁFICA (1D, 50% VELA, FVG, PLAN, VP, TAPE)
+// ==========================================
+var line     l_high   = na
+var line     l_mid    = na
+var line     l_low    = na
+var linefill f_range  = na
+var label    lb_h     = na
+var label    lb_m     = na
+var label    lb_l     = na
+
+var line     l_last50 = na
+var label    lb_l50   = na
+
+var line     l_ent    = na
+var line     l_sl     = na
+var line     l_tp1    = na
+var line     l_tp2    = na
+var label    lb_ent   = na
+var label    lb_sl    = na
+var label    lb_tp1   = na
+var label    lb_tp2   = na
+
+var box b_liq_hi = na
+var box b_liq_lo = na
+var box b_liq_md = na
+var box b_fvg    = na
+
+var box[] prof_boxes = array.new<box>()
+var line  l_poc      = na
+var label lb_tape    = na
+
+if barstate.islast or new_1d
+    if has_1d and not na(atr_val)
+        if not na(l_high)
+            line.delete(l_high)
+        if not na(l_mid)
+            line.delete(l_mid)
+        if not na(l_low)
+            line.delete(l_low)
+        if not na(f_range)
+            linefill.delete(f_range)
+        if not na(lb_h)
+            label.delete(lb_h)
+        if not na(lb_m)
+            label.delete(lb_m)
+        if not na(lb_l)
+            label.delete(lb_l)
+
+        if not na(l_last50)
+            line.delete(l_last50)
+        if not na(lb_l50)
+            label.delete(lb_l50)
+
+        if not na(l_ent)
+            line.delete(l_ent)
+        if not na(l_sl)
+            line.delete(l_sl)
+        if not na(l_tp1)
+            line.delete(l_tp1)
+        if not na(l_tp2)
+            line.delete(l_tp2)
+        if not na(lb_ent)
+            label.delete(lb_ent)
+        if not na(lb_sl)
+            label.delete(lb_sl)
+        if not na(lb_tp1)
+            label.delete(lb_tp1)
+        if not na(lb_tp2)
+            label.delete(lb_tp2)
+
+        if not na(b_liq_hi)
+            box.delete(b_liq_hi)
+        if not na(b_liq_lo)
+            box.delete(b_liq_lo)
+        if not na(b_liq_md)
+            box.delete(b_liq_md)
+        if not na(b_fvg)
+            box.delete(b_fvg)
+        if not na(l_poc)
+            line.delete(l_poc)
+        if not na(lb_tape)
+            label.delete(lb_tape)
+
+        if array.size(prof_boxes) > 0
+            for i = 0 to array.size(prof_boxes) - 1
+                box.delete(array.get(prof_boxes, i))
+            array.clear(prof_boxes)
+
+        int tf_ms = math.max(timeframe.in_seconds(timeframe.period) * 1000, 60000)
+        int x2    = time + tf_ms
+        int x_lbl = time + tf_ms * 2
+        int x_end = time + tf_ms * liq_bars_fwd
+
+        l_high := line.new(t1d, h1d,   x2, h1d,   xloc = xloc.bar_time, extend = extend.right, color = color.new(col_high, 15), width = 2)
+        l_mid  := line.new(t1d, mid1d, x2, mid1d, xloc = xloc.bar_time, extend = extend.right, color = color.new(col_mid, 25),  width = 1, style = line.style_dashed)
+        l_low  := line.new(t1d, l1d,   x2, l1d,   xloc = xloc.bar_time, extend = extend.right, color = color.new(col_low, 15),  width = 2)
+
+        if show_fill
+            f_range := linefill.new(l_high, l_low, col_fill)
+
+        lb_h := label.new(x_lbl, h1d,   "1D H", xloc = xloc.bar_time, style = label.style_label_left, textcolor = color.white, color = color.new(col_high, 25), size = size.tiny)
+        lb_m := label.new(x_lbl, mid1d, "50%",  xloc = xloc.bar_time, style = label.style_label_left, textcolor = col_ink_base, color = color.new(col_mid, 20),  size = size.tiny)
+        lb_l := label.new(x_lbl, l1d,   "1D L", xloc = xloc.bar_time, style = label.style_label_left, textcolor = color.white, color = color.new(col_low, 25),  size = size.tiny)
+
+        if show_last50_rule and bar_index >= 1 and not na(last_mid50)
+            int x_50_end = time + tf_ms * 12
+            l_last50 := line.new(time[1], last_mid50, x_50_end, last_mid50, xloc = xloc.bar_time, color = color.new(#f59e0b, 10), width = 2, style = line.style_dotted)
+            lb_l50   := label.new(x_50_end, last_mid50, "50% C", xloc = xloc.bar_time, style = label.style_label_left, textcolor = col_ink_base, color = color.new(#f59e0b, 15), size = size.tiny)
+
+        if show_tape_tag
+            color b_bg = dec_down ? color.new(#ef4444, 15) : (dec_up or dec_wick ? color.new(#22c55e, 15) : (str.contains(ifc_state, "CONTINUIDAD") ? color.new(col_cont, 18) : (is_indecision ? color.new(col_mid, 18) : color.new(#1e293b, 15))))
+            color b_fg = (dec_up or dec_wick or str.contains(ifc_state, "CONTINUIDAD") or is_indecision) ? col_ink_base : color.white
+            lb_tape := label.new(time + tf_ms * 2, high + atr_val * 0.45, tape_bubble, xloc = xloc.bar_time, style = label.style_label_left, textcolor = b_fg, color = b_bg, size = size.small)
+
+        if show_fvg and bar_index >= 2 and (fvg_bull or fvg_bear)
+            int x_fvg_end = time + tf_ms * 24
+            if fvg_bull
+                b_fvg := box.new(time[2], high[2], x_fvg_end, low, xloc = xloc.bar_time, bgcolor = color.new(col_low, 86), border_color = na)
+            else
+                b_fvg := box.new(time[2], low[2],  x_fvg_end, high, xloc = xloc.bar_time, bgcolor = color.new(col_high, 86), border_color = na)
+
+        if show_heatmap
+            float band = atr_val * liq_band_atr
+            int a1 = math.min(95, liq_alpha_base)
+            b_liq_hi := box.new(time, h1d + band, x_end, h1d, xloc = xloc.bar_time, bgcolor = color.new(col_high, a1), border_color = na)
+            b_liq_md := box.new(time, mid1d + band * 0.35, x_end, mid1d - band * 0.35, xloc = xloc.bar_time, bgcolor = color.new(col_mid, math.min(96, a1 + 6)), border_color = na)
+            b_liq_lo := box.new(time, l1d, x_end, l1d - band, xloc = xloc.bar_time, bgcolor = color.new(col_low, a1), border_color = na)
+
+        if show_plan_lvls and plan_side != "" and not na(plan_sl) and not na(plan_tp1)
+            int x_p_start = time + tf_ms * 12
+            int x_p_end   = time + tf_ms * 58
+            color c_tp    = rr_pb_ok ? color.new(#34d399, 0) : col_mid
+
+            if show_entry_lvl and not na(plan_entry) and (above_1d_high or below_1d_low)
+                l_ent  := line.new(x_p_start, plan_entry, x_p_end, plan_entry, xloc = xloc.bar_time, color = color.new(#60a5fa, 15), width = 1, style = line.style_dashed)
+                lb_ent := label.new(x_p_end, plan_entry, "ENT", xloc = xloc.bar_time, style = label.style_label_left, textcolor = color.white, color = color.new(#2563eb, 25), size = size.tiny)
+
+            l_sl  := line.new(x_p_start, plan_sl,  x_p_end, plan_sl,  xloc = xloc.bar_time, color = color.new(col_high, 15), width = 1, style = line.style_dotted)
+            l_tp1 := line.new(x_p_start, plan_tp1, x_p_end, plan_tp1, xloc = xloc.bar_time, color = color.new(c_tp, 15),     width = 1, style = line.style_dotted)
+            lb_sl  := label.new(x_p_end, plan_sl,  "SL",  xloc = xloc.bar_time, style = label.style_label_left, textcolor = color.white, color = color.new(#b91c1c, 25), size = size.tiny)
+            lb_tp1 := label.new(x_p_end, plan_tp1, "TP1", xloc = xloc.bar_time, style = label.style_label_left, textcolor = col_ink_base, color = color.new(c_tp, 20), size = size.tiny)
+
+            if show_tp2 and not na(plan_tp2)
+                l_tp2  := line.new(x_p_start, plan_tp2, x_p_end, plan_tp2, xloc = xloc.bar_time, color = color.new(#38bdf8, 25), width = 1, style = line.style_dashed)
+                lb_tp2 := label.new(x_p_end, plan_tp2, "TP2", xloc = xloc.bar_time, style = label.style_label_left, textcolor = col_ink_base, color = color.new(#38bdf8, 20), size = size.tiny)
+
+        if show_profile and bar_index > prof_lookback and not na(p_hi_glob) and not na(p_lo_glob)
+            float p_rng  = math.max(p_hi_glob - p_lo_glob, syminfo.mintick)
+            float step_p = p_rng / prof_bins
+
+            float[] bin_vol = array.new_float(prof_bins, 0.0)
+            float[] bin_dlt = array.new_float(prof_bins, 0.0)
+
+            for k = 0 to prof_lookback - 1
+                float v_k = nz(volume[k], 1.0)
+                float c_k = close[k]
+                float d_k = v_k * (((close[k] - low[k]) - (high[k] - close[k])) / math.max(high[k] - low[k], syminfo.mintick))
+                int idx = math.min(prof_bins - 1, math.max(0, int(math.floor((c_k - p_lo_glob) / step_p))))
+                array.set(bin_vol, idx, array.get(bin_vol, idx) + v_k)
+                array.set(bin_dlt, idx, array.get(bin_dlt, idx) + d_k)
+
+            float max_v = 0.0
+            int   poc_i = 0
+            for i = 0 to prof_bins - 1
+                float vi = array.get(bin_vol, i)
+                if vi > max_v
+                    max_v := vi
+                    poc_i := i
+            max_v := math.max(max_v, 1.0)
+
+            int x_start_prof = time + tf_ms * 64
+            if not show_poc_only
+                for i = 0 to prof_bins - 1
+                    float v_i = array.get(bin_vol, i)
+                    float d_i = array.get(bin_dlt, i)
+                    int bars_w = math.max(1, int(math.round((v_i / max_v) * prof_bars_max)))
+                    int x_b_end = x_start_prof + bars_w * tf_ms
+                    float y_bot = p_lo_glob + i * step_p
+                    float y_top = y_bot + step_p * 0.72
+                    color c_bar = i == poc_i ? color.new(col_mid, 35) : (d_i >= 0 ? color.new(#94a3b8, 72) : color.new(#64748b, 78))
+                    box bx = box.new(x_start_prof, y_top, x_b_end, y_bot, xloc = xloc.bar_time, bgcolor = c_bar, border_color = na)
+                    array.push(prof_boxes, bx)
+
+            float poc_y = p_lo_glob + (poc_i + 0.5) * step_p
+            l_poc := line.new(time, poc_y, x_start_prof + prof_bars_max * tf_ms, poc_y, xloc = xloc.bar_time, color = color.new(col_mid, 45), width = 1, style = line.style_dotted)
+
+// ==========================================
+// 10. DASHBOARD IFC (v4.10)
+// ==========================================
+var table dash = table.new(position.top_right, 3, 16, border_width = 1, border_color = col_border)
+bool is_compact = panel_size_opt == "Compacto"
+
+if show_panel and barstate.islast
+    color c_reg = trend_up ? col_low : trend_dn ? col_high : col_mid
+    string rvol_txt = na(rvol) ? "N/A" : str.tostring(rvol, "#.##") + "x"
+    string str_txt = struct_bias == 1 ? "HL/HH" : struct_bias == -1 ? "LH/LL" : "MIX"
+    string tramo_txt = (tramo_pa > 0 ? "+" : "") + str.tostring(tramo_pa, "#.##")
+
+    table.cell(dash, 0, 0, "1D IFC", bgcolor = col_ink_bg, text_color = color.white, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 0, regimen, bgcolor = color.new(c_reg, 72), text_color = color.white, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 0, "RV " + rvol_txt, bgcolor = col_ink_bg, text_color = high_vol_ok ? col_low : color.silver, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 1, "Estado IFC", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 1, ifc_state, bgcolor = col_card_bg, text_color = ifc_col, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 1, str_txt, bgcolor = col_card_bg, text_color = struct_bias == 1 ? col_low : struct_bias == -1 ? col_high : color.silver, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 2, "50% Vela viva", bgcolor = col_ink_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 2, mid50_dir, bgcolor = col_ink_bg, text_color = mid50_col, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 2, na(last_mid50) ? "—" : str.tostring(last_mid50, format.mintick), bgcolor = col_ink_bg, text_color = color.new(#f59e0b, 0), text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 3, "↓ / ↑ / M", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 3, str.tostring(pct_down, "#.#") + "% / " + str.tostring(pct_up, "#.#") + "%", bgcolor = col_card_bg, text_color = color.white, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 3, str.tostring(cnt_down) + "·" + str.tostring(cnt_up) + "·" + str.tostring(cnt_wick), bgcolor = col_card_bg, text_color = color.silver, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 4, "Efec ↓ / ↑", bgcolor = col_ink_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 4, "D" + str.tostring(eff_down) + "/" + str.tostring(no_down) + "  U" + str.tostring(eff_up) + "/" + str.tostring(no_up), bgcolor = col_ink_bg, text_color = color.white, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 4, "M " + str.tostring(eff_wick) + "/" + str.tostring(no_wick), bgcolor = col_ink_bg, text_color = col_cont, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 5, "Dens " + str.tostring(duel_bars_n) + "v", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 5, duel_winner, bgcolor = col_card_bg, text_color = duel_col, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 5, "C" + str.tostring(buy_dom_pct, "#") + "·V" + str.tostring(sell_dom_pct, "#") + " M" + str.tostring(sum_wick_buy, "#.#") + "/" + str.tostring(sum_wick_sell, "#.#"), bgcolor = col_card_bg, text_color = duel_col, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 6, "Dir PA " + str.tostring(pa_len) + "v", bgcolor = col_ink_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 6, dir_pa, bgcolor = col_ink_bg, text_color = dir_pa_col, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 6, "Net " + tramo_txt, bgcolor = col_ink_bg, text_color = dir_pa_col, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 7, "Humor", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 7, mood_txt, bgcolor = col_card_bg, text_color = mood_col, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 7, str.tostring(conv) + "/100", bgcolor = col_card_bg, text_color = conv >= 65 ? col_low : conv >= 45 ? col_mid : col_high, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 8, "N/50%/Ext (cargado)", bgcolor = col_ink_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 8, str.tostring(r_total) + "·" + str.tostring(r_wr_50, "#") + "%·" + str.tostring(r_wr_ext, "#") + "%", bgcolor = col_ink_bg, text_color = color.white, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 8, "Conf " + conf_txt, bgcolor = col_ink_bg, text_color = conf_col, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 9, "Delta est. 12v", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 9, str.tostring(delta_12, format.volume), bgcolor = col_card_bg, text_color = delta_12 >= 0 ? col_low : col_high, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 9, "3D " + str.tostring(ret_3d * 100, "#.#") + "%", bgcolor = col_card_bg, text_color = color.silver, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 10, "Sesgo", bgcolor = col_ink_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 10, sesgo_op, bgcolor = col_ink_bg, text_color = color.white, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 10, plan_side == "" ? "—" : plan_side, bgcolor = col_ink_bg, text_color = plan_side == "LONG" ? col_low : plan_side == "SHORT" ? col_high : color.gray, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 11, "R:R Mkt / PB", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 11, rr_mkt_txt, bgcolor = col_card_bg, text_color = rr_mkt_ok ? col_low : col_mid, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 11, rr_pb_txt, bgcolor = col_card_bg, text_color = rr_pb_ok ? col_low : col_mid, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 12, "ENT / SL", bgcolor = col_ink_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 12, na(plan_entry) ? "—" : str.tostring(plan_entry, format.mintick), bgcolor = col_ink_bg, text_color = color.new(#93c5fd, 0), text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 12, na(plan_sl) ? "—" : str.tostring(plan_sl, format.mintick), bgcolor = col_ink_bg, text_color = color.new(#fca5a5, 0), text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 13, "TP1 / TP2", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 13, na(plan_tp1) ? "—" : str.tostring(plan_tp1, format.mintick), bgcolor = col_card_bg, text_color = rr_pb_ok ? color.new(#6ee7b7, 0) : color.new(#fcd34d, 0), text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 13, (show_tp2 and not na(plan_tp2)) ? str.tostring(plan_tp2, format.mintick) : "—", bgcolor = col_card_bg, text_color = color.new(#7dd3fc, 0), text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 14, live_reading ? "Lectura (viva)" : "Lectura (cerrada)", bgcolor = col_ink_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 14, decision_human, bgcolor = col_ink_bg, text_color = color.white, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 14, "OHLCV", bgcolor = col_ink_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+
+    table.cell(dash, 0, 15, "Racha v/r", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 1, 15, str.tostring(up_streak) + "v / " + str.tostring(dn_streak) + "r", bgcolor = col_card_bg, text_color = up_streak > dn_streak ? col_low : dn_streak > up_streak ? col_high : color.silver, text_size = is_compact ? size.tiny : size.small)
+    table.cell(dash, 2, 15, "IFC v4.10", bgcolor = col_card_bg, text_color = color.gray, text_size = is_compact ? size.tiny : size.small)

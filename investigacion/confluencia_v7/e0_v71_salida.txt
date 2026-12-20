@@ -1,0 +1,49 @@
+EURUSD 1H 2011-01-01 00:00:00 -> 2014-01-01 00:00:00: v7.0 A=250 B=250 idénticas=True | v7.1 A=14 B=14 idénticas=True
+GBPJPY 15m 2011-01-01 00:00:00 -> 2014-01-01 00:00:00: v7.0 A=959 B=959 idénticas=True | v7.1 A=26 B=26 idénticas=True
+BTCUSDT 4H inicio -> 2018-12-22 00:00:00: v7.0 A=20 B=20 idénticas=True | v7.1 A=1 B=1 idénticas=True
+EURUSD 1H v7.1: señales 14 compras 8 ventas 6 fuentes TP [('LIQ', 'R', 'R'), ('LIQ', 'LIQ', 'R'), ('LIQ', 'LIQ', 'R'), ('LIQ', 'LIQ', 'LIQ'), ('LIQ', 'LIQ', 'LIQ'), ('LIQ', 'R', 'R'), ('LIQ', 'LIQ', 'LIQ'), ('LIQ', 'R', 'R'), ('LIQ', 'R', 'R'), ('LIQ', 'LIQ', 'LIQ'), ('LIQ', 'LIQ', 'LIQ'), ('LIQ', 'R', 'R'), ('LIQ', 'LIQ', 'LIQ'), ('LIQ', 'LIQ', 'R')]
+  corte 2011-05-10 17:00:00 señales v7.1 hasta el corte 1 iguales 1
+  corte 2011-07-28 01:00:00 señales v7.1 hasta el corte 2 iguales 2
+  corte 2012-01-12 15:00:00 señales v7.1 hasta el corte 4 iguales 4
+  corte 2012-04-01 23:00:00 señales v7.1 hasta el corte 5 iguales 5
+  corte 2012-08-06 01:00:00 señales v7.1 hasta el corte 7 iguales 7
+  corte 2012-10-05 11:00:00 señales v7.1 hasta el corte 8 iguales 8
+  corte 2013-08-02 19:00:00 señales v7.1 hasta el corte 10 iguales 10
+  corte 2013-10-25 10:00:00 señales v7.1 hasta el corte 12 iguales 12
+  corte 2013-10-28 05:00:00 señales v7.1 hasta el corte 12 iguales 12
+  corte 2013-12-19 02:00:00 señales v7.1 hasta el corte 13 iguales 13
+truncado v7.1: 10/10
+
+==== señal v7.1 1 de 14 ====
+vela 2011-05-03 09:00:00 -> 2011-05-03 10:00:00 (cierre 2011-05-03 10:00:00 día semana Tuesday ) port OHLC 1.4784 1.4811 1.4754 1.4805 | pandas (1.4784, 1.4811, 1.4754, 1.4805)
+dir 1 puntos 5 ck v7.0 (True, np.True_, np.True_, True, True) f71 (True, True, True, True, True, True, True, True)
+ATR14 0.0032062602753511523 riesgo 0.006520626027535004 riesgo/ATR 2.0337169997282456 zona 1.4743 SL 1.473979373972465
+último barrido a favor en vela 1866 2011-05-03 09:00:00 hace 0
+  liquidez viva BSL 1.4901 confirmada 2011-05-03 07:00:00 R = 1.4722512776321797
+TP 1.4901 1.496620626027535 1.50314125205507 ('LIQ', 'R', 'R') en R: [1.4722512776321797, 2.4722512776321794, 3.4722512776321794]
+50 velas pandas: desde 2011-04-29 03:00:00 hasta 2011-05-03 09:00:00 máx H 1.4901 mín L 1.4754 mitad 1.48275 | port H/L 50: 1.4901 1.4754
+  vela [1] 2011-05-03 08:00:00 O 1.4814 C 1.4783 cuerpo -0.0031000000000001027 cuerpo/ATR 0.9668584998641722 | pandas O/C 1.4814 1.4783
+  vela [2] 2011-05-03 07:00:00 O 1.4832 C 1.4813 cuerpo -0.0019000000000000128 cuerpo/ATR 0.5925906934651222 | pandas O/C 1.4832 1.4813
+spread 0.00012 8 x spread 0.00096
+
+==== señal v7.1 14 de 14 ====
+vela 2013-12-24 08:00:00 -> 2013-12-24 09:00:00 (cierre 2013-12-24 09:00:00 día semana Tuesday ) port OHLC 1.36874 1.36876 1.36717 1.36736 | pandas (1.36874, 1.36876, 1.36717, 1.36736)
+dir -1 puntos 4 ck v7.0 (False, np.True_, np.True_, True, True) f71 (True, True, True, True, True, True, True, True)
+ATR14 0.0010204489200630025 riesgo 0.0020520448920064993 riesgo/ATR 2.010923674533171 zona 1.36931 SL 1.3694120448920064
+último barrido a favor en vela 18220 2013-12-23 15:00:00 hace 17
+  liquidez viva SSL 1.36245 confirmada 2013-12-20 20:00:00 R = 2.392735178029633
+  liquidez viva SSL 1.36191 confirmada 2013-12-09 02:00:00 R = 2.655887315735534
+  liquidez viva SSL 1.35423 confirmada 2013-12-06 02:00:00 R = 6.398495496441741
+  liquidez viva SSL 1.35276 confirmada 2013-12-05 03:00:00 R = 7.114854093530087
+  liquidez viva EQL 1.35237 confirmada 2013-12-03 14:00:00 R = 7.304908415206523
+  liquidez viva SSL 1.35205 confirmada 2013-11-27 03:00:00 R = 7.460850422735998
+  liquidez viva SSL 1.34895 confirmada 2013-11-26 04:00:00 R = 8.971538620677265
+  liquidez viva SSL 1.33987 confirmada 2013-11-21 21:00:00 R = 13.396393084324856
+  liquidez viva SSL 1.33894 confirmada 2013-11-14 04:00:00 R = 13.849599543707193
+  liquidez viva SSL 1.33585 confirmada 2013-11-12 22:00:00 R = 15.355414553913242
+  liquidez viva SSL 1.3317 confirmada 2013-11-11 04:00:00 R = 17.37778746406044
+TP 1.36245 1.36191 1.3598579551079935 ('LIQ', 'LIQ', 'R') en R: [2.392735178029633, 2.655887315735534, 3.655887315735534]
+50 velas pandas: desde 2013-12-20 07:00:00 hasta 2013-12-24 08:00:00 máx H 1.37162 mín L 1.36245 mitad 1.367035 | port H/L 50: 1.37162 1.36245
+  vela [1] 2013-12-24 07:00:00 O 1.36845 C 1.36875 cuerpo 0.00029999999999996696 cuerpo/ATR 0.29398825762042546 | pandas O/C 1.36845 1.36875
+  vela [2] 2013-12-24 06:00:00 O 1.36796 C 1.36846 cuerpo 0.0004999999999999449 cuerpo/ATR 0.4899804293673758 | pandas O/C 1.36796 1.36846
+spread 0.00012 8 x spread 0.00096

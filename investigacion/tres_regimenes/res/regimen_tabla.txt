@@ -1,0 +1,30 @@
+% de días laborables (con régimen) por año, todos los mercados:
+        TEN   RAN   COM
+anio                  
+2010  16.0  25.2  32.2
+2011  10.3  32.5  27.5
+2012  17.0  30.5  62.7
+2013  14.8  25.9  16.9
+2014  16.4  28.7  50.1
+2015  17.1  23.9  10.6
+2016  15.3  25.2  30.6
+2017  15.4  24.3  52.2
+2018  16.7  24.2  26.8
+2019  15.6  28.7  44.5
+2020  17.4  25.7  13.3
+2021  14.6  25.9  37.5
+2022  15.7  26.6   5.5
+
+Global 2010-2022: {'TEN': 15.6, 'RAN': 26.7, 'COM': 31.3}
+
+Por mercado (2010-2022):
+ mkt  AUDJPY  AUDNZD  AUDUSD  BTCUSDT  CADJPY  ETHUSDT  EURAUD  EURCAD  EURCHF  EURGBP  EURJPY  EURUSD  GBPAUD  GBPCHF  GBPJPY  GBPUSD  NZDJPY  NZDUSD  USDCAD  USDCHF  USDJPY  USDMXN  USDNOK  USDSEK  USDSGD  USDZAR
+TEN    15.0    16.6    14.4     26.6    14.5     27.2    15.6    14.9    15.3    12.3    16.2    16.1    17.5    13.5    16.4    14.3    17.7    16.9    12.9    16.0    16.3    13.1    13.2    16.0    16.4    14.0
+RAN    26.4    23.3    27.8     14.9    28.4     11.6    26.3    32.0    24.9    30.0    23.5    27.5    21.0    27.9    26.0    29.4    26.8    26.8    30.2    27.3    28.7    31.5    28.4    24.0    24.3    28.6
+COM    28.9    29.7    32.9     34.3    29.4     25.5    29.6    30.8    30.8    32.0    32.7    34.3    33.0    28.7    30.8    34.3    28.5    33.1    32.9    31.6    33.6    28.7    36.5    35.3    27.2    25.8
+
+Solapes (% días): {'TEN y COM': np.float64(4.3), 'RAN y COM': np.float64(10.2), 'COM sin TEN ni RAN': np.float64(16.8), 'TEN y RAN': np.float64(0.0)}
+
+mercado-años con algún régimen < 3 % o > 70 %: 54 de 320
+
+Días en régimen DECIDIR (suma de mercados): {'TEN': 8536, 'RAN': 14710, 'COM_NR7': 2958, 'COM': 18935}

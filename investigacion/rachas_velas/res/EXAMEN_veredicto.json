@@ -1,0 +1,109 @@
+{
+ "P1": [
+  {
+   "tf": 1,
+   "N": 3,
+   "criterios": {
+    "1_efecto>=1pp_y_p": false,
+    "2_mercados70_y_anios3de4": true,
+    "3_sin_grupo_que_mas_aporta>0": true
+   },
+   "veredicto": "NO PASA",
+   "la_racha_importa": false,
+   "informativo_efecto_vs_azar_pp": 0.5120889450438759,
+   "informativo_p_vs_azar": 0.0
+  },
+  {
+   "tf": 1,
+   "N": 4,
+   "criterios": {
+    "1_efecto>=1pp_y_p": false,
+    "2_mercados70_y_anios3de4": true,
+    "3_sin_grupo_que_mas_aporta>0": true
+   },
+   "veredicto": "NO PASA",
+   "la_racha_importa": false,
+   "informativo_efecto_vs_azar_pp": 0.6305140238595297,
+   "informativo_p_vs_azar": 0.0
+  },
+  {
+   "tf": 3,
+   "N": 3,
+   "criterios": {
+    "1_efecto>=1pp_y_p": false,
+    "2_mercados70_y_anios3de4": true,
+    "3_sin_grupo_que_mas_aporta>0": true
+   },
+   "veredicto": "NO PASA",
+   "la_racha_importa": false,
+   "informativo_efecto_vs_azar_pp": 0.4913905472615831,
+   "informativo_p_vs_azar": 0.0
+  },
+  {
+   "tf": 3,
+   "N": 4,
+   "criterios": {
+    "1_efecto>=1pp_y_p": false,
+    "2_mercados70_y_anios3de4": true,
+    "3_sin_grupo_que_mas_aporta>0": true
+   },
+   "veredicto": "NO PASA",
+   "la_racha_importa": false,
+   "informativo_efecto_vs_azar_pp": 0.7863896002276272,
+   "informativo_p_vs_azar": 0.0
+  },
+  {
+   "tf": 5,
+   "N": 3,
+   "criterios": {
+    "1_efecto>=1pp_y_p": false,
+    "2_mercados70_y_anios3de4": true,
+    "3_sin_grupo_que_mas_aporta>0": true
+   },
+   "veredicto": "NO PASA",
+   "la_racha_importa": false,
+   "informativo_efecto_vs_azar_pp": 0.5343828004917506,
+   "informativo_p_vs_azar": 0.0
+  },
+  {
+   "tf": 5,
+   "N": 4,
+   "criterios": {
+    "1_efecto>=1pp_y_p": false,
+    "2_mercados70_y_anios3de4": true,
+    "3_sin_grupo_que_mas_aporta>0": true
+   },
+   "veredicto": "NO PASA",
+   "la_racha_importa": false,
+   "informativo_efecto_vs_azar_pp": 0.8547984809435194,
+   "informativo_p_vs_azar": 0.0
+  },
+  {
+   "tf": 15,
+   "N": 3,
+   "criterios": {
+    "1_efecto>=1pp_y_p": false,
+    "2_mercados70_y_anios3de4": true,
+    "3_sin_grupo_que_mas_aporta>0": true
+   },
+   "veredicto": "NO PASA",
+   "la_racha_importa": false,
+   "informativo_efecto_vs_azar_pp": 0.8968467841618755,
+   "informativo_p_vs_azar": 0.0
+  },
+  {
+   "tf": 15,
+   "N": 4,
+   "criterios": {
+    "1_efecto>=1pp_y_p": true,
+    "2_mercados70_y_anios3de4": true,
+    "3_sin_grupo_que_mas_aporta>0": true
+   },
+   "veredicto": "PASA (descriptivo)",
+   "la_racha_importa": false,
+   "informativo_efecto_vs_azar_pp": 1.2025777195372125,
+   "informativo_p_vs_azar": 0.0
+  }
+ ],
+ "P2": []
+}

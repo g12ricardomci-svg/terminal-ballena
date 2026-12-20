@@ -35,5 +35,14 @@ Equipo: Murphy (contexto), Aronson (gráfico) y Graham (registro).
 - La regla "retroceso en marcha" confundió un rebote dentro de la bajada con un retroceso (oro, ETH); se corrigió a ojo.
 - La regla de "rechazo" acepta dojis. Propuesta: exigir que la mecha contraria sea pequeña.
 
-### Calificación a las 24 h (sáb 19-dic, 13:27 UTC): pendiente
+### Calificación a las 24 h (sáb 19-dic, 13:31 UTC) — Aronson (datos)
+Fuentes: ETH = KuCoin spot ETH-USDT 1H y 5m, cotejado con Hyperliquid (diferencias < 3 $). Forex: Yahoo dio 429 en todos los intentos (sin falsear User-Agent) y Dukascopy no respondió → NZDUSD y EURUSD PENDIENTES; se completan en la calificación de 72 h. Ventana forex real: vie 13:27–22:00 UTC.
+
+| # | Mercado | Gatillo | ¿Invalidación? | ¿DOL? | Dirección | Gatillo útil | Veredicto |
+|---|---|---|---|---|---|---|---|
+| 1 | NZDUSD | PENDIENTE (sin datos) | PENDIENTE | PENDIENTE | ? | ? | PENDIENTE |
+| 2 | ETH | NO: llegó a 1440–1460 (14:30–14:40) pero la vela 1H de 14:00 fue verde de impulso (O 1426,44 · H 1483,95 · L 1424,50 · C 1461,99), sin rechazo | SÍ: 1503,7 tocado 16:30 (H 1510); primer cierre 1H encima 21:00 (C 1526,70) | NO (mínimo 1419,60) | FALLÓ (+9,1 %, máx 1587,74 el 19-dic 08:15) | SÍ: al no salir, evitó una entrada perdedora | SIN GATILLO · dirección FALLÓ |
+| 3 | EURUSD | PENDIENTE (sin datos) | PENDIENTE | PENDIENTE | ? | ? | PENDIENTE |
+
+Lección: ver LECCIONES n.º 34.
 ### Calificación a las 72 h (lun 21-dic, 13:27 UTC): pendiente

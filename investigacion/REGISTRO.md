@@ -580,3 +580,40 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - mapa_liquidez.py: `--tf` (1m,5m,15m,1h,4h,1d,all), `--json`, `--mercados`; capa B ahora Hyperliquid (respaldo Kraken Futures). Sin argumentos da igual que antes. +SOL, XRP.
 - docs/mapa.html (GitHub Pages): cripto en vivo en el navegador (Binance → Hyperliquid); forex/oro/índices desde la rama `datos-mapa` (workflow mapa-vivo.yml cada 15 min).
 - Herramienta visual: el imán no mostró ventaja (lección 26). Modelo de liquidaciones de Hyperliquid (OI repartido por volumen) es estimación sin validar.
+
+## Camino hacia la liquidez (18-dic-2026, Aronson; preregistro 66fffdc) — examen abierto una vez 23:11 UTC
+- Controles: mapa 500/500 idéntico; datos recortados 1000/1000; etiquetas independientes 200/200. Oro fuera (años incompletos). 2.334.259 instantes.
+- Y1 (qué lado primero): contexto +0,76 % log-loss en examen (<1 %) → NO PASA. Y3 (directo o retroceso): +0,96 % → NO PASA.
+- Y2 (barrido-vuelta vs ruptura): +1,55 % (IC inf 1,14 %), AUC +0,021, 26/26 mercados, 4/4 años → PASA DESCRIPTIVO. Con niveles al azar mejora igual (1,65 %): es contexto (compresión, ATR diario, día, rango de Asia), no liquidez.
+- Minería: 50.892 reglas; 10 al examen, 9 mantienen signo; todas pierden dinero.
+- Operables O1 −0,106 R, O2 −0,087 R (0/4 años), O3 sin operaciones → NINGUNA PASA. DSR 0.
+- 15 desviaciones declaradas (spreads sin revisar en MT5, definiciones abiertas). Código y resultados en investigacion/camino_liquidez/. Pendiente: auditoría de Prado.
+
+## Prueba de humo del motor (19-dic-2026, Aronson-B) — SUPERADA
+- Regla trivial: EURUSD 1H 2018, SMA10×SMA30, SL 20 / TP 40 pips, sin filtros. 198 trades, 33,8 % acierto (empate 2:1 = 33,3 %), bruto +2,04 R, coste 22,02 R (0,111 R/trade), neto −19,98 R.
+- Motor del estudio vs simulador propio desde cero: 198/198 idénticos (179/179 con el filtro 21-24 UTC). Primer y último trade verificados a mano con velas 1m.
+- Observaciones (baja): filtro 21-24 UTC está dentro del simulador (declararlo); coste por noche = 1 spread por cada 21:00 (aprox. conservadora del swap); en O1 sin R fijo, R de largos ≈1,2 pips mayor. Ninguna cambia veredictos.
+
+## Rachas de 3-4 velas del mismo color (19-dic-2026, Aronson; preregistro 0a3e0c6) — examen abierto una vez 02:17 UTC
+- Controles: futuro 1040/1040; velas agregadas 624/624; revisión visual 10/10; código congelado 8/8 sha.
+- P1 (más giro que la base): efecto +0,5 a +1,2 pt en examen; solo 15m N=4 (+1,17 pt, 22/26 mercados, 3/4 años) PASA DESCRIPTIVO; la curva de rachas 1-8 sube suave, 3 o 4 no tienen nada especial. Cripto da efectos mayores.
+- P2: 48 combinaciones (1m/3m/5m/15m × V1/V2/V3 × contra/favor × N): ninguna pasa DECIDIR; todas negativas en los 3 bloques; bruto contra +0,01/+0,05 R; coste 0,5-2,7 R (V2 decenas de R por SL diminuto).
+- Binaria: acierto 48-52 % (<52,6 % necesario).
+- Desviaciones: control azar vs base >0,3 pt en DECIDIR 1m (mezcla horaria, no código); revisión visual por Aronson; spreads sin MT5.
+
+## Tres regímenes + embudo (19-dic-2026, Aronson; preregistro 922966b) — mueren todas en E2; examen NO abierto
+- E0 9/9 a mano, truncado 1000/1000; E1 9/9 pasan; E2 0/9 (H-T bruta −0,013, H-R −0,059 t −3,3, H-V +0,052 bruta / −0,039 neta). Dentro−fuera del régimen negativo en las 9.
+- Walk-forward en sombra 2019-22: todas negativas los 4 años. Monte Carlo con $10: P(ruina ≤5 $) 90-99,7 %.
+- Diagnóstico: MERCADO + COSTE (no código, no datos). 2023-2026 sigue intacto.
+- Avisos sin efecto en el veredicto: gemela H-V R2 t=3,4 en VALIDAR (artefacto de construcción), caída H-T 2019 > p95 MC. Corrección de un fallo del MC de la cuenta $10 (anotada).
+
+## Indecisión → fuerza → continuidad (19-dic-2026, Aronson; preregistro 6578861) — 0/16 pasan E2; examen NO abierto
+- Controles: humo del detector 20/20, futuro 1000/1000, velas 800/800, base vs azar ≤0,0004 ATR; revisión visual por Aronson.
+- P1: 0/8 pruebas pasan. Vela tras la fuerza revierte (−0,08 a −0,01 ATR); con indecisión ≈ sin indecisión.
+- P2: 16 combinaciones, todas E1 sí / E2 no; neta −0,09 R (4H) a −0,57 R (5m). Nunca supera al control sin indecisión.
+- Error de código v1→v2 (SL dentro del spread salía al nivel del SL): corregido en indec.py, todo repetido, N=41. Revisar si afecta a investigacion/tres_regimenes/codigo/motor.py en SL muy cortos (en 4H con SL 2 ATR no debería). Alerta residual de la gemela en 5m (construcción de la gemela; no afecta a la regla).
+
+## Confluencia v7.0 (indicador TradingView "Mapa Jefa") — 19-dic-2026
+- Aronson: port fiel a Python (`investigacion/confluencia_v7/codigo/v7.py`) + versión independiente (`v7_b.py`). E0 pasa: 0 diferencias en señales (EURUSD 1H, GBPJPY 15m, BTC 4H), sin mirada al futuro (10 cortes), 4 señales verificadas a mano.
+- Conteo de señales en DECIDIR (sin resultados): 15m 62.264 · 1H 16.768 · 4H 4.859.
+- Borrador de prerregistro: `investigacion/preregistro_confluencia_v7.md`. Pendiente: revisión visual de 10 casos (paso 4b) y respuestas de la dueña a 8 preguntas. No se ha medido nada.
