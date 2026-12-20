@@ -2532,6 +2532,8 @@ AVISOS_PERMITIDOS = ("WILLIAMS %R",)
 # 🔱 20-dic-2026: "lo montes a la jefa al bot y que me envíe mensajes al Telegram" → se suma el MAPA DIVINO
 # (mapa_divino.py). Para quitarlo: mapa_divino.ACTIVO = False (o sacar "MAPA DIVINO" de esta lista).
 AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("MAPA DIVINO",)
+# 🕯 20-dic-2026: "Y este también móntalo a la jefa … se va a llamar vela mecha" → VELA MECHA (vela_mecha.py).
+AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("VELA MECHA",)
 
 
 def aviso_permitido(msg):
@@ -3265,15 +3267,33 @@ def esperar_con_s2(mem, a, seg=300):
 
 
 def ronda_mapa_divino(mem, mandar=True, ahora=None):
-    """🔱 MAPA DIVINO (tradingview/mapa_divino.pine) en BTC, oro, ETH y EUR/USD, 15m y 1H. Reglas en mapa_divino.py."""
+    """🔱 MAPA DIVINO (tradingview/mapa_divino.pine) en los mercados del escáner, 15m y 1H. Reglas en mapa_divino.py."""
     try:
         import mapa_divino as md
-        n = md.ronda(mem, enviar, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), fmt=bd.fmt, ahora=ahora)
+        n = md.ronda(mem, enviar, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
+                     nombres=ESCANER_MERCADOS, abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
         if n:
             print(f"  -> 🔱 Mapa Divino: {n} aviso(s)", flush=True)
             mem.guardar()
     except Exception as e:  # noqa: BLE001
         print(f"  ! 🔱 Mapa Divino: {e}", flush=True)
+
+
+def _familia(m):
+    return {**BRUJULA_EXTRA, **COMBO_EXTRA, **MERCADOS}[m][3]
+
+
+def ronda_vela_mecha(mem, mandar=True, ahora=None):
+    """🕯 VELA MECHA (tradingview/vela_mecha.pine = 1D Range Pro v4.10) en los mercados del escáner, 15m y 1H."""
+    try:
+        import vela_mecha as vm
+        n = vm.ronda(mem, enviar, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), ESCANER_MERCADOS,
+                     _familia, fmt=bd.fmt, abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
+        if n:
+            print(f"  -> 🕯 Vela Mecha: {n} aviso(s)", flush=True)
+            mem.guardar()
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! 🕯 Vela Mecha: {e}", flush=True)
 
 
 def correr_jefa(a):
@@ -3302,6 +3322,7 @@ def correr_jefa(a):
             print(f"  -> {ronda_jefa(mem, a.enviar and JEFA_AVISOS)} mensajes", flush=True)   # primero las entradas
             ronda_estrella(mem, a.enviar)                     # ⭐ COMBO: SÍ llega
             ronda_mapa_divino(mem, a.enviar)                  # 🔱 MAPA DIVINO: SÍ llega (pedido 20-dic-2026)
+            ronda_vela_mecha(mem, a.enviar)                   # 🕯 VELA MECHA: SÍ llega (pedido 20-dic-2026)
             ronda_oro(mem, a.enviar and ORO_AVISOS)
             ronda_brujula(mem, a.enviar and BRUJULA_AVISOS)   # 🔕 se calcula en silencio (no paso el examen como entrada)
             ronda_crt(mem, a.enviar and CRT_AVISOS)           # 🐋🔬 Ballena Escáner: CRT + naturaleza (SÍ llega)
