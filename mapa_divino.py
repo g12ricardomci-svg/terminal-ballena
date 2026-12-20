@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 ACTIVO = True
-# Los 4 símbolos del escáner del propio Pine (BTC, oro, ETH, EUR/USD); nombres de la jefa
+# Por defecto los 4 del escáner del Pine; la jefa le pasa sus 12 mercados ("en todos los mercados que uso", 20-dic)
 MERCADOS = ["Bitcoin", "Oro (XAU)", "Ethereum", "EUR/USD"]
 TFS = ["15m", "1h"]                      # la temporalidad mayor es la del Pine en auto: 15m -> 4H, 1H -> 4H
 TF_MIN = {"15m": 15, "1h": 60}
@@ -176,14 +176,16 @@ def seguir(op, df):
 
 
 # ------------------------------------------------------------------ la ronda
-def ronda(mem, enviar, mandar, registrar, velas, fmt=None, ahora=None):
+def ronda(mem, enviar, mandar, registrar, velas, fmt=None, ahora=None, nombres=None, abierto=None):
     """Una pasada por MERCADOS x TFS. `velas(clave, tf)` devuelve velas cerradas. Devuelve mensajes enviados."""
     if not ACTIVO:
         return 0
     est = mem.d.setdefault(CLAVE, {})
     n = 0
-    for mercado in MERCADOS:
+    for mercado in (nombres or MERCADOS):
         try:
+            if abierto is not None and not abierto(mercado):
+                continue
             clave = registrar(mercado)
             h1 = velas(clave, "1h")
             if h1 is None or len(h1) < 300:
