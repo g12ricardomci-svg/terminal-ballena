@@ -21,8 +21,9 @@ import pandas as pd
 ACTIVO = True
 # Por defecto los 4 del escáner del Pine; la jefa le pasa sus 12 mercados ("en todos los mercados que uso", 20-dic)
 MERCADOS = ["Bitcoin", "Oro (XAU)", "Ethereum", "EUR/USD"]
-TFS = ["15m", "1h"]                      # la temporalidad mayor es la del Pine en auto: 15m -> 4H, 1H -> 4H
-TF_MIN = {"15m": 15, "1h": 60}
+TFS = ["5m", "15m", "1h"]                # 20-dic: "en 5M, 15M y una hora". Mayor (auto del Pine): 5m -> 1H, 15m/1H -> 4H
+TF_MIN = {"5m": 5, "15m": 15, "1h": 60}
+HTF_MIN = {"5m": 60, "15m": 240, "1h": 240}
 CLAVE = "mapa_divino"                    # sitio en la memoria de la jefa
 ETIQUETA = "🔱 MAPA DIVINO"              # va en todos los mensajes (filtro de avisos de la jefa)
 
@@ -83,8 +84,8 @@ def _minutos(idx):
     return ((idx - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(minutes=1)).to_numpy(np.int64)
 
 
-def preparar(df, h4, tf):
-    """Velas cerradas del gráfico (df) y de 4H (h4) -> el diccionario V que usa v7.correr."""
+def preparar(df, h4, tf, hmin=240):
+    """Velas cerradas del gráfico (df) y de la temporalidad mayor (h4, de hmin minutos) -> el V de v7.correr."""
     O, H, L, C = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     ini = _minutos(df.index)                                                # minutos UTC
     V = {"O": O, "H": H, "L": L, "C": C, "ini": ini, "fin": ini + TF_MIN[tf], "tf": TF_MIN[tf]}
@@ -100,8 +101,8 @@ def preparar(df, h4, tf):
     hc = h4["close"].to_numpy(float)
     he = _ema(hc, 50)
     hini = _minutos(h4.index)
-    hfin = hini + 240
-    cont = ini // 240 * 240
+    hfin = hini + hmin
+    cont = ini // hmin * hmin
     j = np.searchsorted(hfin, cont, side="right") - 1
     V["htfC"] = np.where(j >= 0, hc[np.maximum(j, 0)], np.nan)
     V["htfE"] = np.where(j >= 0, he[np.maximum(j, 0)], np.nan)
@@ -209,7 +210,7 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=None, ahora=None, nombres=N
                         n += 1
                     if not op.get("cerrada"):
                         continue
-                senales, _ = _v7().correr(preparar(df, h4, tf), {"spread": 0.0}, guardar_foto=False)
+                senales, _ = _v7().correr(preparar(df, h1 if HTF_MIN[tf] == 60 else h4, tf, HTF_MIN[tf]), {"spread": 0.0}, guardar_foto=False)
                 if not senales:
                     continue
                 s = senales[-1]
