@@ -1,12 +1,12 @@
 //@version=6
-// MAESTRO SUBASTA v1.2 — reúne tres métodos en una sola estrategia:
+// MAESTRO SUBASTA v1.3 — reúne tres métodos en una sola estrategia:
 //   M1 RANGO     : subasta fallida en el borde del valor (Yosh + Andrea)
 //   M2 TENDENCIA : retroceso a zona de poco volumen, a favor del valor (Yosh)
 //   M3 APERTURA  : ruptura de los primeros 30 min de la sesión (Conti), con aceptación (Andrea)
 // Gráfico: 5 minutos (máximo 15). Se adapta a cualquier mercado: la apertura se elige
 // sola según el símbolo y todas las distancias van en ATR.
 // El delta y las "manos grandes" son ESTIMADOS con velas de 1 minuto.
-strategy("Maestro Subasta v1.2", shorttitle="MAESTRO", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed, default_qty_value=2, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.004, slippage=2, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_labels_count=300)
+strategy("Maestro Subasta v1.3", shorttitle="MAESTRO", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed, default_qty_value=2, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.004, slippage=2, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_labels_count=300)
 
 // ───────────── AJUSTES ─────────────
 g1 = "1 · Qué operar"
@@ -50,6 +50,7 @@ corte   = input.time(timestamp("01 Oct 2026 00:00 +0000"), "Fecha de corte", gro
 g6 = "6 · Pantalla"
 verNiv  = input.bool(true, "Ver niveles", group=g6)
 verPan  = input.bool(true, "Ver panel", group=g6)
+lugar   = input.string("Izquierda, centro", "Lugar del panel", options=["Izquierda, centro", "Izquierda, abajo", "Derecha, arriba", "Derecha, abajo"], group=g6)
 
 if not timeframe.isintraday or timeframe.in_seconds() > 900
     runtime.error("Maestro Subasta: usa gráfico de 5 minutos (máximo 15).")
@@ -488,17 +489,20 @@ plotshape(rth and granCom, "Mano grande compra", shape.circle, location.belowbar
 plotshape(rth and granVen, "Mano grande venta", shape.circle, location.abovebar, color.new(color.maroon, 30), size=size.tiny)
 
 // ───────────── PANEL ─────────────
-var table pan = table.new(position.top_right, 2, 9, bgcolor=color.new(color.black, 15), border_width=1)
+string posPan = lugar == "Izquierda, abajo" ? position.bottom_left : lugar == "Derecha, arriba" ? position.top_right : lugar == "Derecha, abajo" ? position.bottom_right : position.middle_left
+// La estrategia calcula al cierre: con el mercado abierto, la última vela ya cerrada es la que dibuja el panel
+bool pinta = barstate.islast or barstate.islastconfirmedhistory or barstate.isrealtime
+var table pan = table.new(posPan, 2, 9, bgcolor=color.new(color.black, 15), border_width=1)
 f_fila(table t, int fila, string a, string b, color c) =>
     table.cell(t, 0, fila, a, text_color=color.silver, text_size=size.small, text_halign=text.align_left)
     table.cell(t, 1, fila, b, text_color=c, text_size=size.small, text_halign=text.align_right)
-if verPan and barstate.islast
+if verPan and pinta
     int nT = array.size(rs)
     float ult20 = 0.0
     if nT > 0
         for i = math.max(0, nT - 20) to nT - 1
             ult20 += array.get(rs, i)
-    f_fila(pan, 0, timeframe.in_seconds() == 300 ? "MAESTRO v1.2" : "PON 5 MINUTOS", nF > 0 ? "delta fino" : "delta básico", color.white)
+    f_fila(pan, 0, timeframe.in_seconds() == 300 ? "MAESTRO v1.3" : "PON 5 MINUTOS", nF > 0 ? "delta fino" : "delta básico", color.white)
     f_fila(pan, 1, "Contexto", not rth ? "Fuera de sesión" : sube ? "Valor SUBE" : baja ? "Valor BAJA" : "RANGO", sube ? color.lime : baja ? color.red : color.white)
     f_fila(pan, 2, "Puntos C / V", str.tostring(ptsL) + " / " + str.tostring(ptsS), color.white)
     f_fila(pan, 3, "Hoy · " + ses, str.tostring(opsHoy) + " de " + str.tostring(maxOps), color.white)
