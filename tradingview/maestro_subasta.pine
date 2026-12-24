@@ -1,12 +1,12 @@
 //@version=6
-// MAESTRO SUBASTA v1.1 — reúne tres métodos en una sola estrategia:
+// MAESTRO SUBASTA v1.2 — reúne tres métodos en una sola estrategia:
 //   M1 RANGO     : subasta fallida en el borde del valor (Yosh + Andrea)
 //   M2 TENDENCIA : retroceso a zona de poco volumen, a favor del valor (Yosh)
 //   M3 APERTURA  : ruptura de los primeros 30 min de la sesión (Conti), con aceptación (Andrea)
 // Gráfico: 5 minutos (máximo 15). Se adapta a cualquier mercado: la apertura se elige
 // sola según el símbolo y todas las distancias van en ATR.
 // El delta y las "manos grandes" son ESTIMADOS con velas de 1 minuto.
-strategy("Maestro Subasta v1.1", shorttitle="MAESTRO", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed, default_qty_value=2, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.004, slippage=2, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_labels_count=300)
+strategy("Maestro Subasta v1.2", shorttitle="MAESTRO", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed, default_qty_value=2, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.004, slippage=2, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_labels_count=300)
 
 // ───────────── AJUSTES ─────────────
 g1 = "1 · Qué operar"
@@ -81,29 +81,23 @@ bool enMuestra = muestra == "Todo" or (muestra == "Antes del corte (ajustar)" ? 
 
 // ───────────── DELTA Y MANO GRANDE (estimados) ─────────────
 string ltf = timeframe.in_seconds(marcoF) <= timeframe.in_seconds() ? marcoF : timeframe.period
-[lo, lh, ll, lc, lv] = request.security_lower_tf(syminfo.tickerid, ltf, [open, high, low, close, volume])
 // Si el símbolo no trae volumen, el recorrido de la vela hace de actividad
 float vol   = nz(volume) > 0 ? volume : math.max(high - low, syminfo.mintick)
+float volS  = close > open ? vol : close < open ? -vol : 0.0
+[fS, fV, fP] = request.security_lower_tf(syminfo.tickerid, ltf, [volS, vol, hl2])
 float delta = 0.0
-float granV = 0.0
+float granV = vol
 float granP = hl2
-int   granS = 0
-int   nF    = array.size(lc)
+float granS = volS
+int   nF    = array.size(fV)
 if nF > 0
-    for i = 0 to nF - 1
-        float vi = nz(array.get(lv, i)) > 0 ? array.get(lv, i) : nz(volume) > 0 ? 0.0 : math.max(array.get(lh, i) - array.get(ll, i), syminfo.mintick)
-        float ci = array.get(lc, i)
-        float oi = array.get(lo, i)
-        int   si = ci > oi ? 1 : ci < oi ? -1 : 0
-        delta += si * vi
-        if vi > granV
-            granS := si
-            granP := (array.get(lh, i) + array.get(ll, i)) / 2
-            granV := vi
+    delta := array.sum(fS)
+    granV := array.max(fV)
+    int iG = math.max(array.indexof(fV, granV), 0)
+    granP := array.get(fP, iG)
+    granS := array.get(fS, iG)
 else
     delta := high > low ? vol * (close - open) / (high - low) : 0.0
-    granS := close > open ? 1 : close < open ? -1 : 0
-    granV := vol
 
 float atr     = ta.atr(14)
 float volMed  = ta.sma(vol, 20)
@@ -117,13 +111,13 @@ bool  granVen = hayGran and granS < 0
 float atrD    = request.security(syminfo.tickerid, "D", ta.atr(14)[1], lookahead=barmerge.lookahead_on)
 
 // ───────────── PERFIL DE VOLUMEN DE LA SESIÓN ─────────────
-int NB = 600
-int CB = 300
-var array<float> perfil = array.new_float(600, 0.0)
+int NB = 240
+int CB = 120
+var array<float> perfil = array.new_float(240, 0.0)
 var array<float> lvns   = array.new_float(0)
 var float base = na
 var float paso = na
-var int   iMin = 600
+var int   iMin = 240
 var int   iMax = 0
 var float vah = na
 var float val = na
@@ -145,7 +139,7 @@ var float sPV = 0.0
 var float sV  = 0.0
 
 f_idx(float p, float b, float s) =>
-    math.max(2, math.min(597, int(math.floor((p - b) / s)) + 300))
+    math.max(2, math.min(237, int(math.floor((p - b) / s)) + 120))
 
 f_sumar(array<float> a, float b, float s, float bajo, float alto, float v) =>
     int i0 = f_idx(bajo, b, s)
@@ -179,9 +173,6 @@ f_valor(array<float> a, int d, int h) =>
             ac += xd
     [ip, up, dn]
 
-f_suave(array<float> a, int i) =>
-    (array.get(a, i - 1) + array.get(a, i) + array.get(a, i + 1)) / 3
-
 // Nuevo día: lo de ayer pasa a ser referencia
 if inicio
     pVAH := vah
@@ -192,7 +183,7 @@ if inicio
     array.fill(perfil, 0.0)
     array.clear(lvns)
     base := open
-    paso := math.max(syminfo.mintick, nz(atrD, atr * 8) / 60)
+    paso := math.max(syminfo.mintick, nz(atrD, atr * 8) / 30)
     iMin := NB
     iMax := 0
     vah := na
@@ -238,33 +229,37 @@ f_res(float n) =>
 
 bool lvnSop = false
 bool lvnRes = false
-if array.size(lvns) > 0
-    for i = 0 to array.size(lvns) - 1
-        float nivel = array.get(lvns, i)
-        if f_sop(nivel)
-            lvnSop := true
-        if f_res(nivel)
-            lvnRes := true
-
-bool p1L = f_sop(pL) or f_sop(pH) or f_sop(pC) or f_sop(onL) or f_sop(onH) or f_sop(orL) or f_sop(orH)
-bool p1S = f_res(pL) or f_res(pH) or f_res(pC) or f_res(onL) or f_res(onH) or f_res(orL) or f_res(orH)
-bool p2L = f_sop(val) or f_sop(pVAL) or f_sop(pVAH) or lvnSop
-bool p2S = f_res(vah) or f_res(pVAH) or f_res(pVAL) or lvnRes
+bool p1L = false
+bool p1S = false
+bool p2L = false
+bool p2S = false
 bool p3L = false
 bool p3S = false
 bool p4L = false
 bool p4S = false
-for i = 0 to ventana - 1
-    // mano grande metida en el extremo y el precio ya no sigue
-    if hayGran[i] and granP[i] <= loN + ran * 0.35
-        p3L := true
-    if hayGran[i] and granP[i] >= hiN - ran * 0.35
-        p3S := true
-    // delta fuerte en el extremo que no movió el precio: absorbidos o atrapados
-    if delta[i] < -delMed[i] and low[i] <= loN + tol and close > close[i] and close > loN + ran * 0.5
-        p4L := true
-    if delta[i] > delMed[i] and high[i] >= hiN - tol and close < close[i] and close < hiN - ran * 0.5
-        p4S := true
+if hEntra
+    if array.size(lvns) > 0
+        for i = 0 to array.size(lvns) - 1
+            float nivel = array.get(lvns, i)
+            if f_sop(nivel)
+                lvnSop := true
+            if f_res(nivel)
+                lvnRes := true
+    p1L := f_sop(pL) or f_sop(pH) or f_sop(pC) or f_sop(onL) or f_sop(onH) or f_sop(orL) or f_sop(orH)
+    p1S := f_res(pL) or f_res(pH) or f_res(pC) or f_res(onL) or f_res(onH) or f_res(orL) or f_res(orH)
+    p2L := f_sop(val) or f_sop(pVAL) or f_sop(pVAH) or lvnSop
+    p2S := f_res(vah) or f_res(pVAH) or f_res(pVAL) or lvnRes
+    for i = 0 to ventana - 1
+        // mano grande metida en el extremo y el precio ya no sigue
+        if hayGran[i] and granP[i] <= loN + ran * 0.35
+            p3L := true
+        if hayGran[i] and granP[i] >= hiN - ran * 0.35
+            p3S := true
+        // delta fuerte en el extremo que no movió el precio: absorbidos o atrapados
+        if delta[i] < -delMed[i] and low[i] <= loN + tol and close > close[i] and close > loN + ran * 0.5
+            p4L := true
+        if delta[i] > delMed[i] and high[i] >= hiN - tol and close < close[i] and close < hiN - ran * 0.5
+            p4S := true
 int ptsL = (p1L ? 1 : 0) + (p2L ? 1 : 0) + (p3L ? 1 : 0) + (p4L ? 1 : 0)
 int ptsS = (p1S ? 1 : 0) + (p2S ? 1 : 0) + (p3S ? 1 : 0) + (p4S ? 1 : 0)
 
@@ -439,43 +434,36 @@ else if dentro or senal
         strategy.exit("Resto", idE, limit=tp2, stop=sl, comment_profit="TP2", comment_loss="SL")
 
 // ───────────── ACTUALIZAR PERFIL (después de decidir: no mira el futuro) ─────────────
+// El valor se recalcula en horario de entrada, cada 30 min después y al final de la sesión
 float poc6 = poc[6]
+bool calcula = rel <= durEnt or rel % 30 < minTF or rel + minTF >= 390 or barstate.islast
 if rth and not na(base)
-    if nF > 0
-        for i = 0 to nF - 1
-            f_sumar(perfil, base, paso, array.get(ll, i), array.get(lh, i), nz(volume) > 0 ? math.max(nz(array.get(lv, i)), 0.0001) : math.max(array.get(lh, i) - array.get(ll, i), syminfo.mintick))
-    else
-        f_sumar(perfil, base, paso, low, high, vol)
+    f_sumar(perfil, base, paso, low, high, vol)
     iMin := math.min(iMin, f_idx(low, base, paso))
     iMax := math.max(iMax, f_idx(high, base, paso))
-    [ip, iu, idn] = f_valor(perfil, iMin, iMax)
-    pocAnt := rel >= 30 ? poc6 : na
-    poc := base + (ip - CB + 0.5) * paso
-    vah := base + (iu - CB + 1) * paso
-    val := base + (idn - CB) * paso
     sH := math.max(nz(sH, high), high)
     sL := math.min(nz(sL, low), low)
     sC := close
     sPV += hlc3 * vol
     sV += vol
-    // zonas de poco volumen: valle con volumen claro a ambos lados
-    array.clear(lvns)
-    if iMax - iMin > 8
-        float mxP = f_suave(perfil, ip)
-        array<float> der = array.new_float(iMax - iMin + 1, 0.0)
-        float md = 0.0
-        for i = iMax to iMin
-            md := math.max(md, f_suave(perfil, i))
-            array.set(der, i - iMin, md)
-        float mi = 0.0
-        int ult = -99
-        for i = iMin to iMax
-            float s0 = f_suave(perfil, i)
-            mi := math.max(mi, s0)
-            bool valle = s0 <= f_suave(perfil, math.max(i - 1, iMin)) and s0 <= f_suave(perfil, math.min(i + 1, iMax))
-            if valle and s0 < mxP * 0.3 and mi > s0 * 2 and array.get(der, i - iMin) > s0 * 2 and i - ult > 3
-                array.push(lvns, base + (i - CB + 0.5) * paso)
-                ult := i
+    if calcula
+        [ip, iu, idn] = f_valor(perfil, iMin, iMax)
+        pocAnt := rel >= 30 ? poc6 : na
+        poc := base + (ip - CB + 0.5) * paso
+        vah := base + (iu - CB + 1) * paso
+        val := base + (idn - CB) * paso
+        // zonas de poco volumen: valle con volumen claro a ambos lados
+        array.clear(lvns)
+        if usaM1 or usaM2
+            float mxP = array.get(perfil, ip)
+            if iMax - iMin > 5 and rel <= durEnt
+                for i = iMin + 1 to iMax - 1
+                    float s0 = array.get(perfil, i)
+                    if s0 < mxP * 0.3 and s0 <= array.get(perfil, i - 1) and s0 <= array.get(perfil, i + 1)
+                        float izq = array.max(array.slice(perfil, iMin, i))
+                        float der = array.max(array.slice(perfil, i + 1, iMax + 1))
+                        if izq > s0 * 2 and der > s0 * 2
+                            array.push(lvns, base + (i - CB + 0.5) * paso)
 
 // ───────────── DIBUJO ─────────────
 bool vN = verNiv and rth
@@ -510,7 +498,7 @@ if verPan and barstate.islast
     if nT > 0
         for i = math.max(0, nT - 20) to nT - 1
             ult20 += array.get(rs, i)
-    f_fila(pan, 0, "MAESTRO v1.1", nF > 0 ? "delta fino" : "delta básico", color.white)
+    f_fila(pan, 0, timeframe.in_seconds() == 300 ? "MAESTRO v1.2" : "PON 5 MINUTOS", nF > 0 ? "delta fino" : "delta básico", color.white)
     f_fila(pan, 1, "Contexto", not rth ? "Fuera de sesión" : sube ? "Valor SUBE" : baja ? "Valor BAJA" : "RANGO", sube ? color.lime : baja ? color.red : color.white)
     f_fila(pan, 2, "Puntos C / V", str.tostring(ptsL) + " / " + str.tostring(ptsS), color.white)
     f_fila(pan, 3, "Hoy · " + ses, str.tostring(opsHoy) + " de " + str.tostring(maxOps), color.white)
