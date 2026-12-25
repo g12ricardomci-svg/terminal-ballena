@@ -1,13 +1,14 @@
 //@version=6
-// ESCÁNER DE PATRONES v1.3 — detecta, dibuja y mide solo
+// ESCÁNER DE PATRONES v1.4 — detecta, dibuja y mide solo
 //   Armónicos : Gartley, Murciélago, Mariposa, Cangrejo, Cangrejo profundo, Cypher, Tiburón, AB=CD
 //   Clásicos  : doble techo / suelo, hombro-cabeza-hombro, triángulos y cuñas
 //   Contexto  : canal, zonas de oferta y demanda, y la zona D antes de que el precio llegue
 // CAMALEÓN: ajusta giros, aire del SL, costo y filtros a cada mercado y temporalidad, y pone en
 //           pausa los patrones que ahí van perdiendo. Solo usa datos ya pasados.
 // v1.3: diseño limpio. Las líneas y los textos toman el color de tu fondo, claro u oscuro.
+// v1.4: nunca mira más de 550 velas atrás y las zonas se guardan como números, para que cargue más rápido.
 // Cada patrón cuenta desde la vela en que se confirma. Los dibujos viejos se ocultan, pero siguen contados.
-indicator("Escáner de Patrones v1.3", shorttitle="ESCANER", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=300, max_polylines_count=100, max_bars_back=600)
+indicator("Escáner de Patrones v1.4", shorttitle="ESCANER", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=300, max_polylines_count=100, max_bars_back=600)
 
 // ───────────── AJUSTES ─────────────
 g1 = "1 · Qué buscar"
@@ -462,6 +463,8 @@ f_busca_cla(Esc z) =>
             float piso  = s > 0 ? l2 : l1
             bool forma = ini >= atr * 3 and fin >= ini * 0.2 and fin <= ini * 0.7 and math.abs(p3 - f_recta(b1, p1, b5, p5, b3)) <= ini * 0.15 and techo > piso
             int dt = close > techo and close - techo < ini * 0.35 ? 1 : close < piso and piso - close < ini * 0.35 ? -1 : 0
+            if bar_index - b1 > 550
+                forma := false
             if forma and dt != 0
                 // los cierres deben quedar dentro de las dos líneas hasta la ruptura
                 for j = 1 to bar_index - b2
@@ -498,7 +501,9 @@ f_busca_cla(Esc z) =>
 
 // ───────────── ZONAS ─────────────
 // Se guardan todas sin verse; al final se muestran solo la oferta y la demanda más cercanas
-var array<box> zonas = array.new<box>(0)
+var array<float> zTop = array.new_float(0)
+var array<float> zBot = array.new_float(0)
+var array<int> zIni = array.new_int(0)
 var array<int> zDir = array.new_int(0)
 f_zona(int dir, int atras) =>
     float ext = dir > 0 ? low[atras] : high[atras]
@@ -506,16 +511,19 @@ f_zona(int dir, int atras) =>
     if math.abs(cue - ext) < atr * 0.5
         cue := ext + dir * atr * 0.5
     bool nueva = (close - ext) * dir >= atr * 1.5
-    if nueva and array.size(zonas) > 0
-        for i = 0 to array.size(zonas) - 1
-            box q = array.get(zonas, i)
-            if array.get(zDir, i) == dir and math.min(ext, cue) <= box.get_top(q) + atr * 0.5 and math.max(ext, cue) >= box.get_bottom(q) - atr * 0.5
+    if nueva and array.size(zDir) > 0
+        for i = 0 to array.size(zDir) - 1
+            if array.get(zDir, i) == dir and math.min(ext, cue) <= array.get(zTop, i) + atr * 0.5 and math.max(ext, cue) >= array.get(zBot, i) - atr * 0.5
                 nueva := false
     if nueva
-        array.push(zonas, box.new(bar_index - atras, math.max(ext, cue), bar_index, math.min(ext, cue), border_color=color(na), bgcolor=color(na)))
+        array.push(zTop, math.max(ext, cue))
+        array.push(zBot, math.min(ext, cue))
+        array.push(zIni, bar_index - atras)
         array.push(zDir, dir)
-        if array.size(zonas) > 12
-            box.delete(array.shift(zonas))
+        if array.size(zDir) > 12
+            array.shift(zTop)
+            array.shift(zBot)
+            array.shift(zIni)
             array.shift(zDir)
     cue
 
@@ -571,13 +579,13 @@ if barstate.isconfirmed
             if not listo
                 listo := f_busca_cla(e1)
     // 4) Zonas: se quitan cuando el precio cierra al otro lado
-    if array.size(zonas) > 0
-        for i = array.size(zonas) - 1 to 0
-            box q = array.get(zonas, i)
-            bool rota = array.get(zDir, i) > 0 ? close < box.get_bottom(q) : close > box.get_top(q)
+    if array.size(zDir) > 0
+        for i = array.size(zDir) - 1 to 0
+            bool rota = array.get(zDir, i) > 0 ? close < array.get(zBot, i) : close > array.get(zTop, i)
             if rota
-                box.delete(q)
-                array.remove(zonas, i)
+                array.remove(zTop, i)
+                array.remove(zBot, i)
+                array.remove(zIni, i)
                 array.remove(zDir, i)
 
 // ───────────── MOSTRAR LAS DOS ZONAS CERCANAS ─────────────
@@ -586,18 +594,16 @@ var box vOfe = na
 f_cerca(int dir) =>
     int res = -1
     float mejor = na
-    if array.size(zonas) > 0
-        for i = 0 to array.size(zonas) - 1
-            box q = array.get(zonas, i)
-            float dist = dir > 0 ? close - box.get_bottom(q) : box.get_top(q) - close
+    if array.size(zDir) > 0
+        for i = 0 to array.size(zDir) - 1
+            float dist = dir > 0 ? close - array.get(zBot, i) : array.get(zTop, i) - close
             if array.get(zDir, i) == dir and dist >= 0 and (na(mejor) or dist < mejor)
                 mejor := dist
                 res := i
     res
 
 f_banda(int i, string t, color c) =>
-    box q = array.get(zonas, i)
-    box.new(math.max(box.get_left(q), bar_index - 300), box.get_top(q), bar_index + 25, box.get_bottom(q), border_color=color.new(color.green, 20), bgcolor=cZona, text=t, text_color=c, text_size=size.small, text_halign=text.align_right)
+    box.new(math.max(array.get(zIni, i), bar_index - 300), array.get(zTop, i), bar_index + 25, array.get(zBot, i), border_color=color.new(color.green, 20), bgcolor=cZona, text=t, text_color=c, text_size=size.small, text_halign=text.align_right)
 
 float demA = na
 float demB = na
@@ -611,13 +617,13 @@ if barstate.islast
     int iD = f_cerca(1)
     int iO = f_cerca(-1)
     if iD >= 0
-        demA := box.get_top(array.get(zonas, iD))
-        demB := box.get_bottom(array.get(zonas, iD))
+        demA := array.get(zTop, iD)
+        demB := array.get(zBot, iD)
         if verZon
             vDem := f_banda(iD, "DEMANDA", cSube)
     if iO >= 0
-        ofeA := box.get_top(array.get(zonas, iO))
-        ofeB := box.get_bottom(array.get(zonas, iO))
+        ofeA := array.get(zTop, iO)
+        ofeB := array.get(zBot, iO)
         if verZon
             vOfe := f_banda(iO, "OFERTA", cBaja)
 
@@ -706,7 +712,7 @@ f_triang(Esc z) =>
         float fin = (p5 - f_recta(b2, p2, b4, p4, b5)) * s
         te := s > 0 ? l1 : l2
         pi := s > 0 ? l2 : l1
-        ok := al >= atr * 3 and fin >= al * 0.2 and fin <= al * 0.7 and math.abs(p3 - f_recta(b1, p1, b5, p5, b3)) <= al * 0.15 and close < te and close > pi
+        ok := bar_index - b1 <= 550 and al >= atr * 3 and fin >= al * 0.2 and fin <= al * 0.7 and math.abs(p3 - f_recta(b1, p1, b5, p5, b3)) <= al * 0.15 and close < te and close > pi
         if ok
             for j = 1 to bar_index - b2
                 float la = f_recta(b1, p1, b5, p5, bar_index - j)
@@ -799,7 +805,7 @@ if barstate.islast and verPan
             lista += (lista == "" ? "" : ", ") + array.get(NOM, k)
     f_fila(3, (lista == "" ? "Ningún patrón activo: esperar" : "Activos: " + lista) + (volTx == "normal" ? "" : " · mercado " + volTx), "", "", "", lista == "" or volTx != "normal" ? color.gray : cSube)
     if verNum or verDet
-        f_fila(4, "Resultados v1.3", "Nº", "Acierto", "R", color.orange)
+        f_fila(4, "Resultados v1.4", "Nº", "Acierto", "R", color.orange)
         int tN = 0
         int tG = 0
         float tR = 0.0
