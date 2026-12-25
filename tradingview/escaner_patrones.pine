@@ -1,10 +1,12 @@
 //@version=6
-// ESCÁNER DE PATRONES v1.0 — detecta, dibuja y mide solo
+// ESCÁNER DE PATRONES v1.1 — detecta, dibuja y mide solo
 //   Armónicos : Gartley, Murciélago, Mariposa, Cangrejo, Cangrejo profundo, Cypher, Tiburón, AB=CD
 //   Clásicos  : doble techo / suelo, hombro-cabeza-hombro, triángulos y cuñas
 //   Contexto  : canal, zonas de oferta y demanda, y la zona D antes de que el precio llegue
+// v1.1: cada punto debe ser el máximo o mínimo real de su tramo, las velas deben quedar dentro
+//       de las líneas y ningún patrón se cuenta dos veces.
 // Nada se borra ni se mueve al pasado: cada patrón cuenta desde la vela en que se confirma.
-indicator("Escáner de Patrones v1.0", shorttitle="ESCANER", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=300, max_polylines_count=100, max_bars_back=600)
+indicator("Escáner de Patrones v1.1", shorttitle="ESCANER", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=300, max_polylines_count=100, max_bars_back=600)
 
 // ───────────── AJUSTES ─────────────
 g1 = "1 · Qué buscar"
@@ -38,12 +40,12 @@ color cBaja = color.red
 // ───────────── MEDIDAS DE CADA ARMÓNICO ─────────────
 // B = AB/XA · C = BC/AB · E = CD/BC · D = AD/XA (en Cypher y Tiburón, D = CD/XC)
 var array<string> NOM = array.from("Gartley", "Murciélago", "Mariposa", "Cangrejo", "Cangrejo prof.", "Cypher", "Tiburón", "AB=CD", "Doble T/S", "HCH", "Triángulo")
-var array<float> B1 = array.from(0.618, 0.382, 0.786, 0.382, 0.886, 0.382, 0.300)
-var array<float> B2 = array.from(0.618, 0.500, 0.786, 0.618, 0.886, 0.618, 0.900)
-var array<float> E1 = array.from(1.130, 1.618, 1.618, 2.240, 2.000, 0.000, 1.618)
-var array<float> E2 = array.from(1.618, 2.618, 2.240, 3.618, 3.618, 99.00, 2.240)
-var array<float> D1 = array.from(0.786, 0.886, 1.270, 1.618, 1.618, 0.786, 0.886)
-var array<float> D2 = array.from(0.786, 0.886, 1.414, 1.618, 1.618, 0.786, 1.130)
+var array<float> B1 = array.from(0.618, 0.382, 0.786, 0.382, 0.886, 0.382, 0.300, 0.000)
+var array<float> B2 = array.from(0.618, 0.500, 0.786, 0.618, 0.886, 0.618, 0.900, 99.00)
+var array<float> E1 = array.from(1.130, 1.618, 1.618, 2.240, 2.000, 0.000, 1.618, 1.130)
+var array<float> E2 = array.from(1.618, 2.618, 2.240, 3.618, 3.618, 99.00, 2.240, 2.618)
+var array<float> D1 = array.from(0.786, 0.886, 1.270, 1.618, 1.618, 0.786, 0.886, 1.000)
+var array<float> D2 = array.from(0.786, 0.886, 1.414, 1.618, 1.618, 0.786, 1.130, 1.000)
 
 f_en(float v, float a, float b) =>
     v >= a * (1 - tole) and v <= b * (1 + tole)
@@ -165,9 +167,10 @@ var array<Op> ops = array.new<Op>(0)
 var array<int>   cN = array.new_int(11, 0)
 var array<int>   cG = array.new_int(11, 0)
 var array<float> cR = array.new_float(11, 0.0)
+var array<int>   cD = array.new_int(2, 0)    // dibujados, sin premio
+var array<int>   uB = array.new_int(11, -1)  // último punto usado por cada patrón
 var string ultTxt = "Esperando patrón"
 var color  ultCol = color.silver
-var int    ultBar = -1
 
 f_texto(int k, int dir, string extra) =>
     array.get(NOM, k) + (extra == "" ? "" : " " + extra) + (dir > 0 ? " ▲" : " ▼")
@@ -178,6 +181,9 @@ f_abre(int k, int dir, float sl, float t1, float t2, string extra) =>
     float premio = (t1 - close) * dir
     bool vale = riesgo > 0 and premio >= riesgo * rrMin
     string nom = f_texto(k, dir, extra)
+    array.set(cD, 0, array.get(cD, 0) + 1)
+    if not vale
+        array.set(cD, 1, array.get(cD, 1) + 1)
     if vale
         float tp = salida == "TP1" ? t1 : t2
         float usd = f_usd(riesgo)
@@ -224,6 +230,54 @@ f_dib_arm(int k, array<int> b, array<float> p, int dir) =>
 f_recta(int b1, float p1, int b2, float p2, int b) =>
     p1 + (p2 - p1) * (b - b1) / math.max(b2 - b1, 1)
 
+// Revisión final de la figura. s = 1 si el último punto es un máximo, -1 si es un mínimo
+f_valida(int k, array<int> b, array<float> p, int s) =>
+    int n = array.size(b)
+    int ub = array.get(b, n - 1)
+    float up = array.get(p, n - 1)
+    bool ok = array.get(uB, k) != ub and bar_index - array.get(b, 0) <= 550
+    if ok
+        // cada tramo queda entre sus dos puntos: no hay un máximo o mínimo mayor escondido
+        for t = 0 to n - 2
+            if ok
+                float mn = math.min(array.get(p, t), array.get(p, t + 1))
+                float mx = math.max(array.get(p, t), array.get(p, t + 1))
+                float mg = (mx - mn) * 0.03
+                for j = bar_index - array.get(b, t + 1) to bar_index - array.get(b, t)
+                    if low[j] < mn - mg or high[j] > mx + mg
+                        ok := false
+                        break
+        // y el precio no ha superado el último punto
+        if ok and bar_index > ub
+            for j = 0 to bar_index - ub - 1
+                if s > 0 ? high[j] > up : low[j] < up
+                    ok := false
+                    break
+    if ok
+        array.set(uB, k, ub)
+    ok
+
+f_med(string n, float v, float a, float b) =>
+    n + " " + str.tostring(v, "0.000") + "  (debe ser " + str.tostring(a, "0.000") + (a == b ? "" : " a " + str.tostring(b, "0.000")) + ")"
+
+// Todas las medidas del armónico, para verlas al tocar la palabra "medidas"
+f_medidas(int k, float x, float a, float b, float c, float d) =>
+    float xa = math.abs(a - x)
+    float ab = math.abs(a - b)
+    float bc = math.abs(c - b)
+    float cd = math.abs(c - d)
+    float xc = math.abs(c - x)
+    string t = array.get(NOM, k)
+    if k == 7
+        t += "\n" + f_med("BC/AB", bc / ab, 0.382, 0.886) + "\n" + f_med("CD/AB", cd / ab, 1.0, 1.0) + "\n" + f_med("CD/BC", cd / bc, 1.13, 2.618)
+    else
+        t += "\n" + f_med("AB/XA", ab / xa, array.get(B1, k), array.get(B2, k))
+        t += "\n" + (k == 5 ? f_med("XC/XA", xc / xa, 1.272, 1.414) : k == 6 ? f_med("BC/AB", bc / ab, 1.13, 1.618) : f_med("BC/AB", bc / ab, 0.382, 0.886))
+        if k != 5
+            t += "\n" + f_med("CD/BC", cd / bc, array.get(E1, k), array.get(E2, k))
+        t += "\n" + (k == 5 or k == 6 ? f_med("CD/XC", cd / xc, array.get(D1, k), array.get(D2, k)) : f_med("AD/XA", math.abs(a - d) / xa, array.get(D1, k), array.get(D2, k)))
+    t + "\nTolerancia ±" + str.tostring(tole * 100, "0.0") + "%"
+
 // ───────────── BUSCAR ARMÓNICOS ─────────────
 // X, A, B y C son giros confirmados; D es el extremo actual y exige una vela de rechazo
 f_busca_arm(Esc z) =>
@@ -240,7 +294,15 @@ f_busca_arm(Esc z) =>
             float d = z.ext
             int k = f_armonico(x, a, b, c, d)
             float tam = k == 7 ? math.abs(a - b) : math.abs(a - x)
+            bool bien = false
             if k >= 0 and tam >= atr * 3
+                array<int> vb = array.from(array.get(z.b, n - 4), array.get(z.b, n - 3), array.get(z.b, n - 2), array.get(z.b, n - 1), z.extB)
+                array<float> vp = array.from(x, a, b, c, d)
+                if k == 7
+                    array.shift(vb)
+                    array.shift(vp)
+                bien := f_valida(k, vb, vp, -dir)
+            if bien
                 z.usArm := true
                 hay := true
                 // SL detrás de X si D no la pasó; si la pasó, detrás de D
@@ -248,6 +310,7 @@ f_busca_arm(Esc z) =>
                 float sl = ref - dir * atr * aire
                 float ad = math.max(a * dir, c * dir) * dir - d
                 f_dib_arm(k, array.from(array.get(z.b, n - 4), array.get(z.b, n - 3), array.get(z.b, n - 2), array.get(z.b, n - 1), z.extB), array.from(x, a, b, c, d), dir)
+                label.new(z.extB, d - dir * atr * 1.6, "medidas", style=label.style_none, textcolor=color.silver, size=size.tiny, tooltip=f_medidas(k, x, a, b, c, d))
                 f_abre(k, dir, sl, d + ad * 0.382, d + ad * 0.618, "")
     hay
 
@@ -273,7 +336,12 @@ f_busca_cla(Esc z) =>
         float cu  = f_recta(b2, p2, b4, p4, bar_index)
         float h   = (p3 - cu3) * s
         float roto = (cu - close) * s
-        if (p3 - p1) * s > 0 and (p3 - p5) * s > 0 and h >= atr * 3 and math.abs(p1 - p5) <= h * 0.35 and (p1 - p2) * s >= h * 0.25 and (p5 - p4) * s >= h * 0.25 and (p3 - p5) * s >= h * 0.15 and roto > 0 and roto < h * 0.35
+        array<int> vb = array.from(b1, b2, b3, b4, b5)
+        array<float> vp = array.from(p1, p2, p3, p4, p5)
+        bool esH = (p3 - p1) * s > 0 and (p3 - p5) * s > 0 and h >= atr * 3 and math.abs(p1 - p5) <= h * 0.35 and (p1 - p2) * s >= h * 0.25 and (p5 - p4) * s >= h * 0.25 and (p3 - p5) * s >= h * 0.15 and roto > 0 and roto < h * 0.35
+        if esH
+            esH := f_valida(9, vb, vp, s)
+        if esH
             hay := true
             polyline.new(array.from(chart.point.from_index(b1, p1), chart.point.from_index(b2, p2), chart.point.from_index(b3, p3), chart.point.from_index(b4, p4), chart.point.from_index(b5, p5), chart.point.from_index(bar_index, close)), line_color=c, line_width=2)
             line.new(b2, p2, bar_index, cu, color=color.orange, width=2)
@@ -285,7 +353,10 @@ f_busca_cla(Esc z) =>
         if not hay
             float hd = (math.max(p3 * s, p5 * s) - p4 * s)
             float rd = (p4 - close) * s
-            if hd >= atr * 3 and math.abs(p3 - p5) <= hd * 0.15 and (p4 - p2) * s > 0 and rd > 0 and rd < hd * 0.35
+            bool esD = hd >= atr * 3 and math.abs(p3 - p5) <= hd * 0.15 and (p4 - p2) * s > 0 and rd > 0 and rd < hd * 0.35
+            if esD
+                esD := f_valida(8, array.from(b2, b3, b4, b5), array.from(p2, p3, p4, p5), s)
+            if esD
                 hay := true
                 polyline.new(array.from(chart.point.from_index(b2, p2), chart.point.from_index(b3, p3), chart.point.from_index(b4, p4), chart.point.from_index(b5, p5), chart.point.from_index(bar_index, close)), line_color=c, line_width=2)
                 line.new(b4, p4, bar_index, p4, color=color.orange, width=2)
@@ -302,6 +373,21 @@ f_busca_cla(Esc z) =>
             float piso  = s > 0 ? l2 : l1
             bool forma = ini >= atr * 3 and fin >= ini * 0.2 and fin <= ini * 0.7 and math.abs(p3 - f_recta(b1, p1, b5, p5, b3)) <= ini * 0.15 and techo > piso
             int dt = close > techo and close - techo < ini * 0.35 ? 1 : close < piso and piso - close < ini * 0.35 ? -1 : 0
+            if forma and dt != 0
+                // los cierres deben quedar dentro de las dos líneas hasta la ruptura
+                for j = 1 to bar_index - b2
+                    int bj = bar_index - j
+                    float la = f_recta(b1, p1, b5, p5, bj)
+                    float lb = f_recta(b2, p2, b4, p4, bj)
+                    float alto = math.max(la, lb)
+                    float bajo = math.min(la, lb)
+                    bool cruz = (la - lb) * s < 0
+                    bool fuera = bj <= b5 ? close[j] > alto + ini * 0.05 or close[j] < bajo - ini * 0.05 : dt > 0 ? close[j] < bajo : close[j] > alto
+                    if cruz or fuera
+                        forma := false
+                        break
+                if forma
+                    forma := f_valida(10, vb, vp, s)
             if forma and dt != 0
                 hay := true
                 color ct = dt > 0 ? cSube : cBaja
@@ -378,8 +464,6 @@ if barstate.isconfirmed
             listo := f_busca_cla(e2)
             if not listo
                 listo := f_busca_cla(e1)
-        if listo
-            ultBar := bar_index
     // 4) Zonas: se quitan cuando el precio cierra al otro lado
     if array.size(zonas) > 0
         for i = array.size(zonas) - 1 to 0
@@ -480,15 +564,15 @@ if barstate.islast and verFor and verArm
 
 // ───────────── MARCADOR ─────────────
 string pos = lugar == "Derecha, arriba" ? position.top_right : lugar == "Izquierda, abajo" ? position.bottom_left : lugar == "Izquierda, centro" ? position.middle_left : position.bottom_right
-var table tb = table.new(pos, 4, 14, bgcolor=color.new(color.black, 15), border_width=1)
+var table tb = table.new(pos, 4, 15, bgcolor=color.new(color.black, 15), border_width=1)
 f_fila(int f, string a, string b, string c, string d, color co) =>
     table.cell(tb, 0, f, a, text_color=co, text_size=size.small, text_halign=text.align_left)
     table.cell(tb, 1, f, b, text_color=color.white, text_size=size.small)
     table.cell(tb, 2, f, c, text_color=color.white, text_size=size.small)
     table.cell(tb, 3, f, d, text_color=co, text_size=size.small)
 if barstate.islast and verPan
-    table.clear(tb, 0, 0, 3, 13)
-    f_fila(0, "ESCÁNER v1.0", "Nº", "Acierto", "R", color.yellow)
+    table.clear(tb, 0, 0, 3, 14)
+    f_fila(0, "ESCÁNER v1.1", "Nº", "Acierto", "R", color.yellow)
     int tN = 0
     int tG = 0
     float tR = 0.0
@@ -503,4 +587,5 @@ if barstate.islast and verPan
             tG += array.get(cG, k)
             tR += rk
     f_fila(fila, "TOTAL", str.tostring(tN), tN > 0 ? str.tostring(100.0 * tG / tN, "0") + "%" : "-", str.tostring(tR, "0.0"), tR >= 0 ? color.lime : color.red)
-    f_fila(fila + 1, ultTxt, "", "", "", ultCol)
+    f_fila(fila + 1, "Dibujados " + str.tostring(array.get(cD, 0)) + " · sin premio " + str.tostring(array.get(cD, 1)) + " · abiertas " + str.tostring(array.size(ops)), "", "", "", color.silver)
+    f_fila(fila + 2, ultTxt, "", "", "", ultCol)
