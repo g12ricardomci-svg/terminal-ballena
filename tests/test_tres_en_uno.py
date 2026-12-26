@@ -61,7 +61,9 @@ def test_ronda_manda_cada_senal_una_vez():
     esperadas = [e for e in t3.calcular(df)["sucesos"] if e["tipo"] == "senal" and e["i"] >= 600]
     senales = [m for m in msgs if "BUY" in m or "SELL" in m]
     assert len(senales) == len(esperadas) > 0
-    assert all("· Bitcoin 15M" in m.split("\n")[0] and len(m.split("\n")) <= 9 for m in msgs)
+    assert all("· Bitcoin 15M" in m.split("\n")[0] and len(m.split("\n")) <= 6 for m in msgs)
+    assert all(" 15m: " in m and " 5m: " in m and " 1m: " in m for m in senales)
+    assert all(m.split("\n")[0].count("⭐") == m.count("✔️") for m in senales)
 
 
 def test_mensaje_largo_sigue_guardado(monkeypatch):
@@ -203,3 +205,27 @@ def test_gatillo_pide_direccion_zona_y_giro():
 def test_gatillo_si_telegram_falla_no_queda_abierta():
     mem = _simular(_mercado_1m(), 8000, lambda m, x: False)
     assert not mem.d["tres_en_uno_gatillo"]["Bitcoin"].get("op")
+
+
+def test_tres_puntos_dicen_lo_mismo_que_el_gatillo():
+    """Si el bot da la ENTRADA en una vela de 1m, los tres puntos tienen que pasar en esa misma vela."""
+    m1 = _mercado_1m()
+    m5, m15 = _agrupar(m1, "5min"), _agrupar(m1, "15min")
+    r = t3.calcular(m15)
+    giros, vistos = t3.chandelier(*(m1[k].to_numpy(float) for k in ("high", "low", "close"))), 0
+    for i in range(6014, len(m1), 15):                        # cierres de 15m
+        d5, d1, k = m5.iloc[:(i + 1) // 5], m1.iloc[:i + 1], (i + 1) // 15 - 1
+        for d in (1, -1):
+            p = t3.tres_puntos(d, r, k, d5, d1.iloc[-900:], str)
+            assert p[0][1] == (int(r["decision"][k]) == d)
+            if t3.buscar_gatillo(int(r["decision"][k]), d5, d1, i, giros) and r["decision"][k] == d:
+                vistos += 1
+                assert all(x[1] for x in p)
+            if p[2][1]:
+                assert giros[i] == d
+
+
+def test_tres_puntos_sin_datos_no_se_cae():
+    r = t3.calcular(velas())
+    p = t3.tres_puntos(1, r, 800, None, None, str)
+    assert p[1][1] is None and p[2][1] is None and "❔" in t3._puntos_txt(p)
