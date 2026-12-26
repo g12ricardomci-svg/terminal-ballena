@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 ACTIVO = True
-MERCADOS = ["Oro (XAU)", "Bitcoin", "Ethereum"]      # pedido del usuario, 26-dic-2026
+MERCADOS = ["Oro (XAU)", "Bitcoin", "Ethereum", "EUR/USD", "GBP/USD", "USD/JPY"]     # pedidos del usuario, 26-dic-2026
 TF, MINUTOS = "15m", 15
 TFS = ["15m", "1h"]             # 26-dic-2026: "que podamos mirar en una hora". Para quitar 1h: TFS = ["15m"]
 MIN_TF = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
@@ -37,7 +37,9 @@ MENSAJE_CORTO = True            # 26-dic-2026: "sencillo y entendible, no tan la
 CLAVE = "tres_en_uno"
 ETIQUETA = "3 EN 1"
 CUENTA, RIESGO_PCT, LOTE_MIN, RR = 10.0, 2.0, 0.01, 3.0
-UNIDADES = {"Oro (XAU)": 100.0, "Bitcoin": 1.0, "Ethereum": 1.0}     # unidades en 1 lote
+UNIDADES = {"Oro (XAU)": 100.0, "Bitcoin": 1.0, "Ethereum": 1.0,
+            "EUR/USD": 100000.0, "GBP/USD": 100000.0, "USD/JPY": 100000.0}     # unidades en 1 lote
+PIP = {"EUR/USD": 0.0001, "GBP/USD": 0.0001, "USD/JPY": 0.01}
 SPREAD = {"Bitcoin": 17.10, "Ethereum": 2.50}     # el de Vantage del usuario (fotos del 26-dic-2026); falta el del oro
 SPREAD_MAX = 0.10               # regla de la clase: el spread no pasa del 10 % del SL
 PIV, MIN_VELAS = 10, 400
@@ -279,7 +281,7 @@ def _mapa_txt(m, fmt):
 
 
 def _plan_txt(nombre, p, fmt):
-    riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
+    riesgo = _usd(nombre, p)
     tope = CUENTA * RIESGO_PCT / 100
     return (f"📋 Plan\n· Entrada: {fmt(p['e'])}\n· SL: {fmt(p['sl'])}\n· Objetivo: {fmt(p['tp'])} ({RR:g} veces el riesgo)\n"
             f"· Riesgo con {LOTE_MIN:g}: ${riesgo:.2f} + spread"
@@ -373,16 +375,34 @@ def _brujula_txt(d, b):
     return "🧭 " + " · ".join(f"{k} {'🟢' if v == 1 else '🔴' if v == -1 else '❔' if v is None else '⚪'}" for k, v in b.items()) + f" → {fin}"
 
 
-def _espacio(d, e):
+def _usd(nombre, p):
+    """Dólares en juego entre la entrada y el SL con el lote mínimo. USD/JPY da yenes: se pasan a dólares."""
+    x = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
+    return x / p["e"] if nombre.startswith("USD/") else x
+
+
+def _fmt(nombre, fmt):
+    """El forex lleva 5 decimales (3 con el yen), como en el bróker."""
+    if nombre not in PIP:
+        return fmt
+    n = 3 if nombre.endswith("JPY") else 5
+    return lambda x: f"{float(x):.{n}f}"
+
+
+def _dist(x, pip=None):
+    return f"{x / pip:,.1f} pips" if pip else f"{x:,.2f}"
+
+
+def _espacio(d, e, pip=None):
     """(texto, alcanza). Regla de la clase: el camino libre debe ser 1,5 veces lo que se arriesga."""
     libre, riesgo = (e[0], e[1]) if d == 1 else (e[2], e[3])
     meta, atras = ("Techo", "Piso") if d == 1 else ("Piso", "Techo")
     if libre is None:
         return f"📏 Sin {meta.lower()} cerca → camino libre", True
     if riesgo is None:
-        return f"📏 {meta} a {libre:,.2f} · sin {atras.lower()} para el SL", False
+        return f"📏 {meta} a {_dist(libre, pip)} · sin {atras.lower()} para el SL", False
     ok = libre >= 1.5 * riesgo
-    return f"📏 {meta} a {libre:,.2f} · SL a {riesgo:,.2f} → {'hay espacio' if ok else 'poco espacio'}", ok
+    return f"📏 {meta} a {_dist(libre, pip)} · SL a {_dist(riesgo, pip)} → {'hay espacio' if ok else 'poco espacio'}", ok
 
 
 def _corto(x):
@@ -408,7 +428,7 @@ def conclusion(d, puntos, b, alcanza, lejos=False):
         return f"👉 ESPERA: poco espacio hasta el {meta}"
     for t, p, x in puntos[1:]:
         if p is not True:
-            return f"👉 ESPERA: {t} {_corto(x)}"
+            return f"👉 ESPERA: {t} {_corto(x).removeprefix(f'el {t} ')}"
     ojo = [f"{k} en contra" for k in contra] + (["precio estirado"] if lejos else [])
     return f"👉 POSIBLE {'COMPRA' if d == 1 else 'VENTA'} en demo" + (f" (ojo: {' y '.join(ojo)})" if ojo else "")
 
@@ -419,7 +439,7 @@ def _estrellas(puntos):
 
 
 def _puntos_txt(puntos):
-    return " · ".join(f"✅ {t}" if p else f"{'❔' if p is None else '❌'} {t} {_corto(x)}" for t, p, x in puntos)
+    return " · ".join(f"✅ {t}" if p else f"{'❔' if p is None else '❌'} {t} {_corto(x).removeprefix(f'el {t} ')}" for t, p, x in puntos)
 
 
 def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None, esp=None, tira=None):
@@ -439,7 +459,7 @@ def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None,
     t = [f"{cab} · {corto} {marca} {_estrellas(puntos)}",
          f"{fmt(ev['precio'])} · vela {abre.tz_convert('America/Bogota'):%H:%M} · demo", _puntos_txt(puntos)]
     if bruj is not None and esp is not None:
-        esp_txt, alcanza = _espacio(d, esp)
+        esp_txt, alcanza = _espacio(d, esp, PIP.get(nombre))
         lejos = tira is not None and tira * d >= ESTIRADO
         t += [_brujula_txt(d, bruj), esp_txt]
         if lejos:
@@ -447,7 +467,7 @@ def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None,
         t.append(conclusion(d, puntos, bruj, alcanza, lejos))
     if ev.get("plan"):
         p = ev["plan"]
-        riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
+        riesgo = _usd(nombre, p)
         t.append(f"📋 SL {fmt(p['sl'])} · Objetivo {fmt(p['tp'])} · Riesgo ${riesgo:.2f}"
                  + (" ⚠️" if riesgo > CUENTA * RIESGO_PCT / 100 else ""))
     return "\n".join(t)
@@ -496,6 +516,7 @@ def _bajar(velas, clave, tf):
 
 def resumen(registrar, velas, fmt=str, abierto=lambda m: True):
     """Mensaje de arranque: que está activo y cómo está el semáforo ahora."""
+    base = fmt
     t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de {' y '.join(x.upper() for x in TFS)} cuando la vela cierra."]
     for nombre in MERCADOS:
         df = _bajar(velas, registrar(nombre), TF)
@@ -503,6 +524,7 @@ def resumen(registrar, velas, fmt=str, abierto=lambda m: True):
             t.append(f"{nombre}: sin datos ahora, sigo intentando.")
             continue
         r = calcular(df)
+        fmt = _fmt(nombre, base)
         cerrado = "" if abierto(nombre) else " · mercado cerrado, avisa cuando abra"
         t.append(f"{nombre}: {fmt(float(df['close'].iloc[-1]))}{cerrado}\n{_semaforo(r, len(df) - 1)}")
     return "\n\n".join(t + ["🧪 Solo demo: en las pruebas este método todavía no ganó."])
@@ -537,7 +559,7 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
     ult = pd.Timestamp(st["ult"])
     if df.index[-1] <= ult:
         return 0
-    r = calcular(df)
+    r, fmt = calcular(df), _fmt(nombre, fmt)
     marcos = m = lugar = gatillo = bruj = esp = tira = None
     for ev in r["sucesos"]:
         ts = df.index[ev["i"]]
@@ -623,7 +645,7 @@ def _tarde_txt(p, fmt):
 
 def texto_gatillo(nombre, p, cierre, fmt):
     corto, compra = nombre.split(" (")[0], p["d"] == 1
-    riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
+    riesgo = _usd(nombre, p)
     return (f"⚡ ENTRADA {'COMPRA 🟢' if compra else 'VENTA 🔴'} · {corto}\n"
             f"✅ 15m · ✅ {'piso' if compra else 'techo'} en 5m · ✅ gatillo en 1m\n\n"
             f"Entrada: {fmt(p['e'])}\nSL: {fmt(p['sl'])} (a {abs(p['e'] - p['sl']):,.2f})\n"
