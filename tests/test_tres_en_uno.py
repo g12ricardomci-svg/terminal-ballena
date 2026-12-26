@@ -61,7 +61,15 @@ def test_ronda_manda_cada_senal_una_vez():
     esperadas = [e for e in t3.calcular(df)["sucesos"] if e["tipo"] == "senal" and e["i"] >= 600]
     senales = [m for m in msgs if "BUY" in m or "SELL" in m]
     assert len(senales) == len(esperadas) > 0
-    assert all(m.startswith("3 EN 1 · Bitcoin · 15M") for m in msgs)
+    assert all("· Bitcoin 15M" in m.split("\n")[0] and len(m.split("\n")) <= 9 for m in msgs)
+
+
+def test_mensaje_largo_sigue_guardado(monkeypatch):
+    monkeypatch.setattr(t3, "MENSAJE_CORTO", False)
+    df, mem, msgs = velas(), Mem(), []
+    for k in range(600, 900):
+        correr(df, mem, k, lambda m, x: msgs.append(m) or True)
+    assert msgs and all(m.startswith("3 EN 1 · Bitcoin · 15M") for m in msgs)
 
 
 def test_si_telegram_falla_se_reintenta():
