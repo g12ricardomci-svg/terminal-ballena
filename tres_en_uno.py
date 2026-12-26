@@ -484,7 +484,10 @@ def buscar_gatillo(d, df5, df1, i, giros=None):
         return None
     sl = min(x[1] for x in z) - colchon if d == 1 else max(x[0] for x in z) + colchon
     e = float(c[i])
-    return {"d": int(d), "e": e, "sl": float(sl), "tp": float(e + (e - sl) * RR_GATILLO)}
+    tramo = l[des:i + 1] if d == 1 else -h[des:i + 1]         # desde el punto más bajo (o alto) de los últimos 15 min
+    k = int(tramo.argmin())
+    return {"d": int(d), "e": e, "sl": float(sl), "tp": float(e + (e - sl) * RR_GATILLO),
+            "mov": float(abs(e - abs(tramo[k]))), "min": int(len(tramo) - 1 - k)}
 
 
 def _spread_txt(nombre, dist):
@@ -495,6 +498,16 @@ def _spread_txt(nombre, dist):
     return f"✅ Sirve: {pct}" if s <= dist * SPREAD_MAX else f"❌ Solo mirar: {pct} (máximo {100 * SPREAD_MAX:.0f} %)"
 
 
+def _tarde_txt(p, fmt):
+    """Cuánto se había movido ya el precio al dar el gatillo, comparado con lo que falta al objetivo."""
+    if "mov" not in p:
+        return ""
+    pct = 100 * p["mov"] / (abs(p["tp"] - p["e"]) or 1e-9)
+    que = "⏱ A tiempo" if pct <= 33 else "⏱ Un poco tarde" if pct <= 66 else "⏱ Tarde"
+    return (f"\n{que}: ya {'subió' if p['d'] == 1 else 'bajó'} {p['mov']:,.2f} en {p['min']} min; "
+            f"faltan {abs(p['tp'] - p['e']):,.2f} al objetivo")
+
+
 def texto_gatillo(nombre, p, cierre, fmt):
     corto, compra = nombre.split(" (")[0], p["d"] == 1
     riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
@@ -503,7 +516,7 @@ def texto_gatillo(nombre, p, cierre, fmt):
             f"Entrada: {fmt(p['e'])}\nSL: {fmt(p['sl'])} (a {abs(p['e'] - p['sl']):,.2f})\n"
             f"Objetivo: {fmt(p['tp'])} (a {abs(p['tp'] - p['e']):,.2f})\n"
             f"Riesgo con {LOTE_MIN:g}: ${riesgo:.2f}" + (" ⚠️ alto para tu cuenta" if riesgo > CUENTA * RIESGO_PCT / 100 else "")
-            + "\n" + _spread_txt(nombre, abs(p["e"] - p["sl"]))
+            + "\n" + _spread_txt(nombre, abs(p["e"] - p["sl"])) + _tarde_txt(p, fmt)
             + f"\n{cierre.tz_convert('America/Bogota'):%H:%M} · solo demo")
 
 
