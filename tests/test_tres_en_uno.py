@@ -13,6 +13,8 @@ import tres_en_uno as t3  # noqa: E402
 def _un_mercado(monkeypatch):
     monkeypatch.setattr(t3, "MERCADOS", ["Bitcoin"])
     monkeypatch.setattr(t3, "TFS", ["15m"])
+    for k in ("AVISO_FIN", "AVISO_SEMAFORO", "AVISO_GATILLO", "AVISO_PREPARATE"):
+        monkeypatch.setattr(t3, k, True)
 
 
 def velas(n=900, semilla=3, freq="15min"):
@@ -284,3 +286,14 @@ def test_senales_de_una_hora(monkeypatch):
     senales = [m for m in msgs if "BUY" in m or "SELL" in m]
     assert len(senales) == len(esperadas) > 0
     assert all("· Bitcoin 1H" in m and " 1h: " in m and " 15m: " in m and " 5m: " in m for m in senales)
+
+
+def test_solo_llegan_buy_y_sell(monkeypatch):
+    for k in ("AVISO_FIN", "AVISO_SEMAFORO", "AVISO_GATILLO", "AVISO_PREPARATE"):
+        monkeypatch.setattr(t3, k, False)
+    df, mem, msgs = velas(), Mem(), []
+    for k in range(600, 900):
+        correr(df, mem, k, lambda m, x: msgs.append(m) or True)
+    esperadas = [e for e in t3.calcular(df)["sucesos"] if e["tipo"] == "senal" and 600 <= e["i"] < 899]
+    assert len(msgs) == len(esperadas) > 0 and all(" BUY" in m or " SELL" in m for m in msgs)
+    assert t3.ronda_gatillo(mem, lambda m, x: 1 / 0, True, None) == 0

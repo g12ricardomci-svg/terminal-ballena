@@ -24,10 +24,13 @@ TF, MINUTOS = "15m", 15
 TFS = ["15m", "1h"]             # 26-dic-2026: "que podamos mirar en una hora". Para quitar 1h: TFS = ["15m"]
 MIN_TF = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
 CLASE = {"15m": ("5m", "1m"), "1h": ("15m", "5m")}      # dirección → (lugar, gatillo)
-AVISO_SEMAFORO = True           # 26-dic-2026: avisa también cuando el semáforo se prende (BUSCO COMPRA / BUSCO VENTA)
-AVISO_PREPARATE = True          # 26-dic-2026: "no llegar tarde" → avisa al tocar la zona, antes del gatillo
+AVISO_SEMAFORO = False          # 26-dic-2026: avisa también cuando el semáforo se prende (BUSCO COMPRA / BUSCO VENTA)
+# 26-dic-2026: "solo quiero que me lleguen los mensajes de una hora y 15 minutos cuando se dé la señal de sell y buy"
+# → a Telegram SOLO van Buy y Sell. Lo demás queda guardado y apagado (para volver: True).
+AVISO_FIN = False               # el plan tocó el SL, el objetivo o se canceló
+AVISO_PREPARATE = False         # 26-dic-2026: "no llegar tarde" → avisa al tocar la zona, antes del gatillo
 PREPARATE_MIN = 30              # minutos mínimos entre dos avisos 📍 del mismo mercado
-AVISO_GATILLO = True            # 26-dic-2026: "el 5 min buscas el dónde y en el 1 el gatillo" → ronda_gatillo
+AVISO_GATILLO = False           # 26-dic-2026: "el 5 min buscas el dónde y en el 1 el gatillo" → ronda_gatillo
 RR_GATILLO, TOQUE_MIN = 1.5, 15 # objetivo del gatillo · minutos que vale el toque de la zona de 5m
 MENSAJE_CORTO = True            # 26-dic-2026: "sencillo y entendible, no tan largo". False = el mensaje completo
 CLAVE = "tres_en_uno"
@@ -398,8 +401,7 @@ def _bajar(velas, clave, tf):
 
 def resumen(registrar, velas, fmt=str, abierto=lambda m: True):
     """Mensaje de arranque: que está activo y cómo está el semáforo ahora."""
-    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de {' y '.join(x.upper() for x in TFS)} cuando la vela cierra, cuando el semáforo se prende, la ENTRADA (zona de 5m + gatillo de 1m), y si el plan toca el SL, el "
-         "objetivo o se cancela."]
+    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de {' y '.join(x.upper() for x in TFS)} cuando la vela cierra."]
     for nombre in MERCADOS:
         df = _bajar(velas, registrar(nombre), TF)
         if df is None or len(df) < MIN_VELAS:
@@ -453,7 +455,7 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
         elif ahora - cierre > pd.Timedelta(minutes=TARDE_MIN):
             print(f"  -> 🤖 3 en 1 · {nombre} {tf}: señal de {ts} vieja, no se manda", flush=True)
             continue
-        if ev["tipo"] == "semaforo" and not AVISO_SEMAFORO:
+        if ev["tipo"] == "semaforo" and not AVISO_SEMAFORO or ev["tipo"] == "fin" and not AVISO_FIN:
             continue
         k = f"{ts}|{ev['tipo']}"
         if k in st.setdefault("hechos", []):
