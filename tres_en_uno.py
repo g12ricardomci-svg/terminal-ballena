@@ -274,31 +274,73 @@ def _plan_txt(nombre, p, fmt):
             + (f" → NO CABE en ${CUENTA:g} (máximo ${tope:.2f})" if riesgo > tope else ""))
 
 
-def texto_corto(nombre, ev, r, ts, fmt):
-    """Lo justo para decidir. La hora de la vela es la que muestra TradingView (cuando abre)."""
+def tres_puntos(d, r, i, df5, df1, fmt):
+    """Los 3 puntos de la clase para la dirección d: [(título, pasa, por qué)]. `pasa` es None si no hay datos."""
+    lado, zona = ("compra", "piso") if d == 1 else ("venta", "techo")
+    contra = [n for n, k in (("la azul", "azul"), ("amarilla/naranja", "cortas"), ("Chandelier", "chand")) if int(r[k][i]) != d]
+    fza = int(r["fuerza"][i])
+    if contra:
+        uno = (False, "en contra: " + ", ".join(contra))
+    elif fza != d:
+        uno = (False, "la fuerza va en contra" if fza else f"falta fuerza (ADX {r['adx'][i]:.0f}, pide 20)")
+    else:
+        uno = (True, f"todo apunta a {lado}")
+    dos = tres = (None, "sin datos ahora")
+    if df5 is not None and len(df5) >= 100:
+        c = float(df5["close"].iloc[-1])
+        z = zonas(df5)[0 if d == 1 else 1]
+        cerca = df5.iloc[-3:]                                  # el toque vale 15 minutos
+        toca = [x for x in z if (cerca["low"].min() <= x[0] and c > x[1] if d == 1 else cerca["high"].max() >= x[1] and c < x[0])]
+        libres = [x for x in z if (x[0] <= c if d == 1 else x[1] >= c)]
+        if toca:
+            dos = (True, f"en un {zona}: {fmt(toca[0][1])} – {fmt(toca[0][0])}")
+        elif libres:
+            x = max(libres) if d == 1 else min(libres)
+            dos = (False, f"lejos del {zona} ({fmt(x[1])} – {fmt(x[0])})")
+        else:
+            dos = (False, f"no hay {zona} cerca")
+    if df1 is not None and len(df1) >= 100:
+        g = chandelier(*(df1[k].to_numpy(float) for k in ("high", "low", "close")))
+        if g[-1] != d:
+            tres = (False, f"el 1m todavía no gira a {lado}")
+        else:
+            hace = int(np.argmax(g[::-1] != d)) - 1 if (g != d).any() else len(g)
+            cuando = "ahora mismo" if hace == 0 else f"hace {hace} min"
+            tres = (True, f"giró a {lado} {cuando}") if hace <= TOQUE_MIN else (False, f"ya giró {cuando}: es tarde")
+    return [("15m", *uno), ("5m", *dos), ("1m", *tres)]
+
+
+def _estrellas(puntos):
+    n = sum(p is True for _, p, _ in puntos)
+    return "⭐" * n + "☆" * (3 - n)
+
+
+def _puntos_txt(puntos):
+    return "\n".join(f"{'✔️' if p else '❔' if p is None else '❌'} {t}: {x}" for t, p, x in puntos)
+
+
+def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None):
+    """Lo justo para decidir y aprender. La hora de la vela es la que muestra TradingView (cuando abre)."""
     corto = nombre.split(" (")[0]
     if ev["tipo"] == "fin":
         p = ev["plan"]
         que = {"SL": "🛑 TOCÓ EL SL", "OBJETIVO": "🎯 TOCÓ EL OBJETIVO", "CANCELADO": "✋ PLAN CANCELADO"}[ev["fin"]]
         return f"{que} · {corto} 15M\nEra {'COMPRA' if p['d'] == 1 else 'VENTA'} desde {fmt(p['e'])}\nPrecio: {fmt(ev['precio'])}"
-    d, dec = ev["d"], int(r["decision"][ev["i"]])
+    d = ev["d"]
     abre = ts - pd.Timedelta(minutes=MINUTOS)
     if ev["tipo"] == "semaforo":
-        return (f"🚦 {'BUSCO COMPRA 🟢' if d == 1 else 'BUSCO VENTA 🔴'} · {corto} 15M\n"
-                f"Ya hay dirección. Busco {'piso' if d == 1 else 'techo'} en 5m y gatillo en 1m\n\nPrecio: {fmt(ev['precio'])}\n"
-                f"Vela {abre.tz_convert('America/Bogota'):%H:%M} · solo demo")
-    lado = "BUY" if d == 1 else "SELL"
-    sem = "BUSCO COMPRA 🟢" if dec == 1 else "BUSCO VENTA 🔴" if dec == -1 else "ESPERO ⚪"
-    t = [f"{('🟩' if d == 1 else '🟥') if ev['favor'] else '⬜'} {lado} · {corto} 15M",
-         "A favor de la dirección" if ev["favor"] else "Gris: solo mirar, no entrar", ""]
+        cab = f"🚦 {'BUSCO COMPRA' if d == 1 else 'BUSCO VENTA'}"
+    else:
+        cab = f"{('🟩' if d == 1 else '🟥') if ev['favor'] else '⬜'} {'BUY' if d == 1 else 'SELL'}{'' if ev['favor'] else ' gris'}"
+    puntos = tres_puntos(d, r, ev["i"], df5, df1, fmt)
+    t = [f"{cab} · {corto} 15M {_estrellas(puntos)}",
+         f"{fmt(ev['precio'])} · vela {abre.tz_convert('America/Bogota'):%H:%M} · demo", _puntos_txt(puntos)]
     if ev.get("plan"):
         p = ev["plan"]
         riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
-        t += [f"Entrada: {fmt(p['e'])}", f"SL: {fmt(p['sl'])}", f"Objetivo: {fmt(p['tp'])}",
-              f"Riesgo con {LOTE_MIN:g}: ${riesgo:.2f}" + (" ⚠️ alto para tu cuenta" if riesgo > CUENTA * RIESGO_PCT / 100 else "")]
-    else:
-        t.append(f"Precio: {fmt(ev['precio'])}")
-    return "\n".join(t + [f"Semáforo: {sem}", f"Vela {abre.tz_convert('America/Bogota'):%H:%M} · solo demo"])
+        t.append(f"SL {fmt(p['sl'])} · Objetivo {fmt(p['tp'])} · Riesgo ${riesgo:.2f}"
+                 + (" ⚠️" if riesgo > CUENTA * RIESGO_PCT / 100 else ""))
+    return "\n".join(t)
 
 
 def texto(nombre, ev, r, ts, marcos, m, fmt):
@@ -379,7 +421,7 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
         if df.index[-1] <= ult:
             continue
         r = calcular(df)
-        marcos = m = None
+        marcos = m = df5 = df1 = None
         for ev in r["sucesos"]:
             ts = df.index[ev["i"]]
             if ts <= ult:
@@ -397,7 +439,9 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
             if k in st.setdefault("hechos", []):
                 continue                                      # ya salió (se reintentaba otro de la misma vela)
             if MENSAJE_CORTO or ev["tipo"] == "semaforo":
-                msg = texto_corto(nombre, ev, r, cierre, fmt)
+                if ev["tipo"] != "fin" and df1 is None:
+                    df5, df1 = _bajar(velas, clave, "5m"), _bajar(velas, clave, "1m")
+                msg = texto_corto(nombre, ev, r, cierre, fmt, df5, df1)
             else:
                 if marcos is None:
                     marcos, m = _marcos(velas, clave), mapa(df)

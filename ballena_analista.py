@@ -3329,10 +3329,11 @@ def enviar_3en1(msg, mandar=True):
     return llegaron > 0
 
 
-def velas_3en1(nombre, tf, ahora=None, intentos=10, espera=3.0):
+def velas_3en1(nombre, tf, ahora=None):
     """Velas cerradas para el 3 en 1. El oro sale de fuente_spot (como el XAUUSD de Vantage) y sin las velas de cuando el
     mercado está cerrado; si esa fuente falla no se usa otra, porque su precio es distinto. El resto, como siempre."""
     import fuente_spot as fs
+    intentos, espera = (4, 2.0) if tf == "1m" else (10, 3.0)      # en 1m puede faltar un minuto sin compras: no se espera más
     if nombre not in fs.FUENTES:
         return velas_frescas(registrar(nombre), tf, ahora, intentos, espera)
     m = bd.TF_MIN[tf]
@@ -3367,10 +3368,7 @@ def ronda_gatillo_3en1(mem, mandar=True, ahora=None):
     """⚡ Entrada del 3 en 1: dirección de 15m + zona de 5m + gatillo de 1m. Se revisa cada minuto."""
     try:
         import tres_en_uno as t3
-
-        def velas(c, tf):
-            return velas_3en1(c, tf, ahora, 4, 2.0) if tf == "1m" else velas_3en1(c, tf, ahora)
-        n = t3.ronda_gatillo(mem, enviar_3en1, mandar, velas, fmt=bd.fmt, ahora=ahora,
+        n = t3.ronda_gatillo(mem, enviar_3en1, mandar, lambda c, tf: velas_3en1(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
                              abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
         mem.guardar()
         if n:
