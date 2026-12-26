@@ -1,5 +1,5 @@
 //@version=6
-// CURSO IA v1.1: los flujos del curso en un solo código, con versión para 15m
+// CURSO IA v1.2: los flujos del curso en un solo código, con versión para 15m
 //   1 Estructura · 2 Soportes y resistencias · 3 SMA 50 + MACD 3-10-16 · 4 Varias temporalidades
 //   5 Estrategia SMA 50 · 6 Backtest contra comprar y mantener · 7 Riesgo, lista y alertas
 strategy("Curso IA: Estructura + Niveles + SMA 50", shorttitle="CURSO IA", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.1, pyramiding=0, margin_long=0, margin_short=0, max_lines_count=100, max_labels_count=100, max_boxes_count=50)
@@ -35,6 +35,7 @@ tfC = input.timeframe("5", "Pequeña", group=g4)
 g5 = "5 · Estrategia"
 version = input.string("Automática", "Versión", options=["Automática", "Curso (cruce simple)", "15m (1D y 1h a favor, SL y objetivo)"], group=g5, tooltip="Automática: en 1D usa la del curso. En temporalidades menores usa la de 15m, solo compras.")
 modo = input.string("Solo compra (curso)", "Operaciones", options=["Solo compra (curso)", "Compra y venta"], group=g5)
+inicio = input.time(timestamp("2015-05-01T00:00:00"), "Probar desde", group=g5, tooltip="El backtest del curso empieza en mayo de 2015.")
 
 g7 = "7 · Riesgo"
 cuenta  = input.float(10000, "Tu cuenta en dólares", minval=1, group=g7)
@@ -47,6 +48,9 @@ spread  = input.float(0.0, "Tu spread en puntos", minval=0.0, step=1.0, group=g7
 g8 = "Paneles"
 verPan = input.bool(true, "Panel de análisis", group=g8)
 verRes = input.bool(true, "Panel de resultados", group=g8)
+
+// Una estrategia no se calcula en la vela abierta: por eso también dibuja en la última vela cerrada
+bool ultima = barstate.islast or barstate.islastconfirmedhistory
 
 // ───────────── 3 · INDICADORES ─────────────
 float sma = ta.sma(close, smaN)
@@ -186,7 +190,7 @@ f_raya(float p, string t, color c) =>
     array.push(notas, label.new(bar_index + 25, p, t, style=label.style_label_left, color=color.new(color.black, 100), textcolor=c, size=size.tiny))
     array.size(rayas)
 
-if barstate.islast
+if ultima
     for z in zonas
         box.delete(z)
     for r in rayas
@@ -233,8 +237,9 @@ bool chico = version == "Automática" ? timeframe.isintraday : version != "Curso
 // Curso: compra encima y sale debajo. 15m: solo compra con 1D y 1h a favor, y sale en el SL o en el objetivo
 bool cruzaArr = ta.crossover(close, sma)
 bool cruzaAba = ta.crossunder(close, sma)
-bool ambos = modo == "Compra y venta" and not chico
-bool entra = chico ? cruzaArr and ladoA == 1 and ladoB == 1 and strategy.position_size == 0 : cruzaArr
+bool activo = time >= inicio
+bool ambos = modo == "Compra y venta" and not chico and activo
+bool entra = activo and (chico ? cruzaArr and ladoA == 1 and ladoB == 1 and strategy.position_size == 0 : cruzaArr)
 
 // ───────────── 7 · PLAN DE RIESGO ─────────────
 // SL detrás del último giro y objetivo a 3 veces el riesgo
@@ -275,7 +280,7 @@ if cruzaAba and not chico
     if ambos
         strategy.entry("Venta", strategy.short)
     else
-        strategy.close("Compra")
+        strategy.close("Compra", comment="Sale")
 
 float dist = math.abs(pEnt - pSL)
 float dinero = cuenta * riesgoP / 100
@@ -287,7 +292,7 @@ bool cabe = pLado != 0 and lotes >= loteMin
 var line lE = na
 var line lS = na
 var line lO = na
-if barstate.islast
+if ultima
     line.delete(lE)
     line.delete(lS)
     line.delete(lO)
@@ -314,7 +319,7 @@ f_fila(int f, string a, string b, color c) =>
 f_lista(int f, string a, int v) =>
     f_fila(f, (v == quiero ? "✔ " : "✘ ") + a, f_pal(v), f_col(v))
 
-if barstate.islast and verPan
+if ultima and verPan
     bool caro = spread > 0 and spread > dist * 0.1
     f_fila(0, "CURSO IA", chico ? "Versión 15m" : "Versión curso", (chico ? timeframe.period == "15" : timeframe.isdaily) ? color.lime : color.orange)
     f_lista(1, "Estructura", estr)
@@ -364,7 +369,7 @@ f_res(int f, string a, string b, color c) =>
     table.cell(res, 0, f, a, text_color=color.white, text_size=size.tiny, text_halign=text.align_left)
     table.cell(res, 1, f, b, text_color=c, text_size=size.tiny)
 
-if barstate.islast and verRes
+if ultima and verRes
     float conCom = (strategy.equity / strategy.initial_capital - 1) * 100
     float sinC = (sinCom * abierta - 1) * 100
     float bh = na(bhIni) ? 0.0 : (close / bhIni - 1) * 100
