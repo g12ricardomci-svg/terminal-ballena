@@ -69,7 +69,18 @@ def test_mensaje_largo_sigue_guardado(monkeypatch):
     df, mem, msgs = velas(), Mem(), []
     for k in range(600, 900):
         correr(df, mem, k, lambda m, x: msgs.append(m) or True)
+    msgs = [m for m in msgs if not m.startswith("🚦")]
     assert msgs and all(m.startswith("3 EN 1 · Bitcoin · 15M") for m in msgs)
+
+
+def test_semaforo_avisa_cada_vez_que_se_prende():
+    df, mem, msgs = velas(), Mem(), []
+    for k in range(600, 900):
+        correr(df, mem, k, lambda m, x: msgs.append(m) or True)
+    r = t3.calcular(df)
+    d, ch = r["decision"], r["chand"]
+    prende = [i for i in range(600, 899) if d[i] and d[i] != d[i - 1] and ch[i] == ch[i - 1]]
+    assert len([m for m in msgs if m.startswith("🚦")]) == len(prende) > 0
 
 
 def test_si_telegram_falla_se_reintenta():
