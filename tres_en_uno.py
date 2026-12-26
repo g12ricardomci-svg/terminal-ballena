@@ -21,7 +21,12 @@ import pandas as pd
 ACTIVO = True
 MERCADOS = ["Oro (XAU)", "Bitcoin", "Ethereum"]      # pedido del usuario, 26-dic-2026
 TF, MINUTOS = "15m", 15
+TFS = ["15m", "1h"]             # 26-dic-2026: "que podamos mirar en una hora". Para quitar 1h: TFS = ["15m"]
+MIN_TF = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
+CLASE = {"15m": ("5m", "1m"), "1h": ("15m", "5m")}      # dirección → (lugar, gatillo)
 AVISO_SEMAFORO = True           # 26-dic-2026: avisa también cuando el semáforo se prende (BUSCO COMPRA / BUSCO VENTA)
+AVISO_PREPARATE = True          # 26-dic-2026: "no llegar tarde" → avisa al tocar la zona, antes del gatillo
+PREPARATE_MIN = 30              # minutos mínimos entre dos avisos 📍 del mismo mercado
 AVISO_GATILLO = True            # 26-dic-2026: "el 5 min buscas el dónde y en el 1 el gatillo" → ronda_gatillo
 RR_GATILLO, TOQUE_MIN = 1.5, 15 # objetivo del gatillo · minutos que vale el toque de la zona de 5m
 MENSAJE_CORTO = True            # 26-dic-2026: "sencillo y entendible, no tan largo". False = el mensaje completo
@@ -276,8 +281,10 @@ def _plan_txt(nombre, p, fmt):
             + (f" → NO CABE en ${CUENTA:g} (máximo ${tope:.2f})" if riesgo > tope else ""))
 
 
-def tres_puntos(d, r, i, df5, df1, fmt):
-    """Los 3 puntos de la clase para la dirección d: [(título, pasa, por qué)]. `pasa` es None si no hay datos."""
+def tres_puntos(d, r, i, df5, df1, fmt, tf="15m"):
+    """Los 3 puntos de la clase para la dirección d: [(título, pasa, por qué)]. `pasa` es None si no hay datos.
+    En 15m: lugar en 5m (df5) y gatillo en 1m (df1). En 1h: lugar en 15m y gatillo en 5m."""
+    t2, t3 = CLASE[tf]
     lado, zona = ("compra", "piso") if d == 1 else ("venta", "techo")
     contra = [n for n, k in (("la azul", "azul"), ("amarilla/naranja", "cortas"), ("Chandelier", "chand")) if int(r[k][i]) != d]
     fza = int(r["fuerza"][i])
@@ -291,10 +298,10 @@ def tres_puntos(d, r, i, df5, df1, fmt):
     if df5 is not None and len(df5) >= 100:
         c = float(df5["close"].iloc[-1])
         z = zonas(df5)[0 if d == 1 else 1]
-        cerca = df5.iloc[-3:]                                  # el toque vale 15 minutos
+        cerca = df5.iloc[-3:]                                  # el toque vale 3 velas
         toca = [x for x in z if (cerca["low"].min() <= x[0] and c > x[1] if d == 1 else cerca["high"].max() >= x[1] and c < x[0])]
         libres = [x for x in z if (x[0] <= c if d == 1 else x[1] >= c)]
-        lejos = _rma(_tr(*(df5[k].to_numpy(float) for k in ("high", "low", "close"))), 14)[-1]      # 1 ATR de 5m
+        lejos = _rma(_tr(*(df5[k].to_numpy(float) for k in ("high", "low", "close"))), 14)[-1]      # 1 ATR del marco del lugar
         if toca and (min(c - x[0] for x in toca) if d == 1 else min(x[1] - c for x in toca)) > lejos:
             dos = (False, f"ya se alejó del {zona} ({fmt(toca[0][1])} – {fmt(toca[0][0])}), no lo persigas")
         elif toca:
@@ -307,12 +314,12 @@ def tres_puntos(d, r, i, df5, df1, fmt):
     if df1 is not None and len(df1) >= 100:
         g = chandelier(*(df1[k].to_numpy(float) for k in ("high", "low", "close")))
         if g[-1] != d:
-            tres = (False, f"el 1m todavía no gira a {lado}")
+            tres = (False, f"el {t3} todavía no gira a {lado}")
         else:
             hace = int(np.argmax(g[::-1] != d)) - 1 if (g != d).any() else len(g)
-            cuando = "ahora mismo" if hace == 0 else f"hace {hace} min"
+            cuando = "ahora mismo" if hace == 0 else f"hace {hace * MIN_TF[t3]} min"
             tres = (True, f"giró a {lado} {cuando}") if hace <= TOQUE_MIN else (False, f"ya giró {cuando}: es tarde")
-    return [("15m", *uno), ("5m", *dos), ("1m", *tres)]
+    return [(tf, *uno), (t2, *dos), (t3, *tres)]
 
 
 def _estrellas(puntos):
@@ -324,21 +331,21 @@ def _puntos_txt(puntos):
     return "\n".join(f"{'✅' if p else '❔' if p is None else '❌'} {t}: {x}" for t, p, x in puntos)
 
 
-def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None):
+def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m"):
     """Lo justo para decidir y aprender. La hora de la vela es la que muestra TradingView (cuando abre)."""
-    corto = nombre.split(" (")[0]
+    corto, marca = nombre.split(" (")[0], tf.upper()
     if ev["tipo"] == "fin":
         p = ev["plan"]
         que = {"SL": "🛑 TOCÓ EL SL", "OBJETIVO": "🎯 TOCÓ EL OBJETIVO", "CANCELADO": "✋ PLAN CANCELADO"}[ev["fin"]]
-        return f"{que} · {corto} 15M\nEra {'COMPRA' if p['d'] == 1 else 'VENTA'} desde {fmt(p['e'])}\nPrecio: {fmt(ev['precio'])}"
+        return f"{que} · {corto} {marca}\nEra {'COMPRA' if p['d'] == 1 else 'VENTA'} desde {fmt(p['e'])}\nPrecio: {fmt(ev['precio'])}"
     d = ev["d"]
-    abre = ts - pd.Timedelta(minutes=MINUTOS)
+    abre = ts - pd.Timedelta(minutes=MIN_TF[tf])
     if ev["tipo"] == "semaforo":
         cab = f"🚦 {'BUSCO COMPRA' if d == 1 else 'BUSCO VENTA'}"
     else:
         cab = f"{('🟩' if d == 1 else '🟥') if ev['favor'] else '⬜'} {'BUY' if d == 1 else 'SELL'}{'' if ev['favor'] else ' gris'}"
-    puntos = tres_puntos(d, r, ev["i"], df5, df1, fmt)
-    t = [f"{cab} · {corto} 15M {_estrellas(puntos)}",
+    puntos = tres_puntos(d, r, ev["i"], df5, df1, fmt, tf)
+    t = [f"{cab} · {corto} {marca} {_estrellas(puntos)}",
          f"{fmt(ev['precio'])} · vela {abre.tz_convert('America/Bogota'):%H:%M} · demo", _puntos_txt(puntos)]
     if ev.get("plan"):
         p = ev["plan"]
@@ -348,20 +355,20 @@ def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None):
     return "\n".join(t)
 
 
-def texto(nombre, ev, r, ts, marcos, m, fmt):
+def texto(nombre, ev, r, ts, marcos, m, fmt, tf="15m"):
     i = ev["i"]
     if ev["tipo"] == "fin":
         p = ev["plan"]
         que = {"SL": "🛑 TOCÓ EL SL", "OBJETIVO": "🎯 TOCÓ EL OBJETIVO",
                "CANCELADO": "✋ PLAN CANCELADO: la señal se dio la vuelta"}[ev["fin"]]
-        return (f"{ETIQUETA} · {nombre} · 15M\n{que}\nEra {'COMPRA' if p['d'] == 1 else 'VENTA'} desde {fmt(p['e'])} · "
+        return (f"{ETIQUETA} · {nombre} · {tf.upper()}\n{que}\nEra {'COMPRA' if p['d'] == 1 else 'VENTA'} desde {fmt(p['e'])} · "
                 f"precio {fmt(ev['precio'])}\n🕒 {_hora(ts)}")
     d = ev["d"]
     if ev["favor"]:
         cab = "🟩🟩🟩 BUY · COMPRA A FAVOR" if d == 1 else "🟥🟥🟥 SELL · VENTA A FAVOR"
     else:
         cab = f"⬜⬜⬜ {'BUY' if d == 1 else 'SELL'} GRIS · en contra de la dirección, SOLO MIRAR"
-    partes = [f"{ETIQUETA} · {nombre} · 15M\n{cab}\nPrecio: {fmt(ev['precio'])}\n🕒 {_hora(ts)}", _semaforo(r, i),
+    partes = [f"{ETIQUETA} · {nombre} · {tf.upper()}\n{cab}\nPrecio: {fmt(ev['precio'])}\n🕒 {_hora(ts)}", _semaforo(r, i),
               _curso(r, i, d, marcos)]
     if ev.get("plan"):
         partes.append(_plan_txt(nombre, ev["plan"], fmt))
@@ -391,7 +398,7 @@ def _bajar(velas, clave, tf):
 
 def resumen(registrar, velas, fmt=str, abierto=lambda m: True):
     """Mensaje de arranque: que está activo y cómo está el semáforo ahora."""
-    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de 15M cuando la vela cierra, cuando el semáforo se prende, la ENTRADA (zona de 5m + gatillo de 1m), y si el plan toca el SL, el "
+    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de {' y '.join(x.upper() for x in TFS)} cuando la vela cierra, cuando el semáforo se prende, la ENTRADA (zona de 5m + gatillo de 1m), y si el plan toca el SL, el "
          "objetivo o se cancela."]
     for nombre in MERCADOS:
         df = _bajar(velas, registrar(nombre), TF)
@@ -413,55 +420,63 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
     for nombre in MERCADOS:
         if not abierto(nombre):
             continue
-        clave = registrar(nombre)
-        df = _bajar(velas, clave, TF)
-        if df is None or len(df) < MIN_VELAS:
-            print(f"  ! 🤖 3 en 1 · {nombre}: sin velas suficientes ({0 if df is None else len(df)})", flush=True)
-            continue
-        st = memoria.setdefault(nombre, {})
-        if "ult" not in st:                                   # primera vez: no manda señales viejas
-            st["ult"] = str(df.index[-1])
-            continue
-        ult = pd.Timestamp(st["ult"])
-        if df.index[-1] <= ult:
-            continue
-        r = calcular(df)
-        marcos = m = df5 = df1 = None
-        for ev in r["sucesos"]:
-            ts = df.index[ev["i"]]
-            if ts <= ult:
-                continue
-            cierre = ts + pd.Timedelta(minutes=MINUTOS)
-            if ev["tipo"] == "fin":
-                if st.get("plan") != str(df.index[ev["plan"]["i"]]):
-                    continue                                  # ese plan nunca se avisó
-            elif ahora - cierre > pd.Timedelta(minutes=TARDE_MIN):
-                print(f"  -> 🤖 3 en 1 · {nombre}: señal de {ts} vieja, no se manda", flush=True)
-                continue
-            if ev["tipo"] == "semaforo" and not AVISO_SEMAFORO:
-                continue
-            k = f"{ts}|{ev['tipo']}"
-            if k in st.setdefault("hechos", []):
-                continue                                      # ya salió (se reintentaba otro de la misma vela)
-            if MENSAJE_CORTO or ev["tipo"] == "semaforo":
-                if ev["tipo"] != "fin" and df1 is None:
-                    df5, df1 = _bajar(velas, clave, "5m"), _bajar(velas, clave, "1m")
-                msg = texto_corto(nombre, ev, r, cierre, fmt, df5, df1)
-            else:
-                if marcos is None:
-                    marcos, m = _marcos(velas, clave), mapa(df)
-                msg = texto(nombre, ev, r, cierre, marcos, m, fmt)
-            if not enviar(msg, mandar):
-                return total                                  # falló Telegram: se reintenta en la próxima vuelta
-            total += 1
-            st["hechos"] = (st["hechos"] + [k])[-20:]
-            if ev["tipo"] == "fin":
-                st["plan"] = None
-            elif ev.get("plan"):
-                st["plan"] = str(ts)
+        for tf in TFS:
+            st = memoria.setdefault(nombre if tf == TF else f"{nombre}|{tf}", {})
+            total += _ronda_tf(st, nombre, registrar(nombre), tf, enviar, mandar, velas, fmt, ahora)
+    return total
+
+
+def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
+    paso, total = pd.Timedelta(minutes=MIN_TF[tf]), 0
+    if "ult" in st and ahora < pd.Timestamp(st["ult"]) + 2 * paso:
+        return 0                                              # todavía no cierra otra vela
+    df = _bajar(velas, clave, tf)
+    if df is None or len(df) < MIN_VELAS:
+        print(f"  ! 🤖 3 en 1 · {nombre} {tf}: sin velas suficientes ({0 if df is None else len(df)})", flush=True)
+        return 0
+    if "ult" not in st:                                       # primera vez: no manda señales viejas
         st["ult"] = str(df.index[-1])
-        dec = int(r["decision"][-1])
-        print(f"  🤖 3 en 1 · {nombre} {df.index[-1]} · {'COMPRA' if dec == 1 else 'VENTA' if dec == -1 else 'ESPERO'}", flush=True)
+        return 0
+    ult = pd.Timestamp(st["ult"])
+    if df.index[-1] <= ult:
+        return 0
+    r = calcular(df)
+    marcos = m = lugar = gatillo = None
+    for ev in r["sucesos"]:
+        ts = df.index[ev["i"]]
+        if ts <= ult:
+            continue
+        cierre = ts + paso
+        if ev["tipo"] == "fin":
+            if st.get("plan") != str(df.index[ev["plan"]["i"]]):
+                continue                                      # ese plan nunca se avisó
+        elif ahora - cierre > pd.Timedelta(minutes=TARDE_MIN):
+            print(f"  -> 🤖 3 en 1 · {nombre} {tf}: señal de {ts} vieja, no se manda", flush=True)
+            continue
+        if ev["tipo"] == "semaforo" and not AVISO_SEMAFORO:
+            continue
+        k = f"{ts}|{ev['tipo']}"
+        if k in st.setdefault("hechos", []):
+            continue                                          # ya salió (se reintentaba otro de la misma vela)
+        if MENSAJE_CORTO or ev["tipo"] == "semaforo":
+            if ev["tipo"] != "fin" and gatillo is None:
+                lugar, gatillo = (_bajar(velas, clave, x) for x in CLASE[tf])
+            msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf)
+        else:
+            if marcos is None:
+                marcos, m = _marcos(velas, clave), mapa(df)
+            msg = texto(nombre, ev, r, cierre, marcos, m, fmt, tf)
+        if not enviar(msg, mandar):
+            return total                                      # falló Telegram: se reintenta en la próxima vuelta
+        total += 1
+        st["hechos"] = (st["hechos"] + [k])[-20:]
+        if ev["tipo"] == "fin":
+            st["plan"] = None
+        elif ev.get("plan"):
+            st["plan"] = str(ts)
+    st["ult"] = str(df.index[-1])
+    dec = int(r["decision"][-1])
+    print(f"  🤖 3 en 1 · {nombre} {tf} {df.index[-1]} · {'COMPRA' if dec == 1 else 'VENTA' if dec == -1 else 'ESPERO'}", flush=True)
     return total
 
 
@@ -520,6 +535,27 @@ def texto_gatillo(nombre, p, cierre, fmt):
             + f"\n{cierre.tz_convert('America/Bogota'):%H:%M} · solo demo")
 
 
+def buscar_zona(d, df5, df1, i):
+    """📍 ¿La vela i de 1m está tocando una zona de 5m a favor de d? Devuelve (arriba, abajo, SL) o None."""
+    lo, hi, c = (float(df1[k].iloc[i]) for k in ("low", "high", "close"))
+    pisos, techos = zonas(df5)
+    z = [x for x in pisos if lo <= x[0] and c > x[1]] if d == 1 else [x for x in techos if hi >= x[1] and c < x[0]]
+    if not z:
+        return None
+    colchon = 0.1 * _rma(_tr(*(df5[k].to_numpy(float) for k in ("high", "low", "close"))), 14)[-1]
+    sl = min(x[1] for x in z) - colchon if d == 1 else max(x[0] for x in z) + colchon
+    return float(z[0][0]), float(z[0][1]), float(sl)
+
+
+def texto_preparate(nombre, d, zona, c, fmt):
+    arriba, abajo, sl = zona
+    compra = d == 1
+    return (f"📍 PREPÁRATE · {nombre.split(' (')[0]} · {'COMPRA 🟢' if compra else 'VENTA 🔴'}\n"
+            f"Tocó el {'piso' if compra else 'techo'} de 5m: {fmt(abajo)} – {fmt(arriba)}\n"
+            f"Precio {fmt(c)} · el SL iría en {fmt(sl)}\n"
+            f"⏳ Abre el 1m y espera la ⚡. Todavía NO entres")
+
+
 def ronda_gatillo(mem, enviar, mandar, velas, fmt=str, ahora=None, abierto=lambda m: True):
     """Cada minuto: si el semáforo de 15m está prendido, busca la entrada; si hay una abierta, avisa SL u objetivo.
     Una entrada a la vez por mercado."""
@@ -563,8 +599,19 @@ def ronda_gatillo(mem, enviar, mandar, velas, fmt=str, ahora=None, abierto=lambd
                     todo["_sl"], st["op"] = {dia: cuenta}, None
                     total += 1
             elif d and ahora - (t + un_min) <= pd.Timedelta(minutes=3):
-                df5 = _bajar(velas, nombre, "5m") if giros[i] != giros[i - 1] and giros[i] == d else None
-                p = buscar_gatillo(d, df5, df1, i, giros) if df5 is not None and len(df5) >= 100 else None
+                gira = giros[i] != giros[i - 1] and giros[i] == d
+                pausa = "pre" in st and t - pd.Timestamp(st["pre"]) < pd.Timedelta(minutes=PREPARATE_MIN)
+                avisa = AVISO_PREPARATE and not gira and giros[i] != d and not pausa      # si el 1m ya giró, ya no es "antes"
+                df5 = _bajar(velas, nombre, "5m") if gira or avisa else None
+                if df5 is not None and len(df5) < 100:
+                    df5 = None
+                zona = buscar_zona(d, df5, df1, i) if avisa and df5 is not None else None
+                if zona:
+                    if not enviar(texto_preparate(nombre, d, zona, float(df1["close"].iloc[i]), fmt), mandar):
+                        break
+                    st["pre"] = str(t)
+                    total += 1
+                p = buscar_gatillo(d, df5, df1, i, giros) if gira and df5 is not None else None
                 if p:
                     if not enviar(texto_gatillo(nombre, p, t + un_min, fmt), mandar):
                         break

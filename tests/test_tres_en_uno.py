@@ -12,6 +12,7 @@ import tres_en_uno as t3  # noqa: E402
 @pytest.fixture(autouse=True)
 def _un_mercado(monkeypatch):
     monkeypatch.setattr(t3, "MERCADOS", ["Bitcoin"])
+    monkeypatch.setattr(t3, "TFS", ["15m"])
 
 
 def velas(n=900, semilla=3, freq="15min"):
@@ -178,6 +179,7 @@ def test_gatillo_entra_y_avisa_el_final_una_vez():
     entradas = [m for m in msgs if m.startswith("⚡")]
     finales = [m for m in msgs if m.startswith(("🛑", "🎯"))]
     assert entradas and len(entradas) - len(finales) in (0, 1)
+    msgs = [m for m in msgs if not m.startswith("📍")]
     for a, b in zip(msgs, msgs[1:]):                          # nunca dos entradas seguidas sin cerrar la primera
         assert a.startswith("⚡") != b.startswith("⚡")
 
@@ -260,3 +262,25 @@ def test_dice_si_llegamos_tarde():
     msgs = []
     _simular(m1, 8000, lambda m, x: msgs.append(m) or True)
     assert all("⏱" in m for m in msgs if m.startswith("⚡"))
+
+
+def test_preparate_llega_antes_del_gatillo_y_sin_repetir():
+    m1, msgs = _mercado_1m(), []
+    _simular(m1, 7000, lambda m, x: msgs.append(m) or True)
+    assert any(m.startswith("📍") for m in msgs)
+    assert any(a.startswith("📍") and b.startswith("⚡") for a, b in zip(msgs, msgs[1:]))
+    assert all("NO entres" in m for m in msgs if m.startswith("📍"))
+
+
+def test_senales_de_una_hora(monkeypatch):
+    monkeypatch.setattr(t3, "TFS", ["15m", "1h"])
+    h1, mem, msgs = velas(900, freq="1h"), Mem(), []
+    otros = velas(900)
+    for k in range(600, 760):
+        ahora = h1.index[k - 1] + pd.Timedelta(hours=1, seconds=5)
+        t3.ronda(mem, lambda m, x: msgs.append(m) or True, True, lambda n: n,
+                 lambda c, tf: h1.iloc[:k] if tf == "1h" else otros.iloc[:600], ahora=ahora)
+    esperadas = [e for e in t3.calcular(h1)["sucesos"] if e["tipo"] == "senal" and 600 <= e["i"] < 759]
+    senales = [m for m in msgs if "BUY" in m or "SELL" in m]
+    assert len(senales) == len(esperadas) > 0
+    assert all("· Bitcoin 1H" in m and " 1h: " in m and " 15m: " in m and " 5m: " in m for m in senales)
