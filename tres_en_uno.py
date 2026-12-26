@@ -21,6 +21,7 @@ import pandas as pd
 ACTIVO = True
 MERCADOS = ["Oro (XAU)", "Bitcoin", "Ethereum"]      # pedido del usuario, 26-dic-2026
 TF, MINUTOS = "15m", 15
+AVISO_SEMAFORO = True           # 26-dic-2026: avisa también cuando el semáforo se prende (BUSCO COMPRA / BUSCO VENTA)
 MENSAJE_CORTO = True            # 26-dic-2026: "sencillo y entendible, no tan largo". False = el mensaje completo
 CLAVE = "tres_en_uno"
 ETIQUETA = "3 EN 1"
@@ -154,6 +155,8 @@ def calcular(df):
             if fin:
                 sucesos.append({"tipo": "fin", "i": i, "fin": fin, "plan": p, "precio": float(c[i])})
                 plan = None
+        if not gira and decision[i] != 0 and decision[i] != decision[i - 1]:      # con Buy/Sell ya va en ese mensaje
+            sucesos.append({"tipo": "semaforo", "i": i, "d": int(decision[i]), "precio": float(c[i])})
     return {"azul": azul, "cortas": cortas, "chand": chand, "fuerza": fuerza, "adx": adx, "decision": decision,
             "estr": estr, "sma50": np.sign(c - sma50).astype(int), "macd": np.sign(macd - macs).astype(int),
             "sucesos": sucesos, "plan": plan}
@@ -270,6 +273,10 @@ def texto_corto(nombre, ev, r, ts, fmt):
         return f"{que} · {corto} 15M\nEra {'COMPRA' if p['d'] == 1 else 'VENTA'} desde {fmt(p['e'])}\nPrecio: {fmt(ev['precio'])}"
     d, dec = ev["d"], int(r["decision"][ev["i"]])
     abre = ts - pd.Timedelta(minutes=MINUTOS)
+    if ev["tipo"] == "semaforo":
+        return (f"🚦 {'BUSCO COMPRA 🟢' if d == 1 else 'BUSCO VENTA 🔴'} · {corto} 15M\n"
+                f"Es la dirección, no la entrada: espera un {'piso' if d == 1 else 'techo'}\n\nPrecio: {fmt(ev['precio'])}\n"
+                f"Vela {abre.tz_convert('America/Bogota'):%H:%M} · solo demo")
     lado = "BUY" if d == 1 else "SELL"
     sem = "BUSCO COMPRA 🟢" if dec == 1 else "BUSCO VENTA 🔴" if dec == -1 else "ESPERO ⚪"
     t = [f"{('🟩' if d == 1 else '🟥') if ev['favor'] else '⬜'} {lado} · {corto} 15M",
@@ -327,7 +334,7 @@ def _bajar(velas, clave, tf):
 
 def resumen(registrar, velas, fmt=str, abierto=lambda m: True):
     """Mensaje de arranque: que está activo y cómo está el semáforo ahora."""
-    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de 15M cuando la vela cierra, y si el plan toca el SL, el "
+    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de 15M cuando la vela cierra, cuando el semáforo se prende, y si el plan toca el SL, el "
          "objetivo o se cancela."]
     for nombre in MERCADOS:
         df = _bajar(velas, registrar(nombre), TF)
@@ -374,10 +381,12 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
             elif ahora - cierre > pd.Timedelta(minutes=TARDE_MIN):
                 print(f"  -> 🤖 3 en 1 · {nombre}: señal de {ts} vieja, no se manda", flush=True)
                 continue
+            if ev["tipo"] == "semaforo" and not AVISO_SEMAFORO:
+                continue
             k = f"{ts}|{ev['tipo']}"
             if k in st.setdefault("hechos", []):
                 continue                                      # ya salió (se reintentaba otro de la misma vela)
-            if MENSAJE_CORTO:
+            if MENSAJE_CORTO or ev["tipo"] == "semaforo":
                 msg = texto_corto(nombre, ev, r, cierre, fmt)
             else:
                 if marcos is None:
