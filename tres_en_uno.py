@@ -29,6 +29,8 @@ CLAVE = "tres_en_uno"
 ETIQUETA = "3 EN 1"
 CUENTA, RIESGO_PCT, LOTE_MIN, RR = 10.0, 2.0, 0.01, 3.0
 UNIDADES = {"Oro (XAU)": 100.0, "Bitcoin": 1.0, "Ethereum": 1.0}     # unidades en 1 lote
+SPREAD = {"Bitcoin": 17.10, "Ethereum": 2.50}     # el de Vantage del usuario (fotos del 26-dic-2026); falta el del oro
+SPREAD_MAX = 0.10               # regla de la clase: el spread no pasa del 10 % del SL
 PIV, MIN_VELAS = 10, 400
 TARDE_MIN = 20                  # una señal con más minutos que esto ya no se manda
 
@@ -292,7 +294,10 @@ def tres_puntos(d, r, i, df5, df1, fmt):
         cerca = df5.iloc[-3:]                                  # el toque vale 15 minutos
         toca = [x for x in z if (cerca["low"].min() <= x[0] and c > x[1] if d == 1 else cerca["high"].max() >= x[1] and c < x[0])]
         libres = [x for x in z if (x[0] <= c if d == 1 else x[1] >= c)]
-        if toca:
+        lejos = _rma(_tr(*(df5[k].to_numpy(float) for k in ("high", "low", "close"))), 14)[-1]      # 1 ATR de 5m
+        if toca and (min(c - x[0] for x in toca) if d == 1 else min(x[1] - c for x in toca)) > lejos:
+            dos = (False, f"ya se alejó del {zona} ({fmt(toca[0][1])} – {fmt(toca[0][0])}), no lo persigas")
+        elif toca:
             dos = (True, f"en un {zona}: {fmt(toca[0][1])} – {fmt(toca[0][0])}")
         elif libres:
             x = max(libres) if d == 1 else min(libres)
@@ -316,7 +321,7 @@ def _estrellas(puntos):
 
 
 def _puntos_txt(puntos):
-    return "\n".join(f"{'✔️' if p else '❔' if p is None else '❌'} {t}: {x}" for t, p, x in puntos)
+    return "\n".join(f"{'✅' if p else '❔' if p is None else '❌'} {t}: {x}" for t, p, x in puntos)
 
 
 def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None):
@@ -482,15 +487,23 @@ def buscar_gatillo(d, df5, df1, i, giros=None):
     return {"d": int(d), "e": e, "sl": float(sl), "tp": float(e + (e - sl) * RR_GATILLO)}
 
 
+def _spread_txt(nombre, dist):
+    s = SPREAD.get(nombre)
+    if s is None:
+        return f"Si el spread pasa de {dist * SPREAD_MAX:,.2f}, no entres"
+    pct = f"tu spread ({s:,.2f}) es el {100 * s / dist:.0f} % del SL"
+    return f"✅ Sirve: {pct}" if s <= dist * SPREAD_MAX else f"❌ Solo mirar: {pct} (máximo {100 * SPREAD_MAX:.0f} %)"
+
+
 def texto_gatillo(nombre, p, cierre, fmt):
     corto, compra = nombre.split(" (")[0], p["d"] == 1
     riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
     return (f"⚡ ENTRADA {'COMPRA 🟢' if compra else 'VENTA 🔴'} · {corto}\n"
-            f"15m ✔ · {'piso' if compra else 'techo'} en 5m ✔ · gatillo en 1m ✔\n\n"
+            f"✅ 15m · ✅ {'piso' if compra else 'techo'} en 5m · ✅ gatillo en 1m\n\n"
             f"Entrada: {fmt(p['e'])}\nSL: {fmt(p['sl'])} (a {abs(p['e'] - p['sl']):,.2f})\n"
             f"Objetivo: {fmt(p['tp'])} (a {abs(p['tp'] - p['e']):,.2f})\n"
             f"Riesgo con {LOTE_MIN:g}: ${riesgo:.2f}" + (" ⚠️ alto para tu cuenta" if riesgo > CUENTA * RIESGO_PCT / 100 else "")
-            + f"\nSi el spread pasa de {abs(p['e'] - p['sl']) * 0.1:,.2f}, no entres"
+            + "\n" + _spread_txt(nombre, abs(p["e"] - p["sl"]))
             + f"\n{cierre.tz_convert('America/Bogota'):%H:%M} · solo demo")
 
 
