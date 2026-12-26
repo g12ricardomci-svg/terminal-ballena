@@ -1,0 +1,826 @@
+//@version=6
+// ESCÁNER DE PATRONES v1.4 — detecta, dibuja y mide solo
+//   Armónicos : Gartley, Murciélago, Mariposa, Cangrejo, Cangrejo profundo, Cypher, Tiburón, AB=CD
+//   Clásicos  : doble techo / suelo, hombro-cabeza-hombro, triángulos y cuñas
+//   Contexto  : canal, zonas de oferta y demanda, y la zona D antes de que el precio llegue
+// CAMALEÓN: ajusta giros, aire del SL, costo y filtros a cada mercado y temporalidad, y pone en
+//           pausa los patrones que ahí van perdiendo. Solo usa datos ya pasados.
+// v1.3: diseño limpio. Las líneas y los textos toman el color de tu fondo, claro u oscuro.
+// v1.4: nunca mira más de 550 velas atrás y las zonas se guardan como números, para que cargue más rápido.
+// Cada patrón cuenta desde la vela en que se confirma. Los dibujos viejos se ocultan, pero siguen contados.
+indicator("Escáner de Patrones v1.4", shorttitle="ESCANER", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=300, max_polylines_count=100, max_bars_back=600)
+
+// ───────────── AJUSTES ─────────────
+g1 = "1 · Qué buscar"
+verArm = input.bool(true, "Patrones armónicos (X-A-B-C-D)", group=g1)
+verCla = input.bool(true, "Patrones clásicos (dobles, HCH, triángulos)", group=g1)
+tole   = input.float(5.0, "Tolerancia de las medidas (%)", minval=1.0, maxval=12.0, step=0.5, group=g1, tooltip="Más alto = más patrones, pero menos exactos.") / 100
+
+g0 = "2 · Camaleón (se adapta solo)"
+camal  = input.bool(true, "Adaptarse al mercado y a la temporalidad", group=g0)
+aprend = input.bool(true, "Pausar los patrones que aquí van perdiendo", group=g0, tooltip="Mira los últimos 8 resultados de cada patrón en este gráfico. Si suman pérdida, o aún no hay 8, sale en gris y no avisa.")
+maxCos = input.float(10.0, "El costo no puede pasar de este % del riesgo", minval=2.0, maxval=50.0, step=1.0, group=g0)
+volMin = input.int(15, "Mercado dormido por debajo de (percentil)", minval=0, maxval=50, group=g0)
+volMax = input.int(95, "Mercado loco por encima de (percentil)", minval=60, maxval=100, group=g0)
+
+g2 = "3 · Salida y cuenta"
+salida = input.string("TP1", "Dónde se cuenta la ganancia", options=["TP1", "TP2"], group=g2)
+rrMin  = input.float(1.0, "Premio mínimo (TP1 / riesgo)", minval=0.3, step=0.1, group=g2)
+caduca = input.int(150, "Cerrar si pasan X velas", minval=20, maxval=500, group=g2)
+costoI = input.float(0.0, "Costo ida y vuelta en % (0 = automático)", minval=0.0, step=0.005, group=g2, tooltip="Automático y aproximado: divisas e índices 0.01, metales 0.012, cripto 0.02, acciones 0.04, resto 0.03. Compáralo con el spread de tu bróker.")
+lote   = input.float(0.01, "Tu lote", minval=0.001, step=0.01, group=g2)
+maxUsd = input.float(5.0, "Pérdida máxima (USD)", minval=0.5, step=0.5, group=g2)
+contr  = input.float(0.0, "Tamaño de 1 lote (0 = automático)", minval=0.0, group=g2, tooltip="Automático: oro 100, plata 5000, divisas 100000, petróleo 1000, cripto e índices 1. Compruébalo en tu bróker.")
+
+g3 = "4 · Pantalla"
+cuant  = input.int(1, "Cuántos patrones dejar dibujados", minval=1, maxval=30, group=g3)
+verDes = input.bool(false, "Dibujar también los descartados", group=g3)
+verNum = input.bool(false, "Ver el marcador de resultados", group=g3)
+verDet = input.bool(false, "Marcador detallado por patrón", group=g3)
+verZon = input.bool(true, "Zonas de oferta y demanda", group=g3)
+verCan = input.bool(false, "Canal", group=g3)
+largoC = input.int(100, "Velas del canal", minval=30, maxval=300, group=g3)
+verFor = input.bool(true, "Patrón en formación (zona D)", group=g3)
+verPan = input.bool(true, "Cuadro de escenarios", group=g3)
+lugar  = input.string("Derecha, abajo", "Lugar del cuadro", options=["Derecha, abajo", "Derecha, arriba", "Izquierda, abajo", "Izquierda, centro"], group=g3)
+
+color cSube = color.teal
+color cBaja = color.red
+color cTinta = chart.fg_color
+color cZona  = color.new(#d9d36a, 72)
+
+// ───────────── MEDIDAS DE CADA ARMÓNICO ─────────────
+// B = AB/XA · C = BC/AB · E = CD/BC · D = AD/XA (en Cypher y Tiburón, D = CD/XC)
+var array<string> NOM = array.from("Gartley", "Murciélago", "Mariposa", "Cangrejo", "Cangrejo prof.", "Cypher", "Tiburón", "AB=CD", "Doble T/S", "HCH", "Triángulo")
+var array<float> B1 = array.from(0.618, 0.382, 0.786, 0.382, 0.886, 0.382, 0.300, 0.000)
+var array<float> B2 = array.from(0.618, 0.500, 0.786, 0.618, 0.886, 0.618, 0.900, 99.00)
+var array<float> E1 = array.from(1.130, 1.618, 1.618, 2.240, 2.000, 0.000, 1.618, 1.130)
+var array<float> E2 = array.from(1.618, 2.618, 2.240, 3.618, 3.618, 99.00, 2.240, 2.618)
+var array<float> D1 = array.from(0.786, 0.886, 1.270, 1.618, 1.618, 0.786, 0.886, 1.000)
+var array<float> D2 = array.from(0.786, 0.886, 1.414, 1.618, 1.618, 0.786, 1.130, 1.000)
+
+f_en(float v, float a, float b) =>
+    v >= a * (1 - tole) and v <= b * (1 + tole)
+
+// ¿Sirven X-A-B-C para el patrón k? (todavía sin D)
+f_abc(int k, float x, float a, float b, float c) =>
+    float xa = math.abs(a - x)
+    float ab = math.abs(a - b)
+    float bc = math.abs(c - b)
+    bool ok = false
+    if xa > 0 and ab > 0 and bc > 0
+        if k == 7
+            ok := f_en(bc / ab, 0.382, 0.886)
+        else if f_en(ab / xa, array.get(B1, k), array.get(B2, k))
+            ok := k == 5 ? f_en(math.abs(c - x) / xa, 1.272, 1.414) : k == 6 ? f_en(bc / ab, 1.13, 1.618) : f_en(bc / ab, 0.382, 0.886)
+    ok
+
+// Devuelve qué patrón forman los cinco puntos (-1 = ninguno)
+f_armonico(float x, float a, float b, float c, float d) =>
+    int res = -1
+    float xa = math.abs(a - x)
+    float ab = math.abs(a - b)
+    float bc = math.abs(c - b)
+    float cd = math.abs(c - d)
+    float xc = math.abs(c - x)
+    if xa > 0 and ab > 0 and bc > 0 and xc > 0
+        for k = 0 to 7
+            if res < 0 and f_abc(k, x, a, b, c)
+                bool ok = false
+                if k == 7
+                    ok := f_en(cd / ab, 1.0, 1.0) and f_en(cd / bc, 1.13, 2.618)
+                else
+                    float md = k == 5 or k == 6 ? cd / xc : math.abs(a - d) / xa
+                    ok := f_en(md, array.get(D1, k), array.get(D2, k)) and f_en(cd / bc, array.get(E1, k), array.get(E2, k))
+                if ok
+                    res := k
+    res
+
+// ───────────── GIROS DEL PRECIO ─────────────
+type Esc
+    array<float> p
+    array<int> b
+    array<int> t
+    float ext
+    int extB
+    bool usArm
+    bool usCla
+
+// Dibujos de un patrón, para poder ocultarlos juntos
+type Dib
+    array<line> l
+    array<label> t
+    array<polyline> p
+    array<box> b
+    bool vis
+
+type Op
+    int tipo
+    int dir
+    float ent
+    float sl
+    float tp
+    int bar
+    box cSl
+    box cTp
+    bool act
+    Dib g
+
+float atr = ta.atr(14)
+
+// ───────────── CAMALEÓN: PERFIL DE ESTE MERCADO Y TEMPORALIDAD ─────────────
+string tk = str.upper(syminfo.ticker)
+bool esOro   = str.contains(tk, "XAU") or str.contains(tk, "GOLD")
+bool esPlata = str.contains(tk, "XAG") or str.contains(tk, "SILVER")
+bool esPetro = str.contains(tk, "OIL") or str.contains(tk, "WTI") or str.contains(tk, "BRENT")
+bool esCrip  = syminfo.type == "crypto" or str.contains(tk, "BTC") or str.contains(tk, "ETH")
+string perfil = esOro or esPlata ? "Metal" : esPetro ? "Petróleo" : syminfo.type == "forex" and not esCrip ? "Divisas" : esCrip ? "Cripto" : syminfo.type == "index" or syminfo.type == "cfd" ? "Índice" : syminfo.type == "stock" ? "Acción" : "Otro"
+float costo = costoI > 0 ? costoI : perfil == "Metal" ? 0.012 : perfil == "Divisas" or perfil == "Índice" ? 0.01 : perfil == "Cripto" ? 0.02 : perfil == "Acción" ? 0.04 : 0.03
+// Temporalidad pequeña = más ruido = giros más largos
+int seg = timeframe.in_seconds()
+int largo1 = not camal ? 6 : seg <= 300 ? 10 : seg <= 1800 ? 8 : seg <= 14400 ? 6 : 4
+int largo2 = not camal ? 14 : seg <= 300 ? 20 : seg <= 1800 ? 16 : seg <= 14400 ? 14 : 9
+// Mechas largas = más aire para el SL
+float mecha = ta.sma((high - low - math.abs(close - open)) / 2, 100)
+float aire  = camal ? math.min(0.6, math.max(0.1, nz(mecha / atr, 0.25))) : 0.25
+// Volatilidad de ahora comparada con las últimas 500 velas de este mismo gráfico
+float volPc = nz(ta.percentrank(atr / close, 500), 50.0)
+string volTx = volPc < volMin ? "DORMIDO" : volPc > volMax ? "LOCO" : "normal"
+
+f_giro(Esc z, int tipo, float precio, int barra) =>
+    int n = array.size(z.p)
+    bool cambia = false
+    if n > 0 and (n > 0 ? array.last(z.t) : 0) == tipo
+        float ant = array.last(z.p)
+        if (tipo == 1 and precio > ant) or (tipo == -1 and precio < ant)
+            array.set(z.p, n - 1, precio)
+            array.set(z.b, n - 1, barra)
+            cambia := true
+    else
+        array.push(z.p, precio)
+        array.push(z.b, barra)
+        array.push(z.t, tipo)
+        cambia := true
+        if n + 1 > 10
+            array.shift(z.p)
+            array.shift(z.b)
+            array.shift(z.t)
+    if cambia
+        z.usArm := false
+        z.usCla := false
+        z.ext := tipo == 1 ? low : high
+        z.extB := bar_index
+        for i = 0 to bar_index - barra - 1
+            if tipo == 1 and low[i] < z.ext
+                z.ext := low[i]
+                z.extB := bar_index - i
+            if tipo == -1 and high[i] > z.ext
+                z.ext := high[i]
+                z.extB := bar_index - i
+    cambia
+
+f_sigue(Esc z) =>
+    if array.size(z.t) > 0
+        int t = array.last(z.t)
+        if (t == 1 and low < z.ext) or (t == -1 and high > z.ext)
+            z.ext := t == 1 ? low : high
+            z.extB := bar_index
+    z.ext
+
+var Esc e1 = Esc.new(array.new_float(0), array.new_int(0), array.new_int(0), na, 0, false, false)
+var Esc e2 = Esc.new(array.new_float(0), array.new_int(0), array.new_int(0), na, 0, false, false)
+float ph1 = ta.pivothigh(high, largo1, largo1)
+float pl1 = ta.pivotlow(low, largo1, largo1)
+float ph2 = ta.pivothigh(high, largo2, largo2)
+float pl2 = ta.pivotlow(low, largo2, largo2)
+
+// ───────────── CUENTA: ¿CABE? ─────────────
+float unLote = contr > 0 ? contr : esOro ? 100.0 : esPlata ? 5000.0 : esPetro ? 1000.0 : syminfo.type == "forex" ? 100000.0 : 1.0
+float aUsd   = nz(request.currency_rate(syminfo.currency, "USD", ignore_invalid_currency=true), 1.0)
+f_usd(float dist) => dist * lote * unLote * aUsd
+
+// ───────────── MARCADOR Y OPERACIONES ─────────────
+var array<Op> ops = array.new<Op>(0)
+var array<int>   cN = array.new_int(11, 0)
+var array<int>   cG = array.new_int(11, 0)
+var array<float> cR = array.new_float(11, 0.0)
+var array<int>   cD = array.new_int(5, 0)    // detectados, sin premio, caros, dormido, loco
+var array<int>   cA = array.new_int(2, 0)    // operaciones y aciertos solo de patrones activos
+var array<float> cAR = array.new_float(1, 0.0)
+var array<float> ult8 = array.new_float(88, 0.0)  // últimos 8 resultados de cada patrón
+var array<Dib>   dibs = array.new<Dib>(0)
+var array<int>   uB = array.new_int(11, -1)  // último punto usado por cada patrón
+var string ultTxt = "Esperando patrón"
+var color  ultCol = color.silver
+
+f_texto(int k, int dir, string extra) =>
+    array.get(NOM, k) + (extra == "" ? "" : " " + extra) + (dir > 0 ? " ▲" : " ▼")
+
+// ¿El patrón k viene ganando en este gráfico?
+f_activo(int k) =>
+    array.get(cN, k) >= 8 and array.sum(array.slice(ult8, k * 8, k * 8 + 8)) > 0
+
+// Abre un grupo de dibujos y oculta los más viejos
+f_grupo() =>
+    array.push(dibs, Dib.new(array.new<line>(0), array.new<label>(0), array.new<polyline>(0), array.new<box>(0), true))
+    if array.size(dibs) > cuant
+        Dib v = array.shift(dibs)
+        v.vis := false
+        for q in v.l
+            line.delete(q)
+        for q in v.t
+            label.delete(q)
+        for q in v.p
+            polyline.delete(q)
+        for q in v.b
+            box.delete(q)
+    array.size(dibs)
+
+// Revisa premio, costo y volatilidad. Devuelve true si el patrón se debe dibujar
+f_abre(int k, int dir, float sl, float t1, float t2, string extra) =>
+    float riesgo = (close - sl) * dir
+    float premio = (t1 - close) * dir
+    int falla = riesgo <= 0 or premio < riesgo * rrMin ? 1 : camal and close * costo > riesgo * maxCos ? 2 : camal and volPc < volMin ? 3 : camal and volPc > volMax ? 4 : 0
+    bool vale = falla == 0
+    string nom = f_texto(k, dir, extra)
+    array.set(cD, 0, array.get(cD, 0) + 1)
+    if not vale
+        array.set(cD, falla, array.get(cD, falla) + 1)
+    if vale or verDes
+        f_grupo()
+    if vale
+        Dib g = array.last(dibs)
+        float tp = salida == "TP1" ? t1 : t2
+        float usd = f_usd(riesgo)
+        bool cabe = usd <= maxUsd
+        bool gana8 = f_activo(k)
+        bool act = gana8 or not aprend
+        box bs = box.new(bar_index, math.max(close, sl), bar_index + 1, math.min(close, sl), border_color=color.new(cBaja, 70), bgcolor=color.new(cBaja, 90))
+        box bt = box.new(bar_index, math.max(close, tp), bar_index + 1, math.min(close, tp), border_color=color.new(cSube, 70), bgcolor=color.new(cSube, 90))
+        array.push(g.b, bs)
+        array.push(g.b, bt)
+        array.push(ops, Op.new(k, dir, close, sl, tp, bar_index, bs, bt, gana8, g))
+        string det = nom + "\nEntrada " + str.tostring(close, format.mintick) + "\nSL " + str.tostring(sl, format.mintick) + "\nTP1 " + str.tostring(t1, format.mintick) + "\nTP2 " + str.tostring(t2, format.mintick) + "\nRiesgo $" + str.tostring(usd, "0.00") + (cabe ? " · CABE" : " · NO CABE") + (act ? "" : "\nEN PAUSA: aquí no viene ganando")
+        array.push(g.t, label.new(bar_index, dir > 0 ? low - atr : high + atr, nom + (act ? "" : " · pausa") + "\n" + (cabe ? "CABE $" : "NO CABE $") + str.tostring(usd, "0.00"), style=dir > 0 ? label.style_label_up : label.style_label_down, color=act and cabe ? (dir > 0 ? cSube : cBaja) : color.gray, textcolor=color.white, size=size.tiny, tooltip=det))
+        if act
+            alert("ESCANER " + syminfo.ticker + " " + timeframe.period + " | " + str.replace_all(det, "\n", " | "), alert.freq_all)
+    else if verDes
+        Dib g = array.last(dibs)
+        array.push(g.t, label.new(bar_index, dir > 0 ? low - atr : high + atr, nom + "\n" + (falla == 1 ? "sin premio" : falla == 2 ? "costo alto" : falla == 3 ? "dormido" : "loco"), style=dir > 0 ? label.style_label_up : label.style_label_down, color=color.new(color.gray, 60), textcolor=color.silver, size=size.tiny))
+    vale or verDes
+
+// ───────────── DIBUJO DE PATRONES ─────────────
+f_letra(int b, float p, string t, bool arriba, color c) =>
+    Dib g = array.last(dibs)
+    array.push(g.t, label.new(b, p, arriba ? "(" + t + ")\n▼" : "▲\n(" + t + ")", style=arriba ? label.style_label_down : label.style_label_up, color=color.new(c, 100), textcolor=arriba ? cBaja : cSube, size=size.small))
+    array.size(g.t)
+
+f_linea(int b1, float p1, int b2, float p2, color c, int ancho, bool puntos) =>
+    Dib g = array.last(dibs)
+    array.push(g.l, line.new(b1, p1, b2, p2, color=c, width=ancho, style=puntos ? line.style_dotted : line.style_solid))
+    array.size(g.l)
+
+f_forma5(array<chart.point> pts, bool cerrada, color c) =>
+    Dib g = array.last(dibs)
+    array.push(g.p, polyline.new(pts, closed=cerrada, line_color=cTinta, fill_color=cerrada ? color.new(c, 88) : color(na), line_width=2))
+    array.size(g.p)
+
+f_dib_arm(int k, array<int> b, array<float> p, int dir) =>
+    color c = dir > 0 ? cSube : cBaja
+    int xi = array.get(b, 0)
+    int ai = array.get(b, 1)
+    int bi = array.get(b, 2)
+    int ci = array.get(b, 3)
+    int di = array.get(b, 4)
+    float x = array.get(p, 0)
+    float a = array.get(p, 1)
+    float bb = array.get(p, 2)
+    float cc = array.get(p, 3)
+    float d = array.get(p, 4)
+    if k != 7
+        f_forma5(array.from(chart.point.from_index(xi, x), chart.point.from_index(ai, a), chart.point.from_index(bi, bb)), true, c)
+        f_letra(xi, x, "X", dir < 0, c)
+    else
+        f_linea(ai, a, bi, bb, cTinta, 2, false)
+    f_forma5(array.from(chart.point.from_index(bi, bb), chart.point.from_index(ci, cc), chart.point.from_index(di, d)), true, c)
+    f_letra(ai, a, "A", dir > 0, c)
+    f_letra(bi, bb, k == 7 ? "B" : "B " + str.tostring(math.abs(a - bb) / math.abs(a - x), "0.00"), dir < 0, c)
+    f_letra(ci, cc, "C " + str.tostring(math.abs(cc - bb) / math.abs(a - bb), "0.00"), dir > 0, c)
+    f_letra(di, d, "D " + str.tostring(k == 7 ? math.abs(cc - d) / math.abs(a - bb) : k == 5 or k == 6 ? math.abs(cc - d) / math.abs(cc - x) : math.abs(a - d) / math.abs(a - x), "0.00"), dir < 0, c)
+    f_linea(ai, a, ci, cc, color.new(c, 50), 1, true)
+    f_linea(bi, bb, di, d, color.new(c, 50), 1, true)
+
+f_recta(int b1, float p1, int b2, float p2, int b) =>
+    p1 + (p2 - p1) * (b - b1) / math.max(b2 - b1, 1)
+
+// Revisión final de la figura. s = 1 si el último punto es un máximo, -1 si es un mínimo
+f_limpia(array<int> b, array<float> p, int s) =>
+    int n = array.size(b)
+    int ub = array.get(b, n - 1)
+    float up = array.get(p, n - 1)
+    bool ok = bar_index - array.get(b, 0) <= 550
+    if ok
+        // cada tramo queda entre sus dos puntos: no hay un máximo o mínimo mayor escondido
+        for t = 0 to n - 2
+            if ok
+                float mn = math.min(array.get(p, t), array.get(p, t + 1))
+                float mx = math.max(array.get(p, t), array.get(p, t + 1))
+                float mg = (mx - mn) * 0.03
+                for j = bar_index - array.get(b, t + 1) to bar_index - array.get(b, t)
+                    if low[j] < mn - mg or high[j] > mx + mg
+                        ok := false
+                        break
+        // y el precio no ha superado el último punto
+        if ok and bar_index > ub
+            for j = 0 to bar_index - ub - 1
+                if s > 0 ? high[j] > up : low[j] < up
+                    ok := false
+                    break
+    ok
+
+// Igual, pero además evita contar dos veces el mismo patrón
+f_valida(int k, array<int> b, array<float> p, int s) =>
+    int ub = array.last(b)
+    bool ok = array.get(uB, k) != ub and f_limpia(b, p, s)
+    if ok
+        array.set(uB, k, ub)
+    ok
+
+f_med(string n, float v, float a, float b) =>
+    n + " " + str.tostring(v, "0.000") + "  (debe ser " + str.tostring(a, "0.000") + (a == b ? "" : " a " + str.tostring(b, "0.000")) + ")"
+
+// Todas las medidas del armónico, para verlas al tocar la palabra "medidas"
+f_medidas(int k, float x, float a, float b, float c, float d) =>
+    float xa = math.abs(a - x)
+    float ab = math.abs(a - b)
+    float bc = math.abs(c - b)
+    float cd = math.abs(c - d)
+    float xc = math.abs(c - x)
+    string t = array.get(NOM, k)
+    if k == 7
+        t += "\n" + f_med("BC/AB", bc / ab, 0.382, 0.886) + "\n" + f_med("CD/AB", cd / ab, 1.0, 1.0) + "\n" + f_med("CD/BC", cd / bc, 1.13, 2.618)
+    else
+        t += "\n" + f_med("AB/XA", ab / xa, array.get(B1, k), array.get(B2, k))
+        t += "\n" + (k == 5 ? f_med("XC/XA", xc / xa, 1.272, 1.414) : k == 6 ? f_med("BC/AB", bc / ab, 1.13, 1.618) : f_med("BC/AB", bc / ab, 0.382, 0.886))
+        if k != 5
+            t += "\n" + f_med("CD/BC", cd / bc, array.get(E1, k), array.get(E2, k))
+        t += "\n" + (k == 5 or k == 6 ? f_med("CD/XC", cd / xc, array.get(D1, k), array.get(D2, k)) : f_med("AD/XA", math.abs(a - d) / xa, array.get(D1, k), array.get(D2, k)))
+    t + "\nTolerancia ±" + str.tostring(tole * 100, "0.0") + "%"
+
+// ───────────── BUSCAR ARMÓNICOS ─────────────
+// X, A, B y C son giros confirmados; D es el extremo actual y exige una vela de rechazo
+f_busca_arm(Esc z) =>
+    bool hay = false
+    int n = array.size(z.p)
+    if n >= 4 and not z.usArm and bar_index - z.extB <= 3
+        int dir = array.last(z.t)
+        bool giro = dir > 0 ? close > open and close > high[1] : close < open and close < low[1]
+        if giro
+            float x = array.get(z.p, n - 4)
+            float a = array.get(z.p, n - 3)
+            float b = array.get(z.p, n - 2)
+            float c = array.get(z.p, n - 1)
+            float d = z.ext
+            int k = f_armonico(x, a, b, c, d)
+            float tam = k == 7 ? math.abs(a - b) : math.abs(a - x)
+            bool bien = false
+            if k >= 0 and tam >= atr * 3
+                array<int> vb = array.from(array.get(z.b, n - 4), array.get(z.b, n - 3), array.get(z.b, n - 2), array.get(z.b, n - 1), z.extB)
+                array<float> vp = array.from(x, a, b, c, d)
+                if k == 7
+                    array.shift(vb)
+                    array.shift(vp)
+                bien := f_valida(k, vb, vp, -dir)
+            if bien
+                z.usArm := true
+                hay := true
+                // SL detrás de X si D no la pasó; si la pasó, detrás de D
+                float ref = k == 7 ? d : dir > 0 ? math.min(d, x) : math.max(d, x)
+                float sl = ref - dir * atr * aire
+                float ad = math.max(a * dir, c * dir) * dir - d
+                if f_abre(k, dir, sl, d + ad * 0.382, d + ad * 0.618, "")
+                    f_dib_arm(k, array.from(array.get(z.b, n - 4), array.get(z.b, n - 3), array.get(z.b, n - 2), array.get(z.b, n - 1), z.extB), array.from(x, a, b, c, d), dir)
+                    Dib g = array.last(dibs)
+                    array.push(g.t, label.new(z.extB, d - dir * atr * 1.6, "medidas", style=label.style_none, textcolor=color.silver, size=size.tiny, tooltip=f_medidas(k, x, a, b, c, d)))
+    hay
+
+// ───────────── BUSCAR CLÁSICOS ─────────────
+f_busca_cla(Esc z) =>
+    bool hay = false
+    int n = array.size(z.p)
+    if n >= 5 and not z.usCla
+        int s = array.last(z.t)
+        float p1 = array.get(z.p, n - 5)
+        float p2 = array.get(z.p, n - 4)
+        float p3 = array.get(z.p, n - 3)
+        float p4 = array.get(z.p, n - 2)
+        float p5 = array.get(z.p, n - 1)
+        int b1 = array.get(z.b, n - 5)
+        int b2 = array.get(z.b, n - 4)
+        int b3 = array.get(z.b, n - 3)
+        int b4 = array.get(z.b, n - 2)
+        int b5 = array.get(z.b, n - 1)
+        color c = s > 0 ? cBaja : cSube
+        // HCH: cabeza más allá de los dos hombros y cierre al otro lado del cuello
+        float cu3 = f_recta(b2, p2, b4, p4, b3)
+        float cu  = f_recta(b2, p2, b4, p4, bar_index)
+        float h   = (p3 - cu3) * s
+        float roto = (cu - close) * s
+        array<int> vb = array.from(b1, b2, b3, b4, b5)
+        array<float> vp = array.from(p1, p2, p3, p4, p5)
+        bool esH = (p3 - p1) * s > 0 and (p3 - p5) * s > 0 and h >= atr * 3 and math.abs(p1 - p5) <= h * 0.35 and (p1 - p2) * s >= h * 0.25 and (p5 - p4) * s >= h * 0.25 and (p3 - p5) * s >= h * 0.15 and roto > 0 and roto < h * 0.35
+        if esH
+            esH := f_valida(9, vb, vp, s)
+        if esH
+            hay := true
+            if f_abre(9, -s, p5 + s * atr * aire, cu - s * h, cu - s * h * 1.618, "")
+                f_forma5(array.from(chart.point.from_index(b1, p1), chart.point.from_index(b2, p2), chart.point.from_index(b3, p3), chart.point.from_index(b4, p4), chart.point.from_index(b5, p5), chart.point.from_index(bar_index, close)), false, c)
+                f_linea(b2, p2, bar_index, cu, cTinta, 2, false)
+                f_letra(b1, p1, "H", s > 0, c)
+                f_letra(b3, p3, "C", s > 0, c)
+                f_letra(b5, p5, "H", s > 0, c)
+        // Doble techo / suelo: dos extremos iguales y cierre pasando el punto medio
+        if not hay
+            float hd = (math.max(p3 * s, p5 * s) - p4 * s)
+            float rd = (p4 - close) * s
+            bool esD = hd >= atr * 3 and math.abs(p3 - p5) <= hd * 0.15 and (p4 - p2) * s > 0 and rd > 0 and rd < hd * 0.35
+            if esD
+                esD := f_valida(8, array.from(b2, b3, b4, b5), array.from(p2, p3, p4, p5), s)
+            if esD
+                hay := true
+                if f_abre(8, -s, p4 + s * hd * 0.5, p4 - s * hd, p4 - s * hd * 1.618, s > 0 ? "techo" : "suelo")
+                    f_forma5(array.from(chart.point.from_index(b2, p2), chart.point.from_index(b3, p3), chart.point.from_index(b4, p4), chart.point.from_index(b5, p5), chart.point.from_index(bar_index, close)), false, c)
+                    f_linea(b4, p4, bar_index, p4, cTinta, 2, false)
+                    f_letra(b3, p3, "1", s > 0, c)
+                    f_letra(b5, p5, "2", s > 0, c)
+        // Triángulo o cuña: tres toques en un lado, dos en el otro y el espacio se cierra
+        if not hay
+            float ini = (f_recta(b1, p1, b5, p5, b2) - p2) * s
+            float fin = (p5 - f_recta(b2, p2, b4, p4, b5)) * s
+            float l1  = f_recta(b1, p1, b5, p5, bar_index)
+            float l2  = f_recta(b2, p2, b4, p4, bar_index)
+            float techo = s > 0 ? l1 : l2
+            float piso  = s > 0 ? l2 : l1
+            bool forma = ini >= atr * 3 and fin >= ini * 0.2 and fin <= ini * 0.7 and math.abs(p3 - f_recta(b1, p1, b5, p5, b3)) <= ini * 0.15 and techo > piso
+            int dt = close > techo and close - techo < ini * 0.35 ? 1 : close < piso and piso - close < ini * 0.35 ? -1 : 0
+            if bar_index - b1 > 550
+                forma := false
+            if forma and dt != 0
+                // los cierres deben quedar dentro de las dos líneas hasta la ruptura
+                for j = 1 to bar_index - b2
+                    int bj = bar_index - j
+                    float la = f_recta(b1, p1, b5, p5, bj)
+                    float lb = f_recta(b2, p2, b4, p4, bj)
+                    float alto = math.max(la, lb)
+                    float bajo = math.min(la, lb)
+                    bool cruz = (la - lb) * s < 0
+                    bool fuera = bj <= b5 ? close[j] > alto + ini * 0.05 or close[j] < bajo - ini * 0.05 : dt > 0 ? close[j] < bajo : close[j] > alto
+                    if cruz or fuera
+                        forma := false
+                        break
+                if forma
+                    forma := f_valida(10, vb, vp, s)
+            if forma and dt != 0
+                hay := true
+                color ct = dt > 0 ? cSube : cBaja
+                float m1 = (p5 - p1) / ini
+                float m2 = (p4 - p2) / ini
+                string tip = m1 * m2 > 0 and math.min(math.abs(m1), math.abs(m2)) > 0.15 ? "cuña" : math.abs(s > 0 ? m1 : m2) <= 0.15 ? "ascendente" : math.abs(s > 0 ? m2 : m1) <= 0.15 ? "descendente" : "simétrico"
+                float borde = dt > 0 ? techo : piso
+                if f_abre(10, dt, (dt > 0 ? piso : techo) - dt * atr * aire, borde + dt * ini, borde + dt * ini * 1.618, tip)
+                    f_linea(b1, p1, bar_index, l1, cTinta, 2, false)
+                    f_linea(b2, p2, bar_index, l2, cTinta, 2, false)
+                    f_letra(b1, p1, "1", s > 0, ct)
+                    f_letra(b2, p2, "2", s < 0, ct)
+                    f_letra(b3, p3, "3", s > 0, ct)
+                    f_letra(b4, p4, "4", s < 0, ct)
+                    f_letra(b5, p5, "5", s > 0, ct)
+        if hay
+            z.usCla := true
+    hay
+
+// ───────────── ZONAS ─────────────
+// Se guardan todas sin verse; al final se muestran solo la oferta y la demanda más cercanas
+var array<float> zTop = array.new_float(0)
+var array<float> zBot = array.new_float(0)
+var array<int> zIni = array.new_int(0)
+var array<int> zDir = array.new_int(0)
+f_zona(int dir, int atras) =>
+    float ext = dir > 0 ? low[atras] : high[atras]
+    float cue = dir > 0 ? math.min(open[atras], close[atras]) : math.max(open[atras], close[atras])
+    if math.abs(cue - ext) < atr * 0.5
+        cue := ext + dir * atr * 0.5
+    bool nueva = (close - ext) * dir >= atr * 1.5
+    if nueva and array.size(zDir) > 0
+        for i = 0 to array.size(zDir) - 1
+            if array.get(zDir, i) == dir and math.min(ext, cue) <= array.get(zTop, i) + atr * 0.5 and math.max(ext, cue) >= array.get(zBot, i) - atr * 0.5
+                nueva := false
+    if nueva
+        array.push(zTop, math.max(ext, cue))
+        array.push(zBot, math.min(ext, cue))
+        array.push(zIni, bar_index - atras)
+        array.push(zDir, dir)
+        if array.size(zDir) > 12
+            array.shift(zTop)
+            array.shift(zBot)
+            array.shift(zIni)
+            array.shift(zDir)
+    cue
+
+// ───────────── MOTOR (solo con vela cerrada) ─────────────
+if barstate.isconfirmed
+    // 1) Resultado de las operaciones abiertas. Si una vela toca SL y TP, cuenta como pérdida
+    if array.size(ops) > 0
+        for i = array.size(ops) - 1 to 0
+            Op o = array.get(ops, i)
+            bool pierde = o.dir > 0 ? low <= o.sl : high >= o.sl
+            bool gana   = o.dir > 0 ? high >= o.tp : low <= o.tp
+            bool vence  = bar_index - o.bar >= caduca
+            if o.g.vis
+                box.set_right(o.cSl, bar_index)
+                box.set_right(o.cTp, bar_index)
+            if pierde or gana or vence
+                float sale = pierde ? o.sl : gana ? o.tp : close
+                float r = ((sale - o.ent) * o.dir - o.ent * costo / 100) / math.abs(o.ent - o.sl)
+                array.set(ult8, o.tipo * 8 + array.get(cN, o.tipo) % 8, r)
+                array.set(cN, o.tipo, array.get(cN, o.tipo) + 1)
+                if o.act
+                    array.set(cA, 0, array.get(cA, 0) + 1)
+                    array.set(cA, 1, array.get(cA, 1) + (r > 0 ? 1 : 0))
+                    array.set(cAR, 0, array.get(cAR, 0) + r)
+                array.set(cG, o.tipo, array.get(cG, o.tipo) + (r > 0 ? 1 : 0))
+                array.set(cR, o.tipo, array.get(cR, o.tipo) + r)
+                Dib g = o.g
+                if g.vis
+                    array.push(g.t, label.new(bar_index, sale, (r > 0 ? "+" : "") + str.tostring(r, "0.0") + "R", style=label.style_label_left, color=color.new(r > 0 ? cSube : cBaja, 30), textcolor=color.white, size=size.tiny))
+                array.remove(ops, i)
+    // 2) Giros
+    f_sigue(e1)
+    f_sigue(e2)
+    if not na(ph1)
+        f_giro(e1, 1, ph1, bar_index - largo1)
+    if not na(pl1)
+        f_giro(e1, -1, pl1, bar_index - largo1)
+    if not na(ph2)
+        f_giro(e2, 1, ph2, bar_index - largo2)
+        f_zona(-1, largo2)
+    if not na(pl2)
+        f_giro(e2, -1, pl2, bar_index - largo2)
+        f_zona(1, largo2)
+    // 3) Patrones: primero los grandes; si no hay, los pequeños
+    if not na(atr)
+        bool listo = false
+        if verArm
+            listo := f_busca_arm(e2)
+            if not listo
+                listo := f_busca_arm(e1)
+        if verCla and not listo
+            listo := f_busca_cla(e2)
+            if not listo
+                listo := f_busca_cla(e1)
+    // 4) Zonas: se quitan cuando el precio cierra al otro lado
+    if array.size(zDir) > 0
+        for i = array.size(zDir) - 1 to 0
+            bool rota = array.get(zDir, i) > 0 ? close < array.get(zBot, i) : close > array.get(zTop, i)
+            if rota
+                array.remove(zTop, i)
+                array.remove(zBot, i)
+                array.remove(zIni, i)
+                array.remove(zDir, i)
+
+// ───────────── MOSTRAR LAS DOS ZONAS CERCANAS ─────────────
+var box vDem = na
+var box vOfe = na
+f_cerca(int dir) =>
+    int res = -1
+    float mejor = na
+    if array.size(zDir) > 0
+        for i = 0 to array.size(zDir) - 1
+            float dist = dir > 0 ? close - array.get(zBot, i) : array.get(zTop, i) - close
+            if array.get(zDir, i) == dir and dist >= 0 and (na(mejor) or dist < mejor)
+                mejor := dist
+                res := i
+    res
+
+f_banda(int i, string t, color c) =>
+    box.new(math.max(array.get(zIni, i), bar_index - 300), array.get(zTop, i), bar_index + 25, array.get(zBot, i), border_color=color.new(color.green, 20), bgcolor=cZona, text=t, text_color=c, text_size=size.small, text_halign=text.align_right)
+
+float demA = na
+float demB = na
+float ofeA = na
+float ofeB = na
+if barstate.islast
+    box.delete(vDem)
+    box.delete(vOfe)
+    vDem := na
+    vOfe := na
+    int iD = f_cerca(1)
+    int iO = f_cerca(-1)
+    if iD >= 0
+        demA := array.get(zTop, iD)
+        demB := array.get(zBot, iD)
+        if verZon
+            vDem := f_banda(iD, "DEMANDA", cSube)
+    if iO >= 0
+        ofeA := array.get(zTop, iO)
+        ofeB := array.get(zBot, iO)
+        if verZon
+            vOfe := f_banda(iO, "OFERTA", cBaja)
+
+// ───────────── CANAL ─────────────
+var line caA = line.new(na, na, na, na, color=color.new(color.purple, 20), width=1)
+var line caM = line.new(na, na, na, na, color=color.new(color.purple, 50), style=line.style_dashed)
+var line caB = line.new(na, na, na, na, color=color.new(color.purple, 20), width=1)
+float lrF = ta.linreg(close, largoC, 0)
+float lrI = ta.linreg(close, largoC, largoC - 1)
+if barstate.islast and verCan and bar_index > largoC
+    float pas = (lrF - lrI) / (largoC - 1)
+    float arr = 0.0
+    float aba = 0.0
+    for i = 0 to largoC - 1
+        float m = lrF - pas * i
+        arr := math.max(arr, high[i] - m)
+        aba := math.max(aba, m - low[i])
+    int i0 = bar_index - largoC + 1
+    int i1 = bar_index + 10
+    float f1 = lrF + pas * 10
+    line.set_xy1(caA, i0, lrI + arr)
+    line.set_xy2(caA, i1, f1 + arr)
+    line.set_xy1(caM, i0, lrI)
+    line.set_xy2(caM, i1, f1)
+    line.set_xy1(caB, i0, lrI - aba)
+    line.set_xy2(caB, i1, f1 - aba)
+
+// ───────────── PATRÓN EN FORMACIÓN: ZONA D ─────────────
+var box  fBox = na
+var line fXA = na
+var line fAB = na
+var line fBC = na
+var line fCD = na
+f_forma(Esc z) =>
+    int   mk = -1
+    float lo = na
+    float hi = na
+    int n = array.size(z.p)
+    if n >= 4 and not z.usArm
+        int dir = array.last(z.t)
+        float x = array.get(z.p, n - 4)
+        float a = array.get(z.p, n - 3)
+        float b = array.get(z.p, n - 2)
+        float c = array.get(z.p, n - 1)
+        float mejor = na
+        for k = 0 to 7
+            if f_abc(k, x, a, b, c) and math.abs(a - (k == 7 ? b : x)) >= atr * 3
+                float bs = k == 7 ? math.abs(a - b) : k == 5 or k == 6 ? math.abs(c - x) : math.abs(a - x)
+                float og = k >= 5 ? c : a
+                float d1 = og - dir * bs * (k == 7 ? 1.0 : array.get(D1, k)) * (1 - tole)
+                float d2 = og - dir * bs * (k == 7 ? 1.0 : array.get(D2, k)) * (1 + tole)
+                // solo si el precio aún no ha pasado la zona y C sigue en pie
+                bool viva = (z.ext - d2) * dir > 0 and (c - close) * dir > 0
+                float falta = math.max((close - d1) * dir, 0)
+                if viva and (na(mejor) or falta < mejor)
+                    mejor := falta
+                    mk := k
+                    lo := math.min(d1, d2)
+                    hi := math.max(d1, d2)
+    [mk, lo, hi]
+
+// Triángulo que se está cerrando y todavía no se rompe
+f_triang(Esc z) =>
+    bool ok = false
+    float te = na
+    float pi = na
+    float al = na
+    int n = array.size(z.p)
+    if n >= 5
+        int s = array.last(z.t)
+        array<float> q = array.slice(z.p, n - 5, n)
+        array<int> b = array.slice(z.b, n - 5, n)
+        float p1 = array.get(q, 0)
+        float p2 = array.get(q, 1)
+        float p3 = array.get(q, 2)
+        float p4 = array.get(q, 3)
+        float p5 = array.get(q, 4)
+        int b1 = array.get(b, 0)
+        int b2 = array.get(b, 1)
+        int b3 = array.get(b, 2)
+        int b4 = array.get(b, 3)
+        int b5 = array.get(b, 4)
+        float l1 = f_recta(b1, p1, b5, p5, bar_index)
+        float l2 = f_recta(b2, p2, b4, p4, bar_index)
+        al := (f_recta(b1, p1, b5, p5, b2) - p2) * s
+        float fin = (p5 - f_recta(b2, p2, b4, p4, b5)) * s
+        te := s > 0 ? l1 : l2
+        pi := s > 0 ? l2 : l1
+        ok := bar_index - b1 <= 550 and al >= atr * 3 and fin >= al * 0.2 and fin <= al * 0.7 and math.abs(p3 - f_recta(b1, p1, b5, p5, b3)) <= al * 0.15 and close < te and close > pi
+        if ok
+            for j = 1 to bar_index - b2
+                float la = f_recta(b1, p1, b5, p5, bar_index - j)
+                float lb = f_recta(b2, p2, b4, p4, bar_index - j)
+                if close[j] > math.max(la, lb) + al * 0.05 or close[j] < math.min(la, lb) - al * 0.05
+                    ok := false
+                    break
+        if ok
+            ok := f_limpia(b, q, s)
+    [ok, te, pi, al]
+
+var array<line>  gL = array.new<line>(0)
+var array<label> gT = array.new<label>(0)
+float triT = na
+float triP = na
+float triA = na
+if barstate.islast and verFor and verCla
+    for q in gL
+        line.delete(q)
+    for q in gT
+        label.delete(q)
+    array.clear(gL)
+    array.clear(gT)
+    [okG, teG, piG, alG] = f_triang(e2)
+    [okC, teC, piC, alC] = f_triang(e1)
+    if okG or okC
+        Esc z = okG ? e2 : e1
+        triT := okG ? teG : teC
+        triP := okG ? piG : piC
+        triA := okG ? alG : alC
+        int n = array.size(z.p)
+        int fx = bar_index + 12
+        for i = 1 to 2
+            int u = array.get(z.b, n - 6 + i)
+            float v = array.get(z.p, n - 6 + i)
+            int u2 = i == 1 ? array.get(z.b, n - 1) : array.get(z.b, n - 2)
+            float v2 = i == 1 ? array.get(z.p, n - 1) : array.get(z.p, n - 2)
+            array.push(gL, line.new(u, v, fx, f_recta(u, v, u2, v2, fx), color=cTinta, width=2))
+        for i = 1 to 5
+            bool arr = array.get(z.t, n - 6 + i) == 1
+            array.push(gT, label.new(array.get(z.b, n - 6 + i), array.get(z.p, n - 6 + i), arr ? "(" + str.tostring(i) + ")\n▼" : "▲\n(" + str.tostring(i) + ")", style=arr ? label.style_label_down : label.style_label_up, color=color.new(color.gray, 100), textcolor=arr ? cBaja : cSube, size=size.small))
+
+if barstate.islast and verFor and verArm
+    [k2, lo2, hi2] = f_forma(e2)
+    [k1, lo1, hi1] = f_forma(e1)
+    int kf = not na(triT) ? -1 : k2 >= 0 ? k2 : k1
+    float lof = k2 >= 0 ? lo2 : lo1
+    float hif = k2 >= 0 ? hi2 : hi1
+    box.delete(fBox)
+    line.delete(fXA)
+    line.delete(fAB)
+    line.delete(fBC)
+    line.delete(fCD)
+    if kf >= 0
+        Esc z = k2 >= 0 ? e2 : e1
+        int n = array.size(z.p)
+        int dir = array.last(z.t)
+        color cf = color.new(cTinta, 30)
+        if kf != 7
+            fXA := line.new(array.get(z.b, n - 4), array.get(z.p, n - 4), array.get(z.b, n - 3), array.get(z.p, n - 3), color=cf, style=line.style_dashed)
+        fAB := line.new(array.get(z.b, n - 3), array.get(z.p, n - 3), array.get(z.b, n - 2), array.get(z.p, n - 2), color=cf, style=line.style_dashed)
+        fBC := line.new(array.get(z.b, n - 2), array.get(z.p, n - 2), array.get(z.b, n - 1), array.get(z.p, n - 1), color=cf, style=line.style_dashed)
+        fCD := line.new(array.get(z.b, n - 1), array.get(z.p, n - 1), bar_index + 8, (lof + hif) / 2, color=cf, style=line.style_dotted)
+        fBox := box.new(bar_index + 2, hif, bar_index + 22, lof, border_color=color.orange, bgcolor=color.new(color.orange, 85), text="¿D? " + array.get(NOM, kf) + (dir > 0 ? " ▲" : " ▼"), text_color=color.orange, text_size=size.small)
+        ultTxt := "Se forma " + array.get(NOM, kf) + (dir > 0 ? " ▲" : " ▼")
+        ultCol := color.orange
+    else
+        ultTxt := not na(triT) ? "Se cierra un triángulo" : "Sin patrón en formación"
+        ultCol := color.silver
+
+// ───────────── MARCADOR ─────────────
+string pos = lugar == "Derecha, arriba" ? position.top_right : lugar == "Izquierda, abajo" ? position.bottom_left : lugar == "Izquierda, centro" ? position.middle_left : position.bottom_right
+var table tb = table.new(pos, 4, 18, bgcolor=color.new(chart.bg_color, 10), border_width=0)
+f_fila(int f, string a, string b, string c, string d, color co) =>
+    table.cell(tb, 0, f, a, text_color=co, text_size=size.small, text_halign=text.align_left)
+    table.cell(tb, 1, f, b, text_color=cTinta, text_size=size.small)
+    table.cell(tb, 2, f, c, text_color=cTinta, text_size=size.small)
+    table.cell(tb, 3, f, d, text_color=co, text_size=size.small)
+f_px(float x) => str.tostring(x, format.mintick)
+if barstate.islast and verPan
+    table.clear(tb, 0, 0, 3, 17)
+    f_fila(0, syminfo.ticker + " · " + ultTxt, "", "", "", color.orange)
+    string alc = not na(triT) ? "Si cierra sobre " + f_px(triT) + " → " + f_px(triT + triA) : not na(demA) and not na(ofeB) ? "Si respeta " + f_px(demB) + " - " + f_px(demA) + " → " + f_px(ofeB) : not na(ofeA) ? "Solo si cierra sobre " + f_px(ofeA) : "Sin oferta cercana"
+    string baj = not na(triT) ? "Si cierra bajo " + f_px(triP) + " → " + f_px(triP - triA) : not na(demA) and not na(ofeB) ? "Si cierra bajo " + f_px(demB) + ", se cancela" : not na(demB) ? "Solo si cierra bajo " + f_px(demB) : "Sin demanda cercana"
+    f_fila(1, "▲ " + alc, "", "", "", cSube)
+    f_fila(2, "▼ " + baj, "", "", "", cBaja)
+    string lista = ""
+    for k = 0 to 10
+        if f_activo(k)
+            lista += (lista == "" ? "" : ", ") + array.get(NOM, k)
+    f_fila(3, (lista == "" ? "Ningún patrón activo: esperar" : "Activos: " + lista) + (volTx == "normal" ? "" : " · mercado " + volTx), "", "", "", lista == "" or volTx != "normal" ? color.gray : cSube)
+    if verNum or verDet
+        f_fila(4, "Resultados v1.4", "Nº", "Acierto", "R", color.orange)
+        int tN = 0
+        int tG = 0
+        float tR = 0.0
+        int fila = 5
+        for k = 0 to 10
+            int nk = array.get(cN, k)
+            if nk > 0
+                float rk = array.get(cR, k)
+                if verDet
+                    f_fila(fila, (f_activo(k) ? "● " : nk < 8 ? "… " : "○ ") + array.get(NOM, k), str.tostring(nk), str.tostring(100.0 * array.get(cG, k) / nk, "0") + "%", str.tostring(rk, "0.0"), rk >= 0 ? cSube : cBaja)
+                    fila += 1
+                tN += nk
+                tG += array.get(cG, k)
+                tR += rk
+        f_fila(fila, "TOTAL", str.tostring(tN), tN > 0 ? str.tostring(100.0 * tG / tN, "0") + "%" : "-", str.tostring(tR, "0.0"), tR >= 0 ? cSube : cBaja)
+        int aN = array.get(cA, 0)
+        float aR = array.get(cAR, 0)
+        f_fila(fila + 1, "Solo los que venían ganando", str.tostring(aN), aN > 0 ? str.tostring(100.0 * array.get(cA, 1) / aN, "0") + "%" : "-", str.tostring(aR, "0.0"), aR >= 0 ? cSube : cBaja)

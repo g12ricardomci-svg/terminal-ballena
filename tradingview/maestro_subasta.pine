@@ -1,0 +1,513 @@
+//@version=6
+// MAESTRO SUBASTA v1.3 — reúne tres métodos en una sola estrategia:
+//   M1 RANGO     : subasta fallida en el borde del valor (Yosh + Andrea)
+//   M2 TENDENCIA : retroceso a zona de poco volumen, a favor del valor (Yosh)
+//   M3 APERTURA  : ruptura de los primeros 30 min de la sesión (Conti), con aceptación (Andrea)
+// Gráfico: 5 minutos (máximo 15). Se adapta a cualquier mercado: la apertura se elige
+// sola según el símbolo y todas las distancias van en ATR.
+// El delta y las "manos grandes" son ESTIMADOS con velas de 1 minuto.
+strategy("Maestro Subasta v1.3", shorttitle="MAESTRO", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed, default_qty_value=2, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.004, slippage=2, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_labels_count=300)
+
+// ───────────── AJUSTES ─────────────
+g1 = "1 · Qué operar"
+usaM1   = input.bool(true, "M1 Rango (subasta fallida)", group=g1)
+usaM2   = input.bool(true, "M2 Tendencia (retroceso)", group=g1)
+usaM3   = input.bool(true, "M3 Apertura (ruptura del rango inicial)", group=g1)
+cortos  = input.bool(true, "Permitir ventas en M1 y M2", group=g1)
+cortoM3 = input.bool(false, "Permitir ventas en M3", group=g1, tooltip="Conti: las ventas en la apertura casi no aportaron y bajaron la calidad.")
+minPts  = input.int(2, "Puntos mínimos (de 4)", minval=1, maxval=4, group=g1, tooltip="1 nivel del mercado, 2 perfil de volumen, 3 mano grande, 4 delta. Yosh: mínimo 2; con 4 es A+.")
+
+g2 = "2 · Sesión (se adapta al mercado)"
+sesion  = input.string("Automática", "Apertura", options=["Automática", "Nueva York 9:30", "Nueva York 8:20 (metales)", "Londres 8:00", "Fráncfort 9:00", "Tokio 9:00"], group=g2, tooltip="Automática: índices y acciones de EE. UU. y cripto = Nueva York 9:30; oro, plata = 8:20; divisas y Reino Unido = Londres; Alemania y Europa = Fráncfort; Japón = Tokio.")
+minOR   = input.int(30, "Rango de apertura (minutos)", options=[5, 15, 30], group=g2)
+durEnt  = input.int(180, "Entradas solo hasta X minutos tras la apertura", minval=30, maxval=390, step=15, group=g2)
+durCie  = input.int(420, "Cerrar todo X minutos tras la apertura", minval=60, maxval=480, step=15, group=g2)
+finde   = input.bool(false, "Operar sábado y domingo (cripto)", group=g2)
+
+g3 = "3 · Riesgo"
+modoQty = input.string("Cantidad fija", "Tamaño", options=["Cantidad fija", "Riesgo fijo en dinero"], group=g3)
+qtyFija = input.float(2.0, "Cantidad fija", minval=0.0001, group=g3)
+dinero  = input.float(100.0, "Dinero a arriesgar por operación", minval=0.1, group=g3)
+salida  = input.string("Mitad en TP1, resto en TP2", "Salida M1 y M2", options=["Mitad en TP1, resto en TP2", "Todo en TP1", "Todo en TP2 (SL a entrada en TP1)"], group=g3, tooltip="Con lote mínimo 0.01 no se puede partir: usa una de las opciones 'Todo'.")
+rrM3    = input.float(0.75, "M3: ganancia / riesgo", minval=0.25, step=0.25, group=g3)
+rrM2    = input.float(3.0, "M2: TP2 en R", minval=1.0, step=0.5, group=g3)
+rrMin   = input.float(1.5, "M1: TP2 mínimo en R", minval=0.5, step=0.25, group=g3)
+bufATR  = input.float(0.25, "Aire del SL (x ATR)", minval=0.0, step=0.05, group=g3)
+maxOps  = input.int(3, "Máximo de operaciones al día", minval=1, maxval=5, group=g3)
+maxPer  = input.int(2, "Parar tras estas pérdidas en el día", minval=1, maxval=5, group=g3)
+
+g4 = "4 · Lectura de la subasta"
+marcoF  = input.timeframe("1", "Velas finas para el delta", group=g4)
+ventana = input.int(3, "Velas para buscar el barrido", minval=2, maxval=8, group=g4)
+partMin = input.float(0.8, "Participación mínima (x volumen medio)", minval=0.0, step=0.1, group=g4)
+granK   = input.float(1.5, "Mano grande: desviaciones sobre lo normal", minval=0.5, step=0.25, group=g4)
+filtroA = input.bool(true, "M3: exigir aceptación (cuerpo, volumen y delta)", group=g4)
+
+g5 = "5 · Prueba honesta"
+muestra = input.string("Todo", "Tramo a probar", options=["Todo", "Antes del corte (ajustar)", "Después del corte (comprobar)"], group=g5)
+corte   = input.time(timestamp("01 Oct 2026 00:00 +0000"), "Fecha de corte", group=g5)
+
+g6 = "6 · Pantalla"
+verNiv  = input.bool(true, "Ver niveles", group=g6)
+verPan  = input.bool(true, "Ver panel", group=g6)
+lugar   = input.string("Izquierda, centro", "Lugar del panel", options=["Izquierda, centro", "Izquierda, abajo", "Derecha, arriba", "Derecha, abajo"], group=g6)
+
+if not timeframe.isintraday or timeframe.in_seconds() > 900
+    runtime.error("Maestro Subasta: usa gráfico de 5 minutos (máximo 15).")
+
+// ───────────── TIEMPO ─────────────
+string tk = str.upper(syminfo.ticker)
+f_es(string patron) => str.match(tk, patron) != ""
+bool esJapon  = f_es("JP225|JPN225|NIKKEI|NI225|NK225|J225")
+bool esEuropa = f_es("DE40|DE30|GER40|GER30|DAX|EU50|STOXX|FRA40|FR40|CAC40|ES35|ESP35")
+bool esReino  = f_es("UK100|FTSE|UKX")
+bool esMetal  = f_es("XAU|XAG|XPT|XPD|GOLD|SILVER|^GC|^SI[0-9]|^MGC")
+string sesAuto = esJapon ? "Tokio 9:00" : esEuropa ? "Fráncfort 9:00" : esMetal ? "Nueva York 8:20 (metales)" : esReino or syminfo.type == "forex" ? "Londres 8:00" : "Nueva York 9:30"
+string ses = sesion == "Automática" ? sesAuto : sesion
+string TZ  = ses == "Tokio 9:00" ? "Asia/Tokyo" : ses == "Fráncfort 9:00" ? "Europe/Berlin" : ses == "Londres 8:00" ? "Europe/London" : "America/New_York"
+int  minIni = ses == "Nueva York 9:30" ? 570 : ses == "Nueva York 8:20 (metales)" ? 500 : ses == "Londres 8:00" ? 480 : 540
+int  rel    = (hour(time, TZ) * 60 + minute(time, TZ) - minIni + 1440) % 1440   // minutos desde la apertura
+int  diaS   = dayofmonth(time, TZ)
+int  semS   = dayofweek(time, TZ)
+int  minTF  = math.max(1, int(timeframe.in_seconds() / 60))
+bool habil  = finde or (semS != dayofweek.saturday and semS != dayofweek.sunday)
+bool rth    = habil and rel < 390
+bool inicio = rth and (not rth[1] or diaS != diaS[1])
+bool noche  = rel >= 510
+bool enOR   = rth and rel < minOR
+bool orOK   = rth and rel >= minOR
+bool hEntra = orOK and rel + minTF <= durEnt
+bool hCierra = rel + minTF >= durCie or session.islastbar
+bool enMuestra = muestra == "Todo" or (muestra == "Antes del corte (ajustar)" ? time < corte : time >= corte)
+
+// ───────────── DELTA Y MANO GRANDE (estimados) ─────────────
+string ltf = timeframe.in_seconds(marcoF) <= timeframe.in_seconds() ? marcoF : timeframe.period
+// Si el símbolo no trae volumen, el recorrido de la vela hace de actividad
+float vol   = nz(volume) > 0 ? volume : math.max(high - low, syminfo.mintick)
+float volS  = close > open ? vol : close < open ? -vol : 0.0
+[fS, fV, fP] = request.security_lower_tf(syminfo.tickerid, ltf, [volS, vol, hl2])
+float delta = 0.0
+float granV = vol
+float granP = hl2
+float granS = volS
+int   nF    = array.size(fV)
+if nF > 0
+    delta := array.sum(fS)
+    granV := array.max(fV)
+    int iG = math.max(array.indexof(fV, granV), 0)
+    granP := array.get(fP, iG)
+    granS := array.get(fS, iG)
+else
+    delta := high > low ? vol * (close - open) / (high - low) : 0.0
+
+float atr     = ta.atr(14)
+float volMed  = ta.sma(vol, 20)
+float absDel  = math.abs(delta)
+float delMed  = ta.sma(absDel, 50)
+float grMed   = ta.sma(granV, 50)
+float grDes   = ta.stdev(granV, 50)
+bool  hayGran = granV >= grMed + granK * grDes
+bool  granCom = hayGran and granS > 0
+bool  granVen = hayGran and granS < 0
+float atrD    = request.security(syminfo.tickerid, "D", ta.atr(14)[1], lookahead=barmerge.lookahead_on)
+
+// ───────────── PERFIL DE VOLUMEN DE LA SESIÓN ─────────────
+int NB = 240
+int CB = 120
+var array<float> perfil = array.new_float(240, 0.0)
+var array<float> lvns   = array.new_float(0)
+var float base = na
+var float paso = na
+var int   iMin = 240
+var int   iMax = 0
+var float vah = na
+var float val = na
+var float poc = na
+var float pocAnt = na
+var float pVAH = na
+var float pVAL = na
+var float sH = na
+var float sL = na
+var float sC = na
+var float pH = na
+var float pL = na
+var float pC = na
+var float orH = na
+var float orL = na
+var float onH = na
+var float onL = na
+var float sPV = 0.0
+var float sV  = 0.0
+
+f_idx(float p, float b, float s) =>
+    math.max(2, math.min(237, int(math.floor((p - b) / s)) + 120))
+
+f_sumar(array<float> a, float b, float s, float bajo, float alto, float v) =>
+    int i0 = f_idx(bajo, b, s)
+    int i1 = f_idx(alto, b, s)
+    float parte = v / (i1 - i0 + 1)
+    for i = i0 to i1
+        array.set(a, i, array.get(a, i) + parte)
+    i1 - i0
+
+f_valor(array<float> a, int d, int h) =>
+    int   ip  = d
+    float tot = 0.0
+    float mx  = -1.0
+    for i = d to h
+        float x = array.get(a, i)
+        tot += x
+        if x > mx
+            mx := x
+            ip := i
+    int   up = ip
+    int   dn = ip
+    float ac = mx
+    while ac < tot * 0.70 and (up < h or dn > d)
+        float xu = up < h ? array.get(a, up + 1) : -1.0
+        float xd = dn > d ? array.get(a, dn - 1) : -1.0
+        if xu >= xd
+            up += 1
+            ac += xu
+        else
+            dn -= 1
+            ac += xd
+    [ip, up, dn]
+
+// Nuevo día: lo de ayer pasa a ser referencia
+if inicio
+    pVAH := vah
+    pVAL := val
+    pH := sH
+    pL := sL
+    pC := sC
+    array.fill(perfil, 0.0)
+    array.clear(lvns)
+    base := open
+    paso := math.max(syminfo.mintick, nz(atrD, atr * 8) / 30)
+    iMin := NB
+    iMax := 0
+    vah := na
+    val := na
+    poc := na
+    pocAnt := na
+    sH := na
+    sL := na
+    orH := na
+    orL := na
+    sPV := 0.0
+    sV := 0.0
+
+if noche
+    if not noche[1]
+        onH := high
+        onL := low
+    else
+        onH := math.max(nz(onH, high), high)
+        onL := math.min(nz(onL, low), low)
+if enOR
+    orH := math.max(nz(orH, high), high)
+    orL := math.min(nz(orL, low), low)
+
+// ───────────── CONTEXTO: ¿EL VALOR SE MUEVE? ─────────────
+float mid    = (vah + val) / 2
+float pMid   = (pVAH + pVAL) / 2
+float vwapS  = sV > 0 ? sPV / sV : close
+float solape = (math.min(vah, pVAH) - math.max(val, pVAL)) / math.max(math.min(vah - val, pVAH - pVAL), syminfo.mintick)
+bool  sube   = vah > pVAH and val > pVAL and solape < 0.5 and close > vwapS and poc >= nz(pocAnt, poc)
+bool  baja   = vah < pVAH and val < pVAL and solape < 0.5 and close < vwapS and poc <= nz(pocAnt, poc)
+
+// ───────────── LOS 4 PUNTOS ─────────────
+float tol = atr * 0.25
+float loN = ta.lowest(low, ventana)
+float hiN = ta.highest(high, ventana)
+float ran = math.max(hiN - loN, syminfo.mintick)
+
+f_sop(float n) =>
+    not na(n) and loN <= n + tol and loN >= n - atr and close > n
+f_res(float n) =>
+    not na(n) and hiN >= n - tol and hiN <= n + atr and close < n
+
+bool lvnSop = false
+bool lvnRes = false
+bool p1L = false
+bool p1S = false
+bool p2L = false
+bool p2S = false
+bool p3L = false
+bool p3S = false
+bool p4L = false
+bool p4S = false
+if hEntra
+    if array.size(lvns) > 0
+        for i = 0 to array.size(lvns) - 1
+            float nivel = array.get(lvns, i)
+            if f_sop(nivel)
+                lvnSop := true
+            if f_res(nivel)
+                lvnRes := true
+    p1L := f_sop(pL) or f_sop(pH) or f_sop(pC) or f_sop(onL) or f_sop(onH) or f_sop(orL) or f_sop(orH)
+    p1S := f_res(pL) or f_res(pH) or f_res(pC) or f_res(onL) or f_res(onH) or f_res(orL) or f_res(orH)
+    p2L := f_sop(val) or f_sop(pVAL) or f_sop(pVAH) or lvnSop
+    p2S := f_res(vah) or f_res(pVAH) or f_res(pVAL) or lvnRes
+    for i = 0 to ventana - 1
+        // mano grande metida en el extremo y el precio ya no sigue
+        if hayGran[i] and granP[i] <= loN + ran * 0.35
+            p3L := true
+        if hayGran[i] and granP[i] >= hiN - ran * 0.35
+            p3S := true
+        // delta fuerte en el extremo que no movió el precio: absorbidos o atrapados
+        if delta[i] < -delMed[i] and low[i] <= loN + tol and close > close[i] and close > loN + ran * 0.5
+            p4L := true
+        if delta[i] > delMed[i] and high[i] >= hiN - tol and close < close[i] and close < hiN - ran * 0.5
+            p4S := true
+int ptsL = (p1L ? 1 : 0) + (p2L ? 1 : 0) + (p3L ? 1 : 0) + (p4L ? 1 : 0)
+int ptsS = (p1S ? 1 : 0) + (p2S ? 1 : 0) + (p3S ? 1 : 0) + (p4S ? 1 : 0)
+
+// ¿Quién manda en la vela que confirma?
+float rv    = math.max(high - low, syminfo.mintick)
+bool  hayPart = vol >= volMed * partMin
+bool  mandaC  = close > open and (close - low) / rv >= 0.6 and delta > 0 and hayPart
+bool  mandaV  = close < open and (high - close) / rv >= 0.6 and delta < 0 and hayPart
+
+// ───────────── CONTABILIDAD EN R ─────────────
+var int    dir = 0
+var string modelo = ""
+var float  ent = na
+var float  sl = na
+var float  tp1 = na
+var float  tp2 = na
+var float  riesgo = na
+var float  qty = na
+var float  npAntes = 0.0
+var bool   tocoT1 = false
+var int    opsHoy = 0
+var int    perHoy = 0
+var bool   orbHecho = false
+var array<float> rs = array.new_float(0)
+var float gR = 0.0
+var float pR = 0.0
+var int   gana = 0
+var float rM1 = 0.0
+var float rM2 = 0.0
+var float rM3 = 0.0
+var int   nM1 = 0
+var int   nM2 = 0
+var int   nM3 = 0
+
+if inicio
+    opsHoy := 0
+    perHoy := 0
+    orbHecho := false
+
+int  cerradas = strategy.closedtrades
+bool cerro    = cerradas > nz(cerradas[1]) and strategy.position_size == 0
+if cerro and dir != 0
+    float r = (strategy.netprofit - npAntes) / (riesgo * qty * syminfo.pointvalue)
+    array.push(rs, r)
+    if r > 0
+        gR += r
+        gana += 1
+    else
+        pR -= r
+        perHoy += 1
+    if modelo == "M1"
+        rM1 += r
+        nM1 += 1
+    else if modelo == "M2"
+        rM2 += r
+        nM2 += 1
+    else
+        rM3 += r
+        nM3 += 1
+if dir != 0 and strategy.position_size == 0
+    dir := 0
+
+// ───────────── SEÑALES ─────────────
+bool libre = strategy.position_size == 0 and dir == 0 and hEntra and enMuestra and opsHoy < maxOps and perHoy < maxPer
+float slL = loN - atr * bufATR
+float slS = hiN + atr * bufATR
+float rL  = math.max(close - slL, syminfo.mintick)
+float rS  = math.max(slS - close, syminfo.mintick)
+
+// M1: el precio sale del valor, no encuentra a nadie y vuelve a entrar
+bool m1La = loN < val and close > val and mid - close >= rL * 0.5 and vah - close >= rL * rrMin
+bool m1Lb = loN < pVAL and close > pVAL and pMid - close >= rL * 0.5 and pVAH - close >= rL * rrMin
+bool m1Sa = hiN > vah and close < vah and close - mid >= rS * 0.5 and close - val >= rS * rrMin
+bool m1Sb = hiN > pVAH and close < pVAH and close - pMid >= rS * 0.5 and close - pVAL >= rS * rrMin
+bool sM1L = usaM1 and not baja and mandaC and ptsL >= minPts and (m1La or m1Lb)
+bool sM1S = usaM1 and cortos and not sube and mandaV and ptsS >= minPts and (m1Sa or m1Sb)
+
+// M2: el valor se mueve y el precio regresa a la zona con el otro lado atrapado
+bool zonaL = lvnSop or f_sop(val) or f_sop(poc) or f_sop(pVAH)
+bool zonaS = lvnRes or f_res(vah) or f_res(poc) or f_res(pVAL)
+bool sM2L = usaM2 and sube and zonaL and p4L and mandaC and ptsL >= minPts and sH - close >= rL
+bool sM2S = usaM2 and cortos and baja and zonaS and p4S and mandaV and ptsS >= minPts and close - sL >= rS
+
+// M3: ruptura de la apertura
+int  bsL = ta.barssince(close <= orH)
+int  bsS = ta.barssince(close >= orL)
+bool frL = orOK and close > orH and nz(bsL, 99) <= (filtroA ? 3 : 1)
+bool frS = orOK and close < orL and nz(bsS, 99) <= (filtroA ? 3 : 1)
+bool absArr = granCom and granP > math.max(open, close)
+bool absAba = granVen and granP < math.min(open, close)
+bool sM3L = usaM3 and not orbHecho and frL and (not filtroA or (mandaC and not absArr))
+bool sM3S = usaM3 and cortoM3 and not orbHecho and frS and (not filtroA or (mandaV and not absAba))
+
+bool senal = libre and (sM1L or sM1S or sM2L or sM2S or sM3L or sM3S)
+if senal
+    if sM2L
+        dir := 1
+        modelo := "M2"
+        sl := slL
+        tp1 := sH
+        tp2 := math.max(close + rL * rrM2, sH + rL * 0.5)
+    else if sM2S
+        dir := -1
+        modelo := "M2"
+        sl := slS
+        tp1 := sL
+        tp2 := math.min(close - rS * rrM2, sL - rS * 0.5)
+    else if sM1L
+        dir := 1
+        modelo := "M1"
+        sl := slL
+        tp1 := m1La ? mid : pMid
+        tp2 := m1La ? vah : pVAH
+    else if sM1S
+        dir := -1
+        modelo := "M1"
+        sl := slS
+        tp1 := m1Sa ? mid : pMid
+        tp2 := m1Sa ? val : pVAL
+    else if sM3L
+        dir := 1
+        modelo := "M3"
+        orbHecho := true
+        sl := orL
+        tp1 := na
+        tp2 := close + (close - orL) * rrM3
+    else
+        dir := -1
+        modelo := "M3"
+        orbHecho := true
+        sl := orH
+        tp1 := na
+        tp2 := close - (orH - close) * rrM3
+    ent := close
+    riesgo := math.max(math.abs(close - sl), syminfo.mintick)
+    qty := modoQty == "Cantidad fija" ? qtyFija : dinero / (riesgo * syminfo.pointvalue)
+    npAntes := strategy.netprofit
+    tocoT1 := false
+    opsHoy += 1
+    int pts = dir > 0 ? ptsL : ptsS
+    strategy.entry(dir > 0 ? "Compra" : "Venta", dir > 0 ? strategy.long : strategy.short, qty=qty, comment=modelo)
+    string txt = modelo + (modelo == "M3" ? "" : " " + str.tostring(pts) + "/4" + (pts == 4 ? " A+" : ""))
+    label.new(bar_index, dir > 0 ? low : high, txt, style=dir > 0 ? label.style_label_up : label.style_label_down, color=dir > 0 ? color.teal : color.maroon, textcolor=color.white, size=size.small)
+    alert("MAESTRO " + (dir > 0 ? "COMPRA " : "VENTA ") + syminfo.ticker + " " + txt + " | Entrada " + str.tostring(close, format.mintick) + " | SL " + str.tostring(sl, format.mintick) + (na(tp1) ? "" : " | TP1 " + str.tostring(tp1, format.mintick)) + " | TP2 " + str.tostring(tp2, format.mintick), alert.freq_once_per_bar_close)
+
+// ───────────── GESTIÓN: el SL solo se mueve a favor ─────────────
+float pivL = ta.pivotlow(low, 2, 2)
+float pivH = ta.pivothigh(high, 2, 2)
+bool  dentro = strategy.position_size != 0
+if dentro and not na(tp1)
+    if dir > 0 ? high >= tp1 : low <= tp1
+        tocoT1 := true
+    if tocoT1
+        float pe = strategy.position_avg_price
+        sl := dir > 0 ? math.max(sl, pe) : math.min(sl, pe)
+        if modelo == "M2" and dir > 0 and not na(pivL)
+            sl := math.max(sl, pivL - atr * bufATR)
+        if modelo == "M2" and dir < 0 and not na(pivH)
+            sl := math.min(sl, pivH + atr * bufATR)
+
+if dentro and hCierra
+    strategy.close_all(comment="Hora", immediately=true)
+else if dentro or senal
+    string idE = dir > 0 ? "Compra" : "Venta"
+    bool soloUno = modelo == "M3" or salida != "Mitad en TP1, resto en TP2"
+    float meta = modelo != "M3" and salida == "Todo en TP1" ? tp1 : tp2
+    if soloUno
+        strategy.exit("Salida", idE, limit=meta, stop=sl, comment_profit="TP", comment_loss="SL")
+    else
+        if not tocoT1
+            strategy.exit("Mitad", idE, qty_percent=50, limit=tp1, stop=sl, comment_profit="TP1", comment_loss="SL")
+        strategy.exit("Resto", idE, limit=tp2, stop=sl, comment_profit="TP2", comment_loss="SL")
+
+// ───────────── ACTUALIZAR PERFIL (después de decidir: no mira el futuro) ─────────────
+// El valor se recalcula en horario de entrada, cada 30 min después y al final de la sesión
+float poc6 = poc[6]
+bool calcula = rel <= durEnt or rel % 30 < minTF or rel + minTF >= 390 or barstate.islast
+if rth and not na(base)
+    f_sumar(perfil, base, paso, low, high, vol)
+    iMin := math.min(iMin, f_idx(low, base, paso))
+    iMax := math.max(iMax, f_idx(high, base, paso))
+    sH := math.max(nz(sH, high), high)
+    sL := math.min(nz(sL, low), low)
+    sC := close
+    sPV += hlc3 * vol
+    sV += vol
+    if calcula
+        [ip, iu, idn] = f_valor(perfil, iMin, iMax)
+        pocAnt := rel >= 30 ? poc6 : na
+        poc := base + (ip - CB + 0.5) * paso
+        vah := base + (iu - CB + 1) * paso
+        val := base + (idn - CB) * paso
+        // zonas de poco volumen: valle con volumen claro a ambos lados
+        array.clear(lvns)
+        if usaM1 or usaM2
+            float mxP = array.get(perfil, ip)
+            if iMax - iMin > 5 and rel <= durEnt
+                for i = iMin + 1 to iMax - 1
+                    float s0 = array.get(perfil, i)
+                    if s0 < mxP * 0.3 and s0 <= array.get(perfil, i - 1) and s0 <= array.get(perfil, i + 1)
+                        float izq = array.max(array.slice(perfil, iMin, i))
+                        float der = array.max(array.slice(perfil, i + 1, iMax + 1))
+                        if izq > s0 * 2 and der > s0 * 2
+                            array.push(lvns, base + (i - CB + 0.5) * paso)
+
+// ───────────── DIBUJO ─────────────
+bool vN = verNiv and rth
+plot(vN ? vah : na, "VAH hoy", color.aqua, 2, plot.style_linebr)
+plot(vN ? val : na, "VAL hoy", color.aqua, 2, plot.style_linebr)
+plot(vN ? poc : na, "POC hoy", color.orange, 2, plot.style_linebr)
+plot(vN ? pVAH : na, "VAH ayer", color.new(color.blue, 40), 1, plot.style_linebr)
+plot(vN ? pVAL : na, "VAL ayer", color.new(color.blue, 40), 1, plot.style_linebr)
+plot(vN ? pH : na, "Máximo ayer", color.new(color.gray, 20), 1, plot.style_linebr)
+plot(vN ? pL : na, "Mínimo ayer", color.new(color.gray, 20), 1, plot.style_linebr)
+plot(vN ? onH : na, "Máximo noche", color.new(color.purple, 30), 1, plot.style_linebr)
+plot(vN ? onL : na, "Mínimo noche", color.new(color.purple, 30), 1, plot.style_linebr)
+plot(vN and orOK ? orH : na, "Apertura alta", color.new(color.yellow, 20), 1, plot.style_linebr)
+plot(vN and orOK ? orL : na, "Apertura baja", color.new(color.yellow, 20), 1, plot.style_linebr)
+bool act = dentro or senal
+plot(act ? ent : na, "Entrada", color.white, 2, plot.style_linebr)
+plot(act ? sl : na, "SL", color.red, 2, plot.style_linebr)
+plot(act ? tp1 : na, "TP1", color.lime, 1, plot.style_linebr)
+plot(act ? tp2 : na, "TP2", color.lime, 2, plot.style_linebr)
+bgcolor(rth and sube ? color.new(color.teal, 92) : rth and baja ? color.new(color.maroon, 92) : na, title="Valor en movimiento")
+plotshape(rth and granCom, "Mano grande compra", shape.circle, location.belowbar, color.new(color.teal, 30), size=size.tiny)
+plotshape(rth and granVen, "Mano grande venta", shape.circle, location.abovebar, color.new(color.maroon, 30), size=size.tiny)
+
+// ───────────── PANEL ─────────────
+string posPan = lugar == "Izquierda, abajo" ? position.bottom_left : lugar == "Derecha, arriba" ? position.top_right : lugar == "Derecha, abajo" ? position.bottom_right : position.middle_left
+// La estrategia calcula al cierre: con el mercado abierto, la última vela ya cerrada es la que dibuja el panel
+bool pinta = barstate.islast or barstate.islastconfirmedhistory or barstate.isrealtime
+var table pan = table.new(posPan, 2, 9, bgcolor=color.new(color.black, 15), border_width=1)
+f_fila(table t, int fila, string a, string b, color c) =>
+    table.cell(t, 0, fila, a, text_color=color.silver, text_size=size.small, text_halign=text.align_left)
+    table.cell(t, 1, fila, b, text_color=c, text_size=size.small, text_halign=text.align_right)
+if verPan and pinta
+    int nT = array.size(rs)
+    float ult20 = 0.0
+    if nT > 0
+        for i = math.max(0, nT - 20) to nT - 1
+            ult20 += array.get(rs, i)
+    f_fila(pan, 0, timeframe.in_seconds() == 300 ? "MAESTRO v1.3" : "PON 5 MINUTOS", nF > 0 ? "delta fino" : "delta básico", color.white)
+    f_fila(pan, 1, "Contexto", not rth ? "Fuera de sesión" : sube ? "Valor SUBE" : baja ? "Valor BAJA" : "RANGO", sube ? color.lime : baja ? color.red : color.white)
+    f_fila(pan, 2, "Puntos C / V", str.tostring(ptsL) + " / " + str.tostring(ptsS), color.white)
+    f_fila(pan, 3, "Hoy · " + ses, str.tostring(opsHoy) + " de " + str.tostring(maxOps), color.white)
+    f_fila(pan, 4, "Total", str.tostring(gR - pR, "0.0") + "R en " + str.tostring(nT), gR >= pR ? color.lime : color.red)
+    f_fila(pan, 5, "Aciertos / FB", (nT > 0 ? str.tostring(100.0 * gana / nT, "0") : "-") + "% / " + (pR > 0 ? str.tostring(gR / pR, "0.00") : "-"), color.white)
+    f_fila(pan, 6, "M1 | M2 | M3", str.tostring(rM1, "0.0") + " | " + str.tostring(rM2, "0.0") + " | " + str.tostring(rM3, "0.0") + "R", color.white)
+    f_fila(pan, 7, "Cuántas", str.tostring(nM1) + " | " + str.tostring(nM2) + " | " + str.tostring(nM3), color.white)
+    f_fila(pan, 8, "Últimas 20", str.tostring(ult20, "0.0") + "R" + (nT >= 20 and ult20 < 0 ? " PAUSA" : ""), ult20 >= 0 ? color.lime : color.red)
