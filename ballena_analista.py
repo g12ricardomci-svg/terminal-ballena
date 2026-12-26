@@ -2536,6 +2536,10 @@ AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("MAPA DIVINO",)
 AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("VELA MECHA",)
 # 🪤 20-dic-2026: "lo incrustas en la jefa y lo llamas la trampa y que me envíes mensajes al Telegram" → LA TRAMPA.
 AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("LA TRAMPA",)
+# 🤖 26-dic-2026: "que la jefa lo corra … activar ya solo ese" → BOT 3 EN 1 (tres_en_uno.py). Con SOLO_3EN1 = True la jefa
+# corre ÚNICAMENTE el 3 en 1; todo lo demás queda guardado y apagado. Para volver a la jefa completa: SOLO_3EN1 = False
+# (y la variable JEFA_COMPLETA = 1 en GitHub, que instala la IA de noticias).
+SOLO_3EN1 = True
 
 
 def aviso_permitido(msg):
@@ -3311,7 +3315,62 @@ def ronda_la_trampa(mem, mandar=True, ahora=None):
         print(f"  ! 🪤 La Trampa: {e}", flush=True)
 
 
+def enviar_3en1(msg, mandar=True):
+    """Manda con el nombre del BOT 3 EN 1. True si llegó al menos a un chat (así no se repite en el que ya llegó)."""
+    print("\n" + msg, flush=True)
+    if not mandar:
+        return True
+    bd.ENCABEZADO = "🤖 BOT 3 EN 1 · la jefa"
+    llegaron = 0
+    for chat in chats_jefa():
+        ok, r = bd.enviar_telegram(msg, chats=[chat])
+        llegaron += bool(ok)
+        print(f"  -> Telegram: {'OK' if ok else r}", flush=True)
+    return llegaron > 0
+
+
+def ronda_3en1(mem, mandar=True, ahora=None):
+    """🤖 BOT 3 EN 1 (tres_en_uno.py = indicador 3EN1 v1.6): Buy y Sell de 15m en vela cerrada."""
+    try:
+        import tres_en_uno as t3
+        n = t3.ronda(mem, enviar_3en1, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
+                     abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
+        mem.guardar()
+        if n:
+            print(f"  -> 🤖 3 en 1: {n} aviso(s)", flush=True)
+        return n
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! 🤖 3 en 1: {type(e).__name__}: {e}", flush=True)
+        return 0
+
+
+def correr_3en1(a):
+    """La jefa corriendo SOLO el 3 en 1: revisa 2 s después de cada cierre de 5m (la vela de 15m sale al momento)."""
+    mem, t0, seg = Memoria(a.estado), time.time(), 300
+    if a.ping:
+        try:
+            import tres_en_uno as t3
+            enviar_3en1(t3.resumen(registrar, velas_frescas, bd.fmt), a.enviar)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! 🤖 3 en 1, arranque: {type(e).__name__}: {e}", flush=True)
+    while True:
+        print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa el 3 en 1", flush=True)
+        ronda_3en1(mem, a.enviar)
+        if a.una_vez:
+            break
+        if a.minutos and time.time() - t0 + seg > a.minutos * 60:
+            print("Fin del bucle: me relanzo.", flush=True)
+            break
+        if a.minutos and bd.hay_version_nueva():
+            print("Versión nueva en GitHub: me relanzo con ella.", flush=True)
+            break
+        time.sleep(seg - time.time() % seg + 2)
+
+
 def correr_jefa(a):
+    if SOLO_3EN1:
+        correr_3en1(a)
+        return
     mem = Memoria(a.estado)
     preparar_riki(a.estado_riki)
     t0 = time.time()

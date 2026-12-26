@@ -31,9 +31,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance scikit-learn lightgbm
+      # Con SOLO_3EN1 (26-dic-2026) no hace falta la IA de noticias. Para la jefa completa: variable JEFA_COMPLETA = 1
       - name: IA para noticias (FinBERT, gratis)
+        if: vars.JEFA_COMPLETA == '1'
         run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install transformers chronos-forecasting || echo "sin FinBERT"
       - name: Modelo FinBERT en caché
+        if: vars.JEFA_COMPLETA == '1'
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
