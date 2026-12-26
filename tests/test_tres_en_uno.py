@@ -250,3 +250,13 @@ def test_si_ya_se_alejo_del_piso_no_hay_estrella():
     assert lejos[0] == "5m" and lejos[1] is False and "se alejó" in lejos[2]
     df.iloc[-1, df.columns.get_loc("close")] = 90.5
     assert t3.tres_puntos(1, r, 0, df, None, str)[1][1] is True
+
+
+def test_dice_si_llegamos_tarde():
+    p = {"d": 1, "e": 110.0, "sl": 100.0, "tp": 125.0, "min": 6}
+    assert "A tiempo" in t3._tarde_txt({**p, "mov": 3.0}, str) and "Un poco tarde" in t3._tarde_txt({**p, "mov": 7.5}, str)
+    assert "⏱ Tarde: ya subió 14.00 en 6 min" in t3._tarde_txt({**p, "mov": 14.0}, str)
+    m1 = _mercado_1m()
+    msgs = []
+    _simular(m1, 8000, lambda m, x: msgs.append(m) or True)
+    assert all("⏱" in m for m in msgs if m.startswith("⚡"))
