@@ -3320,7 +3320,7 @@ def enviar_3en1(msg, mandar=True):
     print("\n" + msg, flush=True)
     if not mandar:
         return True
-    bd.ENCABEZADO = "🤖 BOT 3 EN 1 · la jefa"
+    bd.ENCABEZADO = "🤖 BOT 3 EN 1"
     llegaron = 0
     for chat in chats_jefa():
         ok, r = bd.enviar_telegram(msg, chats=[chat])

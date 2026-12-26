@@ -21,6 +21,7 @@ import pandas as pd
 ACTIVO = True
 MERCADOS = ["Oro (XAU)", "Bitcoin", "Ethereum"]      # pedido del usuario, 26-dic-2026
 TF, MINUTOS = "15m", 15
+MENSAJE_CORTO = True            # 26-dic-2026: "sencillo y entendible, no tan largo". False = el mensaje completo
 CLAVE = "tres_en_uno"
 ETIQUETA = "3 EN 1"
 CUENTA, RIESGO_PCT, LOTE_MIN, RR = 10.0, 2.0, 0.01, 3.0
@@ -260,6 +261,29 @@ def _plan_txt(nombre, p, fmt):
             + (f" → NO CABE en ${CUENTA:g} (máximo ${tope:.2f})" if riesgo > tope else ""))
 
 
+def texto_corto(nombre, ev, r, ts, fmt):
+    """Lo justo para decidir. La hora de la vela es la que muestra TradingView (cuando abre)."""
+    corto = nombre.split(" (")[0]
+    if ev["tipo"] == "fin":
+        p = ev["plan"]
+        que = {"SL": "🛑 TOCÓ EL SL", "OBJETIVO": "🎯 TOCÓ EL OBJETIVO", "CANCELADO": "✋ PLAN CANCELADO"}[ev["fin"]]
+        return f"{que} · {corto} 15M\nEra {'COMPRA' if p['d'] == 1 else 'VENTA'} desde {fmt(p['e'])}\nPrecio: {fmt(ev['precio'])}"
+    d, dec = ev["d"], int(r["decision"][ev["i"]])
+    abre = ts - pd.Timedelta(minutes=MINUTOS)
+    lado = "BUY" if d == 1 else "SELL"
+    sem = "BUSCO COMPRA 🟢" if dec == 1 else "BUSCO VENTA 🔴" if dec == -1 else "ESPERO ⚪"
+    t = [f"{('🟩' if d == 1 else '🟥') if ev['favor'] else '⬜'} {lado} · {corto} 15M",
+         "A favor de la dirección" if ev["favor"] else "Gris: solo mirar, no entrar", ""]
+    if ev.get("plan"):
+        p = ev["plan"]
+        riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
+        t += [f"Entrada: {fmt(p['e'])}", f"SL: {fmt(p['sl'])}", f"Objetivo: {fmt(p['tp'])}",
+              f"Riesgo con {LOTE_MIN:g}: ${riesgo:.2f}" + (" ⚠️ alto para tu cuenta" if riesgo > CUENTA * RIESGO_PCT / 100 else "")]
+    else:
+        t.append(f"Precio: {fmt(ev['precio'])}")
+    return "\n".join(t + [f"Semáforo: {sem}", f"Vela {abre.tz_convert('America/Bogota'):%H:%M} · solo demo"])
+
+
 def texto(nombre, ev, r, ts, marcos, m, fmt):
     i = ev["i"]
     if ev["tipo"] == "fin":
@@ -353,9 +377,13 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
             k = f"{ts}|{ev['tipo']}"
             if k in st.setdefault("hechos", []):
                 continue                                      # ya salió (se reintentaba otro de la misma vela)
-            if marcos is None:
-                marcos, m = _marcos(velas, clave), mapa(df)
-            if not enviar(texto(nombre, ev, r, cierre, marcos, m, fmt), mandar):
+            if MENSAJE_CORTO:
+                msg = texto_corto(nombre, ev, r, cierre, fmt)
+            else:
+                if marcos is None:
+                    marcos, m = _marcos(velas, clave), mapa(df)
+                msg = texto(nombre, ev, r, cierre, marcos, m, fmt)
+            if not enviar(msg, mandar):
                 return total                                  # falló Telegram: se reintenta en la próxima vuelta
             total += 1
             st["hechos"] = (st["hechos"] + [k])[-20:]
