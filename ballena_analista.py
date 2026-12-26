@@ -3332,12 +3332,13 @@ def enviar_3en1(msg, mandar=True):
 def velas_3en1(nombre, tf, ahora=None):
     """Velas cerradas para el 3 en 1. El oro sale de fuente_spot (como el XAUUSD de Vantage) y sin las velas de cuando el
     mercado está cerrado; si esa fuente falla no se usa otra, porque su precio es distinto. Bitcoin y Ethereum salen de
-    Bitstamp (la del gráfico del usuario) y, si falla, de KuCoin como antes."""
+    Bitstamp (la del gráfico del usuario) y, si falla, de KuCoin como antes. El forex sale de FXOpen y, si falla, de Yahoo."""
     import fuente_spot as fs
     intentos, espera = (4, 2.0) if tf == "1m" else (10, 3.0)      # en 1m puede faltar un minuto sin compras: no se espera más
     if nombre not in fs.FUENTES:
         import fuente_bitstamp as fb
-        df = fb.velas(nombre, tf, ahora)                      # la misma fuente del gráfico de TradingView del usuario
+        import fuente_fxopen as fx
+        df = (fx if nombre in fx.PARES else fb).velas(nombre, tf, ahora)      # forex: FXOpen · cripto: Bitstamp, la de su gráfico
         return df if df is not None else velas_frescas(registrar(nombre), tf, ahora, intentos, espera)
     m = bd.TF_MIN[tf]
     for k in range(intentos):
