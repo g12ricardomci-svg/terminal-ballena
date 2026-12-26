@@ -3329,12 +3329,12 @@ def enviar_3en1(msg, mandar=True):
     return llegaron > 0
 
 
-def velas_3en1(nombre, tf, ahora=None, intentos=8, espera=3.0):
+def velas_3en1(nombre, tf, ahora=None, intentos=10, espera=3.0):
     """Velas cerradas para el 3 en 1. El oro sale de fuente_spot (como el XAUUSD de Vantage) y sin las velas de cuando el
     mercado está cerrado; si esa fuente falla no se usa otra, porque su precio es distinto. El resto, como siempre."""
     import fuente_spot as fs
     if nombre not in fs.FUENTES:
-        return velas_frescas(registrar(nombre), tf, ahora)
+        return velas_frescas(registrar(nombre), tf, ahora, intentos, espera)
     m = bd.TF_MIN[tf]
     for k in range(intentos):
         df = fs.velas(nombre, tf, ahora=ahora)
@@ -3363,9 +3363,27 @@ def ronda_3en1(mem, mandar=True, ahora=None):
         return 0
 
 
+def ronda_gatillo_3en1(mem, mandar=True, ahora=None):
+    """⚡ Entrada del 3 en 1: dirección de 15m + zona de 5m + gatillo de 1m. Se revisa cada minuto."""
+    try:
+        import tres_en_uno as t3
+
+        def velas(c, tf):
+            return velas_3en1(c, tf, ahora, 4, 2.0) if tf == "1m" else velas_3en1(c, tf, ahora)
+        n = t3.ronda_gatillo(mem, enviar_3en1, mandar, velas, fmt=bd.fmt, ahora=ahora,
+                             abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
+        mem.guardar()
+        if n:
+            print(f"  -> ⚡ 3 en 1, entrada: {n} aviso(s)", flush=True)
+        return n
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! ⚡ 3 en 1, entrada: {type(e).__name__}: {e}", flush=True)
+        return 0
+
+
 def correr_3en1(a):
-    """La jefa corriendo SOLO el 3 en 1: revisa 2 s después de cada cierre de 5m (la vela de 15m sale al momento)."""
-    mem, t0, seg = Memoria(a.estado), time.time(), 300
+    """La jefa corriendo SOLO el 3 en 1: cada 5m las señales de 15m y cada minuto la entrada (2 s después del cierre)."""
+    mem, t0, seg, bloque = Memoria(a.estado), time.time(), 60, None
     if a.ping:
         try:
             import tres_en_uno as t3
@@ -3373,8 +3391,11 @@ def correr_3en1(a):
         except Exception as e:  # noqa: BLE001
             print(f"  ! 🤖 3 en 1, arranque: {type(e).__name__}: {e}", flush=True)
     while True:
-        print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa el 3 en 1", flush=True)
-        ronda_3en1(mem, a.enviar)
+        if int(time.time() // 300) != bloque:
+            bloque = int(time.time() // 300)
+            print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa el 3 en 1", flush=True)
+            ronda_3en1(mem, a.enviar)
+        ronda_gatillo_3en1(mem, a.enviar)
         if a.una_vez:
             break
         if a.minutos and time.time() - t0 + seg > a.minutos * 60:

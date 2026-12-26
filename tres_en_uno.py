@@ -22,6 +22,8 @@ ACTIVO = True
 MERCADOS = ["Oro (XAU)", "Bitcoin", "Ethereum"]      # pedido del usuario, 26-dic-2026
 TF, MINUTOS = "15m", 15
 AVISO_SEMAFORO = True           # 26-dic-2026: avisa también cuando el semáforo se prende (BUSCO COMPRA / BUSCO VENTA)
+AVISO_GATILLO = True            # 26-dic-2026: "el 5 min buscas el dónde y en el 1 el gatillo" → ronda_gatillo
+RR_GATILLO, TOQUE_MIN = 1.5, 15 # objetivo del gatillo · minutos que vale el toque de la zona de 5m
 MENSAJE_CORTO = True            # 26-dic-2026: "sencillo y entendible, no tan largo". False = el mensaje completo
 CLAVE = "tres_en_uno"
 ETIQUETA = "3 EN 1"
@@ -172,10 +174,10 @@ def marco(df):
     return 1 if c[-1] > s[-1] and inc > 0.3 else -1 if c[-1] < s[-1] and inc < -0.3 else 0
 
 
-def mapa(df):
-    """Dónde está el precio: order blocks vivos, zona dorada e imanes, en la última vela cerrada."""
-    h, l, c, v = (df[k].to_numpy(float) for k in ("high", "low", "close", "volume"))
-    n, m = len(c), 5
+def zonas(df):
+    """Order blocks vivos: hasta 3 pisos y 3 techos, cada uno (arriba, abajo)."""
+    h, l, v = (df[k].to_numpy(float) for k in ("high", "low", "volume"))
+    n, m = len(h), 5
     pisos, techos, lado = [], [], None
     for i in range(2 * m, n):
         j = i - m
@@ -186,6 +188,14 @@ def mapa(df):
             (pisos if lado else techos).insert(0, (med, l[j]) if lado else (h[j], med))
         pisos = [z for z in pisos if lo >= z[1]]
         techos = [z for z in techos if hi <= z[0]]
+    return pisos[:3], techos[:3]
+
+
+def mapa(df):
+    """Dónde está el precio: order blocks vivos, zona dorada e imanes, en la última vela cerrada."""
+    h, l, c, v = (df[k].to_numpy(float) for k in ("high", "low", "close", "volume"))
+    n = len(c)
+    pisos, techos = zonas(df)
     p = c[-1]
     r = {"piso": max(pisos[:3], key=lambda z: z[0], default=None), "techo": min(techos[:3], key=lambda z: z[1], default=None)}
     ha, la = h[-100:], l[-100:]
@@ -275,7 +285,7 @@ def texto_corto(nombre, ev, r, ts, fmt):
     abre = ts - pd.Timedelta(minutes=MINUTOS)
     if ev["tipo"] == "semaforo":
         return (f"🚦 {'BUSCO COMPRA 🟢' if d == 1 else 'BUSCO VENTA 🔴'} · {corto} 15M\n"
-                f"Es la dirección, no la entrada: espera un {'piso' if d == 1 else 'techo'}\n\nPrecio: {fmt(ev['precio'])}\n"
+                f"Ya hay dirección. Busco {'piso' if d == 1 else 'techo'} en 5m y gatillo en 1m\n\nPrecio: {fmt(ev['precio'])}\n"
                 f"Vela {abre.tz_convert('America/Bogota'):%H:%M} · solo demo")
     lado = "BUY" if d == 1 else "SELL"
     sem = "BUSCO COMPRA 🟢" if dec == 1 else "BUSCO VENTA 🔴" if dec == -1 else "ESPERO ⚪"
@@ -334,7 +344,7 @@ def _bajar(velas, clave, tf):
 
 def resumen(registrar, velas, fmt=str, abierto=lambda m: True):
     """Mensaje de arranque: que está activo y cómo está el semáforo ahora."""
-    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de 15M cuando la vela cierra, cuando el semáforo se prende, y si el plan toca el SL, el "
+    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de 15M cuando la vela cierra, cuando el semáforo se prende, la ENTRADA (zona de 5m + gatillo de 1m), y si el plan toca el SL, el "
          "objetivo o se cancela."]
     for nombre in MERCADOS:
         df = _bajar(velas, registrar(nombre), TF)
@@ -403,4 +413,92 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
         st["ult"] = str(df.index[-1])
         dec = int(r["decision"][-1])
         print(f"  🤖 3 en 1 · {nombre} {df.index[-1]} · {'COMPRA' if dec == 1 else 'VENTA' if dec == -1 else 'ESPERO'}", flush=True)
+    return total
+
+
+# ─────────────────────────────── entrada: zona de 5m + gatillo de 1m ───────────────────────────────
+def buscar_gatillo(d, df5, df1, i, giros=None):
+    """¿La vela i de 1m da la entrada? Dirección d (semáforo de 15m), toque de una zona de 5m en los últimos 15 minutos y
+    Chandelier de 1m girando a favor. SL detrás de toda la zona + 0,1 ATR de 5m. None si falta algo."""
+    h, l, c = (df1[k].to_numpy(float) for k in ("high", "low", "close"))
+    g = chandelier(h, l, c) if giros is None else giros
+    if not d or i < 1 or g[i] == g[i - 1] or g[i] != d:
+        return None
+    pisos, techos = zonas(df5)
+    des = max(0, i + 1 - TOQUE_MIN)
+    colchon = 0.1 * _rma(_tr(*(df5[k].to_numpy(float) for k in ("high", "low", "close"))), 14)[-1]
+    if d == 1:
+        z = [x for x in pisos if l[des:i + 1].min() <= x[0] and c[i] > x[1]]
+    else:
+        z = [x for x in techos if h[des:i + 1].max() >= x[1] and c[i] < x[0]]
+    if not z:
+        return None
+    sl = min(x[1] for x in z) - colchon if d == 1 else max(x[0] for x in z) + colchon
+    e = float(c[i])
+    return {"d": int(d), "e": e, "sl": float(sl), "tp": float(e + (e - sl) * RR_GATILLO)}
+
+
+def texto_gatillo(nombre, p, cierre, fmt):
+    corto, compra = nombre.split(" (")[0], p["d"] == 1
+    riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
+    return (f"⚡ ENTRADA {'COMPRA 🟢' if compra else 'VENTA 🔴'} · {corto}\n"
+            f"15m ✔ · {'piso' if compra else 'techo'} en 5m ✔ · gatillo en 1m ✔\n\n"
+            f"Entrada: {fmt(p['e'])}\nSL: {fmt(p['sl'])} (a {abs(p['e'] - p['sl']):,.2f})\n"
+            f"Objetivo: {fmt(p['tp'])} (a {abs(p['tp'] - p['e']):,.2f})\n"
+            f"Riesgo con {LOTE_MIN:g}: ${riesgo:.2f}" + (" ⚠️ alto para tu cuenta" if riesgo > CUENTA * RIESGO_PCT / 100 else "")
+            + f"\nSi el spread pasa de {abs(p['e'] - p['sl']) * 0.1:,.2f}, no entres"
+            + f"\n{cierre.tz_convert('America/Bogota'):%H:%M} · solo demo")
+
+
+def ronda_gatillo(mem, enviar, mandar, velas, fmt=str, ahora=None, abierto=lambda m: True):
+    """Cada minuto: si el semáforo de 15m está prendido, busca la entrada; si hay una abierta, avisa SL u objetivo.
+    Una entrada a la vez por mercado."""
+    if not (ACTIVO and AVISO_GATILLO):
+        return 0
+    ahora = pd.Timestamp(ahora) if ahora is not None else pd.Timestamp.now(tz="UTC")
+    todo, total, un_min = mem.d.setdefault(CLAVE + "_gatillo", {}), 0, pd.Timedelta(minutes=1)
+    for nombre in MERCADOS:
+        if not abierto(nombre):
+            continue
+        st = todo.setdefault(nombre, {})
+        df15 = _bajar(velas, nombre, TF)
+        if df15 is None or len(df15) < MIN_VELAS or ahora - df15.index[-1] > pd.Timedelta(minutes=2 * MINUTOS + 5):
+            continue                                          # sin 15m al día no hay dirección
+        d = int(calcular(df15)["decision"][-1])
+        if not d and not st.get("op"):
+            continue
+        df1 = _bajar(velas, nombre, "1m")
+        if df1 is None or len(df1) < 100:
+            continue
+        ult = pd.Timestamp(st["ult"]) if "ult" in st else df1.index[-1] - un_min
+        giros = chandelier(*(df1[k].to_numpy(float) for k in ("high", "low", "close")))
+        for i in range(1, len(df1)):
+            t = df1.index[i]
+            if t <= ult:
+                continue
+            op = st.get("op")
+            if op:
+                lo, hi = float(df1["low"].iloc[i]), float(df1["high"].iloc[i])
+                sl = lo <= op["sl"] if op["d"] == 1 else hi >= op["sl"]
+                tp = hi >= op["tp"] if op["d"] == 1 else lo <= op["tp"]
+                if sl or tp:
+                    dia = f"{(t + un_min).tz_convert('America/Bogota'):%Y-%m-%d}"
+                    cuenta = todo.get("_sl", {}).get(dia, 0) + (1 if sl else 0)
+                    msg = (f"{'🛑 TOCÓ EL SL' if sl else '🎯 TOCÓ EL OBJETIVO'} · {nombre.split(' (')[0]}\n"
+                           f"Era la ENTRADA {'COMPRA' if op['d'] == 1 else 'VENTA'} desde {fmt(op['e'])}")
+                    if sl and cuenta >= 2:
+                        msg += f"\n✋ Van {cuenta} SL hoy. Regla de la clase: con 2, paras por hoy."
+                    if not enviar(msg, mandar):
+                        break
+                    todo["_sl"], st["op"] = {dia: cuenta}, None
+                    total += 1
+            elif d and ahora - (t + un_min) <= pd.Timedelta(minutes=3):
+                df5 = _bajar(velas, nombre, "5m") if giros[i] != giros[i - 1] and giros[i] == d else None
+                p = buscar_gatillo(d, df5, df1, i, giros) if df5 is not None and len(df5) >= 100 else None
+                if p:
+                    if not enviar(texto_gatillo(nombre, p, t + un_min, fmt), mandar):
+                        break
+                    st["op"] = p
+                    total += 1
+            st["ult"] = str(t)
     return total

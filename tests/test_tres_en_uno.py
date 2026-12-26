@@ -107,11 +107,12 @@ def test_la_jefa_corre_solo_el_3en1(monkeypatch):
     import ballena_analista as ba
     vistos = []
     monkeypatch.setattr(ba, "ronda_3en1", lambda *a, **k: vistos.append("3en1"))
+    monkeypatch.setattr(ba, "ronda_gatillo_3en1", lambda *a, **k: vistos.append("gatillo"))
     for f in ("ronda_jefa", "ronda_estrella", "ronda_mapa_divino", "ronda_vela_mecha", "ronda_la_trampa", "preparar_riki"):
         monkeypatch.setattr(ba, f, lambda *a, _f=f, **k: vistos.append(_f))
     ba.correr_jefa(argparse.Namespace(estado="/tmp/no-existe-3en1.json", estado_riki="", ping=False, enviar=False,
                                       una_vez=True, minutos=0, panel=0))
-    assert vistos == ["3en1"]
+    assert vistos == ["3en1", "gatillo"]
 
 
 def test_un_mercado_caido_no_frena_a_los_otros(monkeypatch):
@@ -141,3 +142,64 @@ def test_oro_sin_velas_de_fin_de_semana(monkeypatch):
 def test_riesgo_del_oro_usa_100_onzas():
     p = {"e": 3640.0, "sl": 3630.0, "tp": 3670.0, "d": 1, "i": 0}
     assert "$10.00" in t3._plan_txt("Oro (XAU)", p, str) and "$0.10" in t3._plan_txt("Ethereum", p, str)
+
+
+# ───── entrada: 5m + 1m ─────
+def _agrupar(df, regla):
+    return df.resample(regla).agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
+
+
+def _mercado_1m(semilla=1, n=9000):
+    g = np.random.default_rng(semilla)
+    c = 50000 + np.cumsum(g.normal(0, 14, n)) + 900 * np.sin(np.arange(n) / 500)
+    o = np.r_[c[0], c[:-1]]
+    return pd.DataFrame({"open": o, "high": np.maximum(o, c) + g.uniform(1, 12, n), "low": np.minimum(o, c) - g.uniform(1, 12, n),
+                         "close": c, "volume": g.exponential(5, n)}, index=pd.date_range("2026-12-01", periods=n, freq="1min", tz="UTC"))
+
+
+def _simular(m1, desde, enviar):
+    mem = Mem()
+    todo = {"1m": (m1, 1), "5m": (_agrupar(m1, "5min"), 5), "15m": (_agrupar(m1, "15min"), 15)}
+    for k in range(desde, len(m1)):
+        ahora = m1.index[k - 1] + pd.Timedelta(minutes=1, seconds=2)
+
+        def velas(c, tf):
+            d, m = todo[tf]
+            return d.iloc[:d.index.searchsorted(ahora - pd.Timedelta(minutes=m), side="right")].iloc[-600:]
+        t3.ronda_gatillo(mem, enviar, True, velas, ahora=ahora)
+    return mem
+
+
+def test_gatillo_entra_y_avisa_el_final_una_vez():
+    m1, msgs = _mercado_1m(), []
+    _simular(m1, 7600, lambda m, x: msgs.append(m) or True)
+    entradas = [m for m in msgs if m.startswith("⚡")]
+    finales = [m for m in msgs if m.startswith(("🛑", "🎯"))]
+    assert entradas and len(entradas) - len(finales) in (0, 1)
+    for a, b in zip(msgs, msgs[1:]):                          # nunca dos entradas seguidas sin cerrar la primera
+        assert a.startswith("⚡") != b.startswith("⚡")
+
+
+def test_gatillo_pide_direccion_zona_y_giro():
+    idx = pd.date_range("2026-12-01", periods=120, freq="1min", tz="UTC")
+    c = np.r_[np.full(100, 100.0), np.linspace(100, 90, 15), 92, 95, 99, 103, 106]
+    df1 = pd.DataFrame({"open": c, "high": c + .2, "low": c - .2, "close": c, "volume": 1.0}, index=idx)
+    g = t3.chandelier(df1.high.to_numpy(), df1.low.to_numpy(), df1.close.to_numpy())
+    i = max(k for k in range(1, 120) if g[k] > g[k - 1])
+    v = np.full(40, 1.0)
+    v[20] = 9
+    b = np.r_[np.linspace(110, 90, 21), np.linspace(91, 105, 19)]
+    df5 = pd.DataFrame({"open": b, "high": b + 1, "low": b - 1, "close": b, "volume": v}, index=idx[:40])
+    assert t3.zonas(df5)[0]                                   # hay un piso en 89-90
+    p = t3.buscar_gatillo(1, df5, df1, i)
+    assert p and p["sl"] < 89 and p["tp"] - p["e"] == pytest.approx(1.5 * (p["e"] - p["sl"]))
+    assert t3.buscar_gatillo(0, df5, df1, i) is None and t3.buscar_gatillo(-1, df5, df1, i) is None
+    assert t3.buscar_gatillo(1, df5, df1, i - 1) is None      # sin giro no hay gatillo
+    df5["low"] -= 60
+    df5["high"] -= 60
+    assert t3.buscar_gatillo(1, df5, df1, i) is None          # sin tocar la zona no hay gatillo
+
+
+def test_gatillo_si_telegram_falla_no_queda_abierta():
+    mem = _simular(_mercado_1m(), 8000, lambda m, x: False)
+    assert not mem.d["tres_en_uno_gatillo"]["Bitcoin"].get("op")
