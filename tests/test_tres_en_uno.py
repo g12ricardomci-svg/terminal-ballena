@@ -64,7 +64,7 @@ def test_ronda_manda_cada_senal_una_vez():
     esperadas = [e for e in t3.calcular(df)["sucesos"] if e["tipo"] == "senal" and e["i"] >= 600]
     senales = [m for m in msgs if "BUY" in m or "SELL" in m]
     assert len(senales) == len(esperadas) > 0
-    assert all("· Bitcoin 15M" in m.split("\n")[0] and len(m.split("\n")) <= 7 for m in msgs)
+    assert all("· Bitcoin 15M" in m.split("\n")[0] and len(m.split("\n")) <= 8 for m in msgs)
     assert all(" 15m" in m and " 5m" in m and " 1m" in m and "🧭" in m and "📏" in m and "👉" in m for m in senales)
     assert all(m.split("\n")[0].count("⭐") == m.count("✅") for m in senales)
 
@@ -315,3 +315,18 @@ def test_espacio_mide_hacia_el_lado_de_la_senal():
     assert t3._espacio(1, e) == ("📏 Techo a 121.00 · SL a 280.00 → poco espacio", False)
     assert t3._espacio(-1, (100.0, 280.0, 600.0, 330.0))[1] is True
     assert t3._espacio(1, (None, 280.0, 240.0, None))[1] is True
+
+
+def test_precio_estirado_solo_avisa():
+    n = 60
+    plano = pd.DataFrame({"open": [100.0] * n, "high": [101.0] * n, "low": [99.0] * n, "close": [100.0] * n})
+    assert abs(t3.estirado(plano)) < 0.01
+    sube = plano.copy()
+    sube.iloc[-1] = [100.0, 110.0, 100.0, 110.0]
+    assert t3.estirado(sube) > t3.ESTIRADO
+    baja = plano.copy()
+    baja.iloc[-1] = [100.0, 100.0, 90.0, 90.0]
+    assert t3.estirado(baja) < -t3.ESTIRADO
+    si = [("15m", True, "a"), ("5m", True, "b"), ("1m", True, "c")]
+    b = {"15m": 1, "1h": 0, "1D": -1}
+    assert t3.conclusion(1, si, b, True, True) == "👉 POSIBLE COMPRA en demo (ojo: 1D en contra y precio estirado)"

@@ -41,6 +41,7 @@ UNIDADES = {"Oro (XAU)": 100.0, "Bitcoin": 1.0, "Ethereum": 1.0}     # unidades 
 SPREAD = {"Bitcoin": 17.10, "Ethereum": 2.50}     # el de Vantage del usuario (fotos del 26-dic-2026); falta el del oro
 SPREAD_MAX = 0.10               # regla de la clase: el spread no pasa del 10 % del SL
 PIV, MIN_VELAS = 10, 400
+ESTIRADO = 2.0                  # bandas de Keltner: a más de 2 ATR de la EMA 20 el precio está estirado (solo avisa)
 TARDE_MIN = 20                  # una señal con más minutos que esto ya no se manda
 
 
@@ -388,7 +389,14 @@ def _corto(x):
     return re.sub(r" \([^)]*\)", "", x).replace(", no lo persigas", "").replace(": es tarde", "")
 
 
-def conclusion(d, puntos, b, alcanza):
+def estirado(df):
+    """Cuántos ATR está el último cierre por encima (+) o por debajo (−) de la EMA 20."""
+    h, l, c = (df[k].to_numpy(float) for k in ("high", "low", "close"))
+    a = float(_rma(_tr(h, l, c), 14)[-1])
+    return float(c[-1] - _ema(c, 20)[-1]) / a if a > 0 else 0.0
+
+
+def conclusion(d, puntos, b, alcanza, lejos=False):
     """Una sola frase: qué hacer y por qué. Va en el orden de la clase."""
     meta = "techo" if d == 1 else "piso"
     contra = [k for k, v in b.items() if v == -d]
@@ -401,7 +409,8 @@ def conclusion(d, puntos, b, alcanza):
     for t, p, x in puntos[1:]:
         if p is not True:
             return f"👉 ESPERA: {t} {_corto(x)}"
-    return f"👉 POSIBLE {'COMPRA' if d == 1 else 'VENTA'} en demo" + (f" (ojo: {contra[0]} en contra)" if contra else "")
+    ojo = [f"{k} en contra" for k in contra] + (["precio estirado"] if lejos else [])
+    return f"👉 POSIBLE {'COMPRA' if d == 1 else 'VENTA'} en demo" + (f" (ojo: {' y '.join(ojo)})" if ojo else "")
 
 
 def _estrellas(puntos):
@@ -413,7 +422,7 @@ def _puntos_txt(puntos):
     return " · ".join(f"✅ {t}" if p else f"{'❔' if p is None else '❌'} {t} {_corto(x)}" for t, p, x in puntos)
 
 
-def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None, esp=None):
+def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None, esp=None, tira=None):
     """Lo justo para decidir y aprender. La hora de la vela es la que muestra TradingView (cuando abre)."""
     corto, marca = nombre.split(" (")[0], tf.upper()
     if ev["tipo"] == "fin":
@@ -431,7 +440,11 @@ def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None,
          f"{fmt(ev['precio'])} · vela {abre.tz_convert('America/Bogota'):%H:%M} · demo", _puntos_txt(puntos)]
     if bruj is not None and esp is not None:
         esp_txt, alcanza = _espacio(d, esp)
-        t += [_brujula_txt(d, bruj), esp_txt, conclusion(d, puntos, bruj, alcanza)]
+        lejos = tira is not None and tira * d >= ESTIRADO
+        t += [_brujula_txt(d, bruj), esp_txt]
+        if lejos:
+            t.append(f"🎈 Precio estirado: {abs(tira):.1f} ATR de la naranja → puede devolverse")
+        t.append(conclusion(d, puntos, bruj, alcanza, lejos))
     if ev.get("plan"):
         p = ev["plan"]
         riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
@@ -525,7 +538,7 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
     if df.index[-1] <= ult:
         return 0
     r = calcular(df)
-    marcos = m = lugar = gatillo = bruj = esp = None
+    marcos = m = lugar = gatillo = bruj = esp = tira = None
     for ev in r["sucesos"]:
         ts = df.index[ev["i"]]
         if ts <= ult:
@@ -545,8 +558,8 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
         if MENSAJE_CORTO or ev["tipo"] == "semaforo":
             if ev["tipo"] != "fin" and gatillo is None:
                 lugar, gatillo = (_bajar(velas, clave, x) for x in CLASE[tf])
-                bruj, esp = brujula(velas, clave, tf, r), espacio(df)
-            msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp)
+                bruj, esp, tira = brujula(velas, clave, tf, r), espacio(df), estirado(df)
+            msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp, tira)
         else:
             if marcos is None:
                 marcos, m = _marcos(velas, clave), mapa(df)
