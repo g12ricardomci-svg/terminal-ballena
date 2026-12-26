@@ -14,6 +14,7 @@ Ideas de: Chandelier Exit (everget), 3 EMA (Jesus Mercado), Order Block Detector
 AVISO: medido en gatillos de 1m con un año de Bitcoin, el método NO ganó. Solo demo. Apagar: ACTIVO = False.
 """
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -325,16 +326,94 @@ def tres_puntos(d, r, i, df5, df1, fmt, tf="15m"):
     return [(tf, *uno), (t2, *dos), (t3, *tres)]
 
 
+def zonas_impulso(df):
+    """Demanda y oferta: la zona de donde salió una vela con cuerpo de más de 1,8 ATR. Se borra si el precio cierra al otro
+    lado. Hasta 6 de cada una, (arriba, abajo)."""
+    o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
+    a = _rma(_tr(h, l, c), 14)
+    dem, ofe = [], []
+    for i in range(14, len(c)):
+        dem = [z for z in dem if c[i] >= z[1]]
+        ofe = [z for z in ofe if c[i] <= z[0]]
+        if c[i] - o[i] > 1.8 * a[i]:
+            dem = [(l[i], l[i] - 0.6 * a[i])] + dem[:5]
+        elif o[i] - c[i] > 1.8 * a[i]:
+            ofe = [(h[i] + 0.6 * a[i], h[i])] + ofe[:5]
+    return dem, ofe
+
+
+def espacio(df):
+    """Distancia del último cierre al techo y al piso más cercanos: (hasta el borde del techo, hasta detrás del piso,
+    hasta el borde del piso, hasta detrás del techo). None donde no hay zona."""
+    c = float(df["close"].iloc[-1])
+    (p1, t1), (p2, t2) = zonas(df), zonas_impulso(df)
+    piso = max((z for z in p1 + p2 if z[1] < c), key=lambda z: z[0], default=None)
+    techo = min((z for z in t1 + t2 if z[0] > c), key=lambda z: z[1], default=None)
+    return (max(techo[1] - c, 0.0) if techo else None, c - piso[1] if piso else None,
+            max(c - piso[0], 0.0) if piso else None, techo[0] - c if techo else None)
+
+
+def brujula(velas, clave, tf, r):
+    """Hacia dónde apuntan 15m y 1h (semáforo) y 1D (SMA 50), siempre con velas cerradas."""
+    b = {}
+    for k in ("15m", "1h"):
+        q = r if k == tf else None
+        if q is None:
+            df = _bajar(velas, clave, k)
+            q = calcular(df) if df is not None and len(df) >= MIN_VELAS else None
+        b[k] = int(q["decision"][-1]) if q else None
+    b["1D"] = marco(_bajar(velas, clave, "1d"))
+    return b
+
+
+def _brujula_txt(d, b):
+    contra, falta = [k for k, v in b.items() if v == -d], [k for k, v in b.items() if v == 0]
+    fin = "en contra: " + ", ".join(contra) if contra else "falta " + ", ".join(falta) if falta else "todos a favor"
+    return "🧭 " + " · ".join(f"{k} {'🟢' if v == 1 else '🔴' if v == -1 else '❔' if v is None else '⚪'}" for k, v in b.items()) + f" → {fin}"
+
+
+def _espacio(d, e):
+    """(texto, alcanza). Regla de la clase: el camino libre debe ser 1,5 veces lo que se arriesga."""
+    libre, riesgo = (e[0], e[1]) if d == 1 else (e[2], e[3])
+    meta, atras = ("Techo", "Piso") if d == 1 else ("Piso", "Techo")
+    if libre is None:
+        return f"📏 Sin {meta.lower()} cerca → camino libre", True
+    if riesgo is None:
+        return f"📏 {meta} a {libre:,.2f} · sin {atras.lower()} para el SL", False
+    ok = libre >= 1.5 * riesgo
+    return f"📏 {meta} a {libre:,.2f} · SL a {riesgo:,.2f} → {'hay espacio' if ok else 'poco espacio'}", ok
+
+
+def _corto(x):
+    return re.sub(r" \([^)]*\)", "", x).replace(", no lo persigas", "").replace(": es tarde", "")
+
+
+def conclusion(d, puntos, b, alcanza):
+    """Una sola frase: qué hacer y por qué. Va en el orden de la clase."""
+    meta = "techo" if d == 1 else "piso"
+    contra = [k for k, v in b.items() if v == -d]
+    if puntos[0][1] is not True:
+        return "👉 ESPERA: " + _corto(puntos[0][2]).replace("en contra: ", "va en contra de ")
+    if len(contra) >= 2:
+        return f"👉 ESPERA: {' y '.join(contra)} van en contra"
+    if not alcanza:
+        return f"👉 ESPERA: poco espacio hasta el {meta}"
+    for t, p, x in puntos[1:]:
+        if p is not True:
+            return f"👉 ESPERA: {t} {_corto(x)}"
+    return f"👉 POSIBLE {'COMPRA' if d == 1 else 'VENTA'} en demo" + (f" (ojo: {contra[0]} en contra)" if contra else "")
+
+
 def _estrellas(puntos):
     n = sum(p is True for _, p, _ in puntos)
     return "⭐" * n + "☆" * (3 - n)
 
 
 def _puntos_txt(puntos):
-    return "\n".join(f"{'✅' if p else '❔' if p is None else '❌'} {t}: {x}" for t, p, x in puntos)
+    return " · ".join(f"✅ {t}" if p else f"{'❔' if p is None else '❌'} {t} {_corto(x)}" for t, p, x in puntos)
 
 
-def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m"):
+def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None, esp=None):
     """Lo justo para decidir y aprender. La hora de la vela es la que muestra TradingView (cuando abre)."""
     corto, marca = nombre.split(" (")[0], tf.upper()
     if ev["tipo"] == "fin":
@@ -350,10 +429,13 @@ def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m"):
     puntos = tres_puntos(d, r, ev["i"], df5, df1, fmt, tf)
     t = [f"{cab} · {corto} {marca} {_estrellas(puntos)}",
          f"{fmt(ev['precio'])} · vela {abre.tz_convert('America/Bogota'):%H:%M} · demo", _puntos_txt(puntos)]
+    if bruj is not None and esp is not None:
+        esp_txt, alcanza = _espacio(d, esp)
+        t += [_brujula_txt(d, bruj), esp_txt, conclusion(d, puntos, bruj, alcanza)]
     if ev.get("plan"):
         p = ev["plan"]
         riesgo = abs(p["e"] - p["sl"]) * UNIDADES.get(nombre, 1.0) * LOTE_MIN
-        t.append(f"SL {fmt(p['sl'])} · Objetivo {fmt(p['tp'])} · Riesgo ${riesgo:.2f}"
+        t.append(f"📋 SL {fmt(p['sl'])} · Objetivo {fmt(p['tp'])} · Riesgo ${riesgo:.2f}"
                  + (" ⚠️" if riesgo > CUENTA * RIESGO_PCT / 100 else ""))
     return "\n".join(t)
 
@@ -443,7 +525,7 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
     if df.index[-1] <= ult:
         return 0
     r = calcular(df)
-    marcos = m = lugar = gatillo = None
+    marcos = m = lugar = gatillo = bruj = esp = None
     for ev in r["sucesos"]:
         ts = df.index[ev["i"]]
         if ts <= ult:
@@ -463,7 +545,8 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
         if MENSAJE_CORTO or ev["tipo"] == "semaforo":
             if ev["tipo"] != "fin" and gatillo is None:
                 lugar, gatillo = (_bajar(velas, clave, x) for x in CLASE[tf])
-            msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf)
+                bruj, esp = brujula(velas, clave, tf, r), espacio(df)
+            msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp)
         else:
             if marcos is None:
                 marcos, m = _marcos(velas, clave), mapa(df)

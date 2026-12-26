@@ -64,8 +64,8 @@ def test_ronda_manda_cada_senal_una_vez():
     esperadas = [e for e in t3.calcular(df)["sucesos"] if e["tipo"] == "senal" and e["i"] >= 600]
     senales = [m for m in msgs if "BUY" in m or "SELL" in m]
     assert len(senales) == len(esperadas) > 0
-    assert all("· Bitcoin 15M" in m.split("\n")[0] and len(m.split("\n")) <= 6 for m in msgs)
-    assert all(" 15m: " in m and " 5m: " in m and " 1m: " in m for m in senales)
+    assert all("· Bitcoin 15M" in m.split("\n")[0] and len(m.split("\n")) <= 7 for m in msgs)
+    assert all(" 15m" in m and " 5m" in m and " 1m" in m and "🧭" in m and "📏" in m and "👉" in m for m in senales)
     assert all(m.split("\n")[0].count("⭐") == m.count("✅") for m in senales)
 
 
@@ -285,7 +285,7 @@ def test_senales_de_una_hora(monkeypatch):
     esperadas = [e for e in t3.calcular(h1)["sucesos"] if e["tipo"] == "senal" and 600 <= e["i"] < 759]
     senales = [m for m in msgs if "BUY" in m or "SELL" in m]
     assert len(senales) == len(esperadas) > 0
-    assert all("· Bitcoin 1H" in m and " 1h: " in m and " 15m: " in m and " 5m: " in m for m in senales)
+    assert all("· Bitcoin 1H" in m and " 1h" in m and " 15m" in m and " 5m" in m and "🧭" in m for m in senales)
 
 
 def test_solo_llegan_buy_y_sell(monkeypatch):
@@ -297,3 +297,21 @@ def test_solo_llegan_buy_y_sell(monkeypatch):
     esperadas = [e for e in t3.calcular(df)["sucesos"] if e["tipo"] == "senal" and 600 <= e["i"] < 899]
     assert len(msgs) == len(esperadas) > 0 and all(" BUY" in m or " SELL" in m for m in msgs)
     assert t3.ronda_gatillo(mem, lambda m, x: 1 / 0, True, None) == 0
+
+
+def test_conclusion_sigue_el_orden_de_la_clase():
+    si = [("15m", True, "todo apunta a compra"), ("5m", True, "en un piso"), ("1m", True, "giró a compra")]
+    b = {"15m": 1, "1h": 0, "1D": 1}
+    assert t3.conclusion(1, si, b, True) == "👉 POSIBLE COMPRA en demo"
+    assert "1D en contra" in t3.conclusion(1, si, {**b, "1D": -1}, True)
+    assert "van en contra" in t3.conclusion(1, si, {"15m": 1, "1h": -1, "1D": -1}, True)
+    assert "poco espacio" in t3.conclusion(1, si, b, False)
+    assert "falta fuerza" in t3.conclusion(1, [("15m", False, "falta fuerza (ADX 12, pide 20)")] + si[1:], b, True)
+    assert "ESPERA: 5m lejos" in t3.conclusion(1, [si[0], ("5m", False, "lejos del piso (1 – 2)"), si[2]], b, True)
+
+
+def test_espacio_mide_hacia_el_lado_de_la_senal():
+    e = (121.0, 280.0, 240.0, 330.0)
+    assert t3._espacio(1, e) == ("📏 Techo a 121.00 · SL a 280.00 → poco espacio", False)
+    assert t3._espacio(-1, (100.0, 280.0, 600.0, 330.0))[1] is True
+    assert t3._espacio(1, (None, 280.0, 240.0, None))[1] is True
