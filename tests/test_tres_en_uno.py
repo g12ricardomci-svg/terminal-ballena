@@ -63,7 +63,7 @@ def test_ronda_manda_cada_senal_una_vez():
     assert len(senales) == len(esperadas) > 0
     assert all("· Bitcoin 15M" in m.split("\n")[0] and len(m.split("\n")) <= 6 for m in msgs)
     assert all(" 15m: " in m and " 5m: " in m and " 1m: " in m for m in senales)
-    assert all(m.split("\n")[0].count("⭐") == m.count("✔️") for m in senales)
+    assert all(m.split("\n")[0].count("⭐") == m.count("✅") for m in senales)
 
 
 def test_mensaje_largo_sigue_guardado(monkeypatch):
@@ -220,7 +220,7 @@ def test_tres_puntos_dicen_lo_mismo_que_el_gatillo():
             assert p[0][1] == (int(r["decision"][k]) == d)
             if t3.buscar_gatillo(int(r["decision"][k]), d5, d1, i, giros) and r["decision"][k] == d:
                 vistos += 1
-                assert all(x[1] for x in p)
+                assert p[0][1] and p[2][1] and (p[1][1] or "se alejó" in p[1][2])
             if p[2][1]:
                 assert giros[i] == d
 
@@ -229,3 +229,24 @@ def test_tres_puntos_sin_datos_no_se_cae():
     r = t3.calcular(velas())
     p = t3.tres_puntos(1, r, 800, None, None, str)
     assert p[1][1] is None and p[2][1] is None and "❔" in t3._puntos_txt(p)
+
+
+def test_spread_dice_si_la_entrada_sirve():
+    assert t3._spread_txt("Bitcoin", 95.4).startswith("❌") and "18 %" in t3._spread_txt("Bitcoin", 95.4)
+    assert t3._spread_txt("Bitcoin", 180).startswith("✅")
+    assert "no entres" in t3._spread_txt("Oro (XAU)", 9)      # sin su spread todavía
+
+
+def test_si_ya_se_alejo_del_piso_no_hay_estrella():
+    n = 120
+    c = np.full(n, 100.0)
+    v = np.full(n, 1.0)
+    c[60:71], c[70:81], v[70] = np.linspace(100, 90, 11), np.linspace(90, 100, 11), 9
+    df = pd.DataFrame({"open": c, "high": c + 1, "low": c - 1, "close": c, "volume": v},
+                      index=pd.date_range("2026-12-01", periods=n, freq="5min", tz="UTC"))
+    df.iloc[-1, df.columns.get_loc("low")] = 89.5             # la mecha tocó el piso (89-90) y el precio se fue
+    r = {"azul": [1], "cortas": [1], "chand": [1], "fuerza": [1], "adx": [30.0]}
+    lejos = t3.tres_puntos(1, r, 0, df, None, str)[1]
+    assert lejos[0] == "5m" and lejos[1] is False and "se alejó" in lejos[2]
+    df.iloc[-1, df.columns.get_loc("close")] = 90.5
+    assert t3.tres_puntos(1, r, 0, df, None, str)[1][1] is True
