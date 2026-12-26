@@ -9,6 +9,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tres_en_uno as t3  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _un_mercado(monkeypatch):
+    monkeypatch.setattr(t3, "MERCADOS", ["Bitcoin"])
+
+
 def velas(n=900, semilla=3, freq="15min"):
     g = np.random.default_rng(semilla)
     c = 50000 + np.cumsum(g.normal(0, 60, n)) + 1500 * np.sin(np.arange(n) / 45)
@@ -88,3 +93,32 @@ def test_la_jefa_corre_solo_el_3en1(monkeypatch):
     ba.correr_jefa(argparse.Namespace(estado="/tmp/no-existe-3en1.json", estado_riki="", ping=False, enviar=False,
                                       una_vez=True, minutos=0, panel=0))
     assert vistos == ["3en1"]
+
+
+def test_un_mercado_caido_no_frena_a_los_otros(monkeypatch):
+    monkeypatch.setattr(t3, "MERCADOS", ["Oro (XAU)", "Bitcoin", "Ethereum"])
+    df = velas()
+    i = [e for e in t3.calcular(df)["sucesos"] if e["tipo"] == "senal" and e["i"] > 600][0]["i"]
+    mem, msgs = Mem(), []
+
+    def fuente(c, k):
+        if c == "Oro (XAU)":
+            raise RuntimeError("caida")
+        return df.iloc[:k]
+    for k in (i, i + 1):
+        t3.ronda(mem, lambda m, x: msgs.append(m) or True, True, lambda n: n, lambda c, tf, k=k: fuente(c, k),
+                 ahora=df.index[k - 1] + pd.Timedelta(minutes=16))
+    assert any("Bitcoin" in m for m in msgs) and any("Ethereum" in m for m in msgs)
+
+
+def test_oro_sin_velas_de_fin_de_semana(monkeypatch):
+    import ballena_analista as ba
+    import fuente_spot as fs
+    monkeypatch.setattr(fs, "velas", lambda n, tf, ahora=None: velas(1500))
+    df = ba.velas_3en1("Oro (XAU)", "15m", ahora="2026-12-20")
+    assert 0 < len(df) < 1500 and not (df.index.tz_convert("America/New_York").weekday == 5).any()
+
+
+def test_riesgo_del_oro_usa_100_onzas():
+    p = {"e": 3640.0, "sl": 3630.0, "tp": 3670.0, "d": 1, "i": 0}
+    assert "$10.00" in t3._plan_txt("Oro (XAU)", p, str) and "$0.10" in t3._plan_txt("Ethereum", p, str)

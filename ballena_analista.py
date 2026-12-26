@@ -3329,11 +3329,30 @@ def enviar_3en1(msg, mandar=True):
     return llegaron > 0
 
 
+def velas_3en1(nombre, tf, ahora=None, intentos=8, espera=3.0):
+    """Velas cerradas para el 3 en 1. El oro sale de fuente_spot (como el XAUUSD de Vantage) y sin las velas de cuando el
+    mercado está cerrado; si esa fuente falla no se usa otra, porque su precio es distinto. El resto, como siempre."""
+    import fuente_spot as fs
+    if nombre not in fs.FUENTES:
+        return velas_frescas(registrar(nombre), tf, ahora)
+    m = bd.TF_MIN[tf]
+    for k in range(intentos):
+        df = fs.velas(nombre, tf, ahora=ahora)
+        fin = pd.Timestamp.now(tz="UTC").floor(f"{m}min") - pd.Timedelta(minutes=m)
+        if ahora is not None or (df is not None and df.index[-1] >= fin) or k == intentos - 1:
+            break
+        fs._CACHE.pop((nombre, tf), None)                     # la vela que acaba de cerrar aún no salió
+        time.sleep(espera)
+    if df is None or tf == "1d":
+        return df
+    return df[[bd.mercado_abierto(_familia(nombre), t) for t in df.index]]
+
+
 def ronda_3en1(mem, mandar=True, ahora=None):
-    """🤖 BOT 3 EN 1 (tres_en_uno.py = indicador 3EN1 v1.6): Buy y Sell de 15m en vela cerrada."""
+    """🤖 BOT 3 EN 1 (tres_en_uno.py = indicador 3EN1 v1.6): Buy y Sell de 15m en Oro, Bitcoin y Ethereum."""
     try:
         import tres_en_uno as t3
-        n = t3.ronda(mem, enviar_3en1, mandar, registrar, lambda c, tf: velas_frescas(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
+        n = t3.ronda(mem, enviar_3en1, mandar, lambda n: n, lambda c, tf: velas_3en1(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
                      abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
         mem.guardar()
         if n:
@@ -3350,7 +3369,7 @@ def correr_3en1(a):
     if a.ping:
         try:
             import tres_en_uno as t3
-            enviar_3en1(t3.resumen(registrar, velas_frescas, bd.fmt), a.enviar)
+            enviar_3en1(t3.resumen(lambda n: n, velas_3en1, bd.fmt, lambda m: bd.mercado_abierto(_familia(m))), a.enviar)
         except Exception as e:  # noqa: BLE001
             print(f"  ! 🤖 3 en 1, arranque: {type(e).__name__}: {e}", flush=True)
     while True:
