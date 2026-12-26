@@ -1,5 +1,5 @@
 //@version=6
-// CURSO IA v1.0: los flujos del curso en un solo código
+// CURSO IA v1.1: los flujos del curso en un solo código, con versión para 15m
 //   1 Estructura · 2 Soportes y resistencias · 3 SMA 50 + MACD 3-10-16 · 4 Varias temporalidades
 //   5 Estrategia SMA 50 · 6 Backtest contra comprar y mantener · 7 Riesgo, lista y alertas
 strategy("Curso IA: Estructura + Niveles + SMA 50", shorttitle="CURSO IA", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.1, pyramiding=0, margin_long=0, margin_short=0, max_lines_count=100, max_labels_count=100, max_boxes_count=50)
@@ -7,14 +7,16 @@ strategy("Curso IA: Estructura + Niveles + SMA 50", shorttitle="CURSO IA", overl
 // ───────────── AJUSTES ─────────────
 g1 = "1 · Estructura del mercado"
 verEst = input.bool(true, "Mostrar HH, HL, LH, LL", group=g1)
+verPre = input.bool(true, "Mostrar el precio de cada giro", group=g1)
 verRot = input.bool(true, "Mostrar BOS y CHoCH", group=g1)
 pivN   = input.int(10, "Velas a cada lado del giro", minval=2, maxval=50, group=g1)
 
 g2 = "2 · Soportes y resistencias"
 verNiv = input.bool(true, "Mostrar las zonas", group=g2)
+nivIni = input.time(timestamp("2024-01-01T00:00:00"), "Contar los giros desde", group=g2)
 nivN   = input.int(3, "Zonas por lado", minval=1, maxval=6, group=g2)
 nivTol = input.float(0.5, "Ancho de la zona (veces el ATR)", minval=0.1, step=0.1, group=g2)
-nivMem = input.int(80, "Giros que recuerda", minval=20, maxval=150, group=g2)
+nivMem = input.int(120, "Giros que recuerda", minval=20, maxval=150, group=g2)
 verMax = input.bool(true, "Máximo histórico cargado", group=g2)
 verRed = input.bool(true, "Números redondos", group=g2)
 
@@ -31,6 +33,7 @@ tfB = input.timeframe("60", "Media", group=g4)
 tfC = input.timeframe("5", "Pequeña", group=g4)
 
 g5 = "5 · Estrategia"
+version = input.string("Automática", "Versión", options=["Automática", "Curso (cruce simple)", "15m (1D y 1h a favor, SL y objetivo)"], group=g5, tooltip="Automática: en 1D usa la del curso. En temporalidades menores usa la de 15m, solo compras.")
 modo = input.string("Solo compra (curso)", "Operaciones", options=["Solo compra (curso)", "Compra y venta"], group=g5)
 
 g7 = "7 · Riesgo"
@@ -39,6 +42,7 @@ riesgoP = input.float(2.0, "Riesgo por operación %", minval=0.1, step=0.1, grou
 rr      = input.float(3.0, "Objetivo (veces el riesgo)", minval=0.5, step=0.5, group=g7)
 unidad  = input.float(1.0, "Unidades en 1 lote", minval=0.0001, group=g7, tooltip="Bitcoin suele ser 1 y oro 100. Confírmalo con tu broker.")
 loteMin = input.float(0.01, "Lote mínimo", minval=0.0001, step=0.01, group=g7)
+spread  = input.float(0.0, "Tu spread en puntos", minval=0.0, step=1.0, group=g7, tooltip="La diferencia entre los dos precios de tu broker. Con 0 no se revisa.")
 
 g8 = "Paneles"
 verPan = input.bool(true, "Panel de análisis", group=g8)
@@ -56,6 +60,7 @@ float mSen = macT == "EMA" ? mSenE : mSenS
 plot(sma, "SMA 50", color=color.purple, linewidth=4)
 
 // ───────────── 1 · ESTRUCTURA ─────────────
+f_giro(string t, float p) => verPre ? t + "\n" + str.tostring(p, format.mintick) : t
 float ph = ta.pivothigh(high, pivN, pivN)
 float pl = ta.pivotlow(low, pivN, pivN)
 var float ulH = na
@@ -74,14 +79,14 @@ if not na(ph)
     xH := bar_index - pivN
     rotoH := false
     if verEst and tH != 0
-        label.new(xH, ph, tH == 1 ? "HH" : "LH", style=label.style_label_down, color=color.new(color.black, 100), textcolor=tH == 1 ? color.green : color.red, size=size.small)
+        label.new(xH, ph, f_giro(tH == 1 ? "HH" : "LH", ph), style=label.style_label_down, color=color.new(color.black, 100), textcolor=tH == 1 ? color.green : color.red, size=size.small)
 if not na(pl)
     tL := na(ulL) ? 0 : pl > ulL ? 1 : -1
     ulL := pl
     xL := bar_index - pivN
     rotoL := false
     if verEst and tL != 0
-        label.new(xL, pl, tL == 1 ? "HL" : "LL", style=label.style_label_up, color=color.new(color.black, 100), textcolor=tL == 1 ? color.green : color.red, size=size.small)
+        label.new(xL, pl, f_giro(tL == 1 ? "HL" : "LL", pl), style=label.style_label_up, color=color.new(color.black, 100), textcolor=tL == 1 ? color.green : color.red, size=size.small)
 
 // 1 = alcista, -1 = bajista, 0 = lateral
 int estr = tH == 1 and tL == 1 ? 1 : tH == -1 and tL == -1 ? -1 : 0
@@ -106,19 +111,23 @@ if rompeL
 // ───────────── 2 · SOPORTES Y RESISTENCIAS ─────────────
 var array<float> gP = array.new_float(0)
 var array<float> gV = array.new_float(0)
+var array<int> gT = array.new_int(0)
 float volMed = ta.sma(volume, 50)
 float volGiro = nz(volume[pivN]) > nz(volMed[pivN]) ? 1.0 : 0.0
-f_guarda(float p) =>
+f_guarda(float p, int tipo) =>
     array.push(gP, p)
     array.push(gV, volGiro)
+    array.push(gT, tipo)
     if array.size(gP) > nivMem
         array.shift(gP)
         array.shift(gV)
+        array.shift(gT)
     array.size(gP)
-if not na(ph)
-    f_guarda(ph)
-if not na(pl)
-    f_guarda(pl)
+bool cuentaGiro = time >= nivIni
+if not na(ph) and cuentaGiro
+    f_guarda(ph, 1)
+if not na(pl) and cuentaGiro
+    f_guarda(pl, -1)
 
 var float maxHist = high
 maxHist := math.max(maxHist, high)
@@ -156,6 +165,7 @@ f_zonas(bool arriba) =>
                 float zb = centro
                 int cuenta2 = 0
                 int conVol = 0
+                int altos = 0
                 for j = 0 to n - 1
                     float p = array.get(gP, j)
                     if not array.get(usado, j) and math.abs(p - centro) <= tol
@@ -163,9 +173,10 @@ f_zonas(bool arriba) =>
                         zb := math.min(zb, p)
                         cuenta2 += 1
                         conVol += int(array.get(gV, j))
+                        altos += array.get(gT, j) == 1 ? 1 : 0
                         array.set(usado, j, true)
                 color cz = arriba ? color.red : color.green
-                string tz = (arriba ? "Resistencia · " : "Soporte · ") + str.tostring(cuenta2) + " toques" + (conVol > 0 ? " · volumen alto" : "")
+                string tz = (arriba ? "Resistencia · " : "Soporte · ") + str.tostring(cuenta2) + " toques" + (conVol > 0 ? " · volumen alto" : "") + (altos > 0 and altos < cuenta2 ? " · fue piso y techo" : "")
                 array.push(zonas, box.new(bar_index - 60, zt, bar_index + 25, zb, border_color=color.new(cz, 40), bgcolor=color.new(cz, 82), text=tz, text_color=cz, text_size=size.tiny, text_halign=text.align_right))
                 hechas += 1
     hechas
@@ -208,21 +219,25 @@ int rA = request.security(syminfo.tickerid, tfA, f_tf())
 int rB = request.security(syminfo.tickerid, tfB, f_tf())
 int rC = request.security(syminfo.tickerid, tfC, f_tf())
 
-// ───────────── 5 · ESTRATEGIA DEL CURSO ─────────────
+// Dirección para la versión de 15m: última vela cerrada de la temporalidad grande y de la media
+f_lado() =>
+    float s = ta.sma(close, smaN)
+    int r = close > s ? 1 : close < s ? -1 : 0
+    r[1]
+int ladoA = request.security(syminfo.tickerid, tfA, f_lado(), lookahead=barmerge.lookahead_on)
+int ladoB = request.security(syminfo.tickerid, tfB, f_lado(), lookahead=barmerge.lookahead_on)
+bool chico = version == "Automática" ? timeframe.isintraday : version != "Curso (cruce simple)"
+
+// ───────────── 5 · ESTRATEGIA ─────────────
 // La vela debe CERRAR al otro lado de la SMA. La orden entra en la apertura siguiente
+// Curso: compra encima y sale debajo. 15m: solo compra con 1D y 1h a favor, y sale en el SL o en el objetivo
 bool cruzaArr = ta.crossover(close, sma)
 bool cruzaAba = ta.crossunder(close, sma)
-bool ambos = modo == "Compra y venta"
-if cruzaArr
-    strategy.entry("Compra", strategy.long)
-if cruzaAba
-    if ambos
-        strategy.entry("Venta", strategy.short)
-    else
-        strategy.close("Compra")
+bool ambos = modo == "Compra y venta" and not chico
+bool entra = chico ? cruzaArr and ladoA == 1 and ladoB == 1 and strategy.position_size == 0 : cruzaArr
 
 // ───────────── 7 · PLAN DE RIESGO ─────────────
-// SL detrás del último giro y objetivo a 3 veces el riesgo. Es una guía: el backtest del curso no los usa
+// SL detrás del último giro y objetivo a 3 veces el riesgo
 var int pLado = 0
 var float pEnt = na
 var float pSL = na
@@ -231,17 +246,17 @@ var int pX = na
 var string pEstado = "SIN PLAN"
 float minCerca = ta.lowest(low, 20)
 float maxCerca = ta.highest(high, 20)
-bool nuevo = cruzaArr or (cruzaAba and ambos)
+bool nuevo = entra or (cruzaAba and ambos)
 if nuevo
-    pLado := cruzaArr ? 1 : -1
+    pLado := entra ? 1 : -1
     pEnt := close
     float baseL = not na(ulL) and ulL < close ? ulL : minCerca
     float baseH = not na(ulH) and ulH > close ? ulH : maxCerca
-    pSL := cruzaArr ? baseL - atr * 0.1 : baseH + atr * 0.1
+    pSL := entra ? baseL - atr * 0.1 : baseH + atr * 0.1
     pObj := pEnt + (pEnt - pSL) * rr
     pX := bar_index
     pEstado := "VIGENTE"
-else if cruzaAba
+else if cruzaAba and not chico
     pLado := 0
     pEstado := "SIN PLAN"
 else if pLado != 0 and pEstado == "VIGENTE"
@@ -250,10 +265,23 @@ else if pLado != 0 and pEstado == "VIGENTE"
     else if pLado == 1 ? high >= pObj : low <= pObj
         pEstado := "TOCÓ EL OBJETIVO"
 
+// En 15m el tamaño sale del riesgo, sin pasar del 100% de la cuenta
+float tam = chico and entra ? math.min(strategy.equity * riesgoP / 100 / (pEnt - pSL), strategy.equity / close) : na
+if entra
+    strategy.entry("Compra", strategy.long, qty=tam)
+    if chico
+        strategy.exit("Salida", "Compra", stop=pSL, limit=pObj)
+if cruzaAba and not chico
+    if ambos
+        strategy.entry("Venta", strategy.short)
+    else
+        strategy.close("Compra")
+
 float dist = math.abs(pEnt - pSL)
 float dinero = cuenta * riesgoP / 100
 float lotes = math.floor(dinero / (dist * unidad) / loteMin + 0.000001) * loteMin
 float minimo = dist * unidad * loteMin
+float usa = lotes * unidad * pEnt / cuenta * 100
 bool cabe = pLado != 0 and lotes >= loteMin
 
 var line lE = na
@@ -270,27 +298,32 @@ if barstate.islast
         lO := line.new(x0, pObj, bar_index + 15, pObj, color=color.green, width=2)
 
 // ───────────── PANEL DE ANÁLISIS ─────────────
-int quiero = close > sma ? 1 : -1
+int quiero = chico or not ambos ? 1 : close > sma ? 1 : -1
+int smaL = close > sma ? 1 : -1
 int mac = macd > mSen ? 1 : -1
-int puntos = (estr == quiero ? 1 : 0) + (mac == quiero ? 1 : 0) + (rA == quiero ? 1 : 0) + (rB == quiero ? 1 : 0) + (rC == quiero ? 1 : 0)
+int vA = chico ? ladoA : rA
+int vB = chico ? ladoB : rB
+int puntos = (estr == quiero ? 1 : 0) + (smaL == quiero ? 1 : 0) + (mac == quiero ? 1 : 0) + (vA == quiero ? 1 : 0) + (vB == quiero ? 1 : 0) + (rC == quiero ? 1 : 0)
 f_pal(int v) => v == 1 ? "ALCISTA" : v == -1 ? "BAJISTA" : "LATERAL"
 f_col(int v) => v == 1 ? color.lime : v == -1 ? color.red : color.silver
 
-var table pan = table.new(position.bottom_right, 2, 14, bgcolor=color.new(color.black, 10), border_width=1)
+var table pan = table.new(position.bottom_right, 2, 16, bgcolor=color.new(color.black, 10), border_width=1)
 f_fila(int f, string a, string b, color c) =>
     table.cell(pan, 0, f, a, text_color=color.white, text_size=size.tiny, text_halign=text.align_left)
     table.cell(pan, 1, f, b, text_color=c, text_size=size.tiny)
+f_lista(int f, string a, int v) =>
+    f_fila(f, (v == quiero ? "✔ " : "✘ ") + a, f_pal(v), f_col(v))
 
 if barstate.islast and verPan
-    string dir = quiero == 1 ? "COMPRA" : ambos ? "VENTA" : "FUERA"
-    f_fila(0, "CURSO IA", timeframe.isdaily ? "1D, como el curso" : "El curso usa 1D", timeframe.isdaily ? color.lime : color.orange)
-    f_fila(1, "Estructura", f_pal(estr), f_col(estr))
-    f_fila(2, "SMA " + str.tostring(smaN), dir, f_col(quiero))
-    f_fila(3, "MACD 3-10-16", f_pal(mac), f_col(mac))
-    f_fila(4, "Marco " + tfA, f_pal(rA), f_col(rA))
-    f_fila(5, "Marco " + tfB, f_pal(rB), f_col(rB))
-    f_fila(6, "Marco " + tfC, f_pal(rC), f_col(rC))
-    f_fila(7, "Confluencia", str.tostring(puntos) + " de 5", puntos >= 4 ? color.lime : puntos == 3 ? color.yellow : color.silver)
+    bool caro = spread > 0 and spread > dist * 0.1
+    f_fila(0, "CURSO IA", chico ? "Versión 15m" : "Versión curso", (chico ? timeframe.period == "15" : timeframe.isdaily) ? color.lime : color.orange)
+    f_lista(1, "Estructura", estr)
+    f_lista(2, "SMA " + str.tostring(smaN), smaL)
+    f_lista(3, "MACD 3-10-16", mac)
+    f_lista(4, "Marco " + tfA, vA)
+    f_lista(5, "Marco " + tfB, vB)
+    f_lista(6, "Marco " + tfC, rC)
+    f_fila(7, "Lista para " + (quiero == 1 ? "comprar" : "vender"), str.tostring(puntos) + " de 6", puntos >= 5 ? color.lime : puntos >= 3 ? color.yellow : color.silver)
     f_fila(8, "Plan", pEstado, pEstado == "VIGENTE" ? color.lime : color.silver)
     if pLado != 0
         f_fila(9, "Entrada", str.tostring(pEnt, format.mintick), color.white)
@@ -298,20 +331,23 @@ if barstate.islast and verPan
         f_fila(11, "Objetivo", str.tostring(pObj, format.mintick), color.lime)
         f_fila(12, "Lotes con " + str.tostring(riesgoP) + "%", cabe ? str.tostring(lotes) : "NO CABE", cabe ? color.lime : color.red)
         f_fila(13, "Riesgo del lote mínimo", "$" + str.tostring(minimo, "0.00"), color.white)
+        f_fila(14, "Cuenta que usa", cabe ? str.tostring(usa, "0") + "%" + (usa > 100 ? " (apalancado)" : "") : "-", usa > 100 ? color.orange : color.white)
+        f_fila(15, "Spread", spread == 0 ? "Ponlo en ajustes" : caro ? "MUY CARO" : "Bien", caro ? color.red : spread == 0 ? color.silver : color.lime)
     else
-        table.clear(pan, 0, 9, 1, 13)
+        table.clear(pan, 0, 9, 1, 15)
 
 // ───────────── 6 · RESULTADOS ─────────────
-// Con comisión: el probador. Sin comisión: se multiplica cada operación cerrada
+// Con comisión: el probador. Sin comisión: se acumula la ganancia bruta de cada operación cerrada
 var float sinCom = 1.0
 int cer = strategy.closedtrades
 int cerAnt = nz(cer[1])
+float netoAnt = nz(strategy.netprofit[1])
 if cer > cerAnt
     for i = cerAnt to cer - 1
         float e = strategy.closedtrades.entry_price(i)
         float s = strategy.closedtrades.exit_price(i)
-        sinCom *= strategy.closedtrades.size(i) > 0 ? s / e : 2 - s / e
-float abierta = strategy.position_size > 0 ? close / strategy.position_avg_price : strategy.position_size < 0 ? 2 - close / strategy.position_avg_price : 1.0
+        sinCom *= 1 + strategy.closedtrades.size(i) * (s - e) / (strategy.initial_capital + netoAnt)
+float abierta = strategy.position_size != 0 ? 1 + strategy.position_size * (close - strategy.position_avg_price) / (strategy.initial_capital + strategy.netprofit) : 1.0
 
 var float bhIni = na
 var float bhPico = na
@@ -342,9 +378,9 @@ if barstate.islast and verRes
     f_res(6, "Peor caída manteniendo", str.tostring(bhCaida, "0") + "%", color.white)
 
 // ───────────── ALERTAS ─────────────
-if cruzaArr
-    alert("CURSO IA " + syminfo.ticker + ": cerró encima de la SMA. COMPRA", alert.freq_once_per_bar_close)
-if cruzaAba
+if entra
+    alert("CURSO IA " + syminfo.ticker + ": COMPRA. Entrada " + str.tostring(pEnt, format.mintick) + ", SL " + str.tostring(pSL, format.mintick) + ", objetivo " + str.tostring(pObj, format.mintick), alert.freq_once_per_bar_close)
+if cruzaAba and not chico
     alert("CURSO IA " + syminfo.ticker + ": cerró debajo de la SMA. " + (ambos ? "VENTA" : "SALIR"), alert.freq_once_per_bar_close)
 if rompeH
     alert("CURSO IA " + syminfo.ticker + ": " + txH + " al alza", alert.freq_once_per_bar_close)
