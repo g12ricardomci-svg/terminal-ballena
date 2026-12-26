@@ -19,12 +19,12 @@ import numpy as np
 import pandas as pd
 
 ACTIVO = True
-MERCADOS = ["Bitcoin"]          # para sumar otro: su nombre en ballena_analista.MERCADOS, ej. "Oro (XAU)"
+MERCADOS = ["Oro (XAU)", "Bitcoin", "Ethereum"]      # pedido del usuario, 26-dic-2026
 TF, MINUTOS = "15m", 15
 CLAVE = "tres_en_uno"
 ETIQUETA = "3 EN 1"
 CUENTA, RIESGO_PCT, LOTE_MIN, RR = 10.0, 2.0, 0.01, 3.0
-UNIDADES = {"Bitcoin": 1.0}     # unidades en 1 lote
+UNIDADES = {"Oro (XAU)": 100.0, "Bitcoin": 1.0, "Ethereum": 1.0}     # unidades en 1 lote
 PIV, MIN_VELAS = 10, 400
 TARDE_MIN = 20                  # una señal con más minutos que esto ya no se manda
 
@@ -292,17 +292,27 @@ def _marcos(velas, clave):
     return out
 
 
-def resumen(registrar, velas, fmt=str):
+def _bajar(velas, clave, tf):
+    """Que falle un mercado no frena a los otros."""
+    try:
+        return velas(clave, tf)
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! 🤖 3 en 1 · {clave} {tf}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+        return None
+
+
+def resumen(registrar, velas, fmt=str, abierto=lambda m: True):
     """Mensaje de arranque: que está activo y cómo está el semáforo ahora."""
-    t = [f"✅ BOT {ETIQUETA} ACTIVO\nTe aviso cada Buy y Sell de 15M cuando la vela cierra, y si el plan toca el SL, el "
+    t = [f"✅ BOT {ETIQUETA} ACTIVO\nMercados: {', '.join(MERCADOS)}\nTe aviso cada Buy y Sell de 15M cuando la vela cierra, y si el plan toca el SL, el "
          "objetivo o se cancela."]
     for nombre in MERCADOS:
-        df = velas(registrar(nombre), TF)
+        df = _bajar(velas, registrar(nombre), TF)
         if df is None or len(df) < MIN_VELAS:
             t.append(f"{nombre}: sin datos ahora, sigo intentando.")
             continue
         r = calcular(df)
-        t.append(f"{nombre}: {fmt(float(df['close'].iloc[-1]))}\n{_semaforo(r, len(df) - 1)}")
+        cerrado = "" if abierto(nombre) else " · mercado cerrado, avisa cuando abra"
+        t.append(f"{nombre}: {fmt(float(df['close'].iloc[-1]))}{cerrado}\n{_semaforo(r, len(df) - 1)}")
     return "\n\n".join(t + ["🧪 Solo demo: en las pruebas este método todavía no ganó."])
 
 
@@ -316,7 +326,7 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
         if not abierto(nombre):
             continue
         clave = registrar(nombre)
-        df = velas(clave, TF)
+        df = _bajar(velas, clave, TF)
         if df is None or len(df) < MIN_VELAS:
             print(f"  ! 🤖 3 en 1 · {nombre}: sin velas suficientes ({0 if df is None else len(df)})", flush=True)
             continue
