@@ -3373,9 +3373,11 @@ def noticia_3en1(nombre, ahora=None):
 def ronda_3en1(mem, mandar=True, ahora=None):
     """🤖 BOT 3 EN 1 (tres_en_uno.py = indicador 3EN1 v1.6): Buy y Sell de 15m en Oro, Bitcoin y Ethereum."""
     try:
+        import maquina_tiempo
         import tres_en_uno as t3
         n = t3.ronda(mem, enviar_3en1, mandar, lambda n: n, lambda c, tf: velas_3en1(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
-                     abierto=lambda m: bd.mercado_abierto(_familia(m), ahora), noticia=lambda m: noticia_3en1(m, ahora))
+                     abierto=lambda m: bd.mercado_abierto(_familia(m), ahora), noticia=lambda m: noticia_3en1(m, ahora),
+                     maquina=maquina_tiempo.texto)
         mem.guardar()
         if n:
             print(f"  -> 🤖 3 en 1: {n} aviso(s)", flush=True)
@@ -3385,6 +3387,18 @@ def ronda_3en1(mem, mandar=True, ahora=None):
     except Exception as e:  # noqa: BLE001
         print(f"  ! 🤖 3 en 1: {type(e).__name__}: {e}", flush=True)
         return 0
+
+
+def preparar_tiempo_3en1(margen=60):
+    """⏳ Baja la historia de la Máquina del Tiempo solo si falta más de `margen` segundos para el próximo cierre de 5m."""
+    try:
+        import maquina_tiempo
+        import tres_en_uno as t3
+        limite = (time.time() // 300 + 1) * 300 - margen
+        while time.time() < limite and maquina_tiempo.preparar(t3.MERCADOS, t3.TFS, limite=limite):
+            pass
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! ⏳ Máquina del Tiempo: {type(e).__name__}: {e}", flush=True)
 
 
 def ronda_gatillo_3en1(mem, mandar=True, ahora=None):
@@ -3425,6 +3439,7 @@ def correr_3en1(a):
         if a.minutos and bd.hay_version_nueva():
             print("Versión nueva en GitHub: me relanzo con ella.", flush=True)
             break
+        preparar_tiempo_3en1()
         time.sleep(seg - time.time() % seg + 2)
 
 

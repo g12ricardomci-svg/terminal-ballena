@@ -20,8 +20,8 @@ PAUSA = 300                        # si Bitstamp falla, no se insiste durante 5 
 _CACHE, _PAUSA = {}, {"hasta": 0.0}
 
 
-def _bajar(par, paso):
-    req = urllib.request.Request(URL.format(par=par, paso=paso), headers={"User-Agent": "Mozilla/5.0 (compatible; velas/1.0)"})
+def _bajar(par, paso, hasta=None):
+    req = urllib.request.Request(URL.format(par=par, paso=paso) + (f"&end={hasta}" if hasta else ""), headers={"User-Agent": "Mozilla/5.0 (compatible; velas/1.0)"})
     with urllib.request.urlopen(req, timeout=6) as r:
         filas = json.load(r)["data"]["ohlc"]
     d = pd.DataFrame([[float(x[k]) for k in ("open", "high", "low", "close", "volume")] for x in filas],

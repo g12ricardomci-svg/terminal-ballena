@@ -617,3 +617,9 @@ Prerregistro: `preregistro_orion.md`. 9 mercados, 2019 → nov-2024 (Binance + H
 - Aronson: port fiel a Python (`investigacion/confluencia_v7/codigo/v7.py`) + versión independiente (`v7_b.py`). E0 pasa: 0 diferencias en señales (EURUSD 1H, GBPJPY 15m, BTC 4H), sin mirada al futuro (10 cortes), 4 señales verificadas a mano.
 - Conteo de señales en DECIDIR (sin resultados): 15m 62.264 · 1H 16.768 · 4H 4.859.
 - Borrador de prerregistro: `investigacion/preregistro_confluencia_v7.md`. Pendiente: revisión visual de 10 casos (paso 4b) y respuestas de la dueña a 8 preguntas. No se ha medido nada.
+
+## Examen del 3 en 1 (27-dic-2026) · reglas fijadas antes de ver números
+- **Qué:** 7.507 Buy/Sell reales de 15m y 1h (24-dic-2025 a 24-dic-2026) en oro, BTC, ETH, EUR/USD, GBP/USD y USD/JPY, con el código del bot. SL del último giro, objetivo 3R, salida en velas de 1m, neto de spread (forex y oro: spread estimado; sin swap).
+- **Todas:** estudio +0,022R (n=4.958), examen −0,014R (n=2.478). **De color:** −0,052R y +0,129R. **Grises:** +0,045R y −0,061R. **Estiradas:** +0,050R y −0,063R. Ningún grupo gana en las dos partes: **no aprueba**, queda en empate.
+- **POSIBLE COMPRA/VENTA:** solo 5 en un año, no se puede medir.
+- **Pista sin demostrar** (corte no fijado antes): de color en 1h, +0,129R (n=226) y +0,263R (n=112), con intervalos que incluyen pérdidas. Hay que seguirla con datos nuevos.
