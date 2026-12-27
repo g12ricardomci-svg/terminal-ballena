@@ -142,23 +142,29 @@ def leer(nombre, tf, d, favor, df):
     n = ganan + pierden
     real = (ganan * t3.RR - pierden) / n - coste if n else None
     p5, p50, p95 = (u["e"] + x * u["atr"] for x in np.percentile(fin, [5, 50, 95]))
-    corte = 0.05 * (1 + t3.RR)
+    # Margen de suerte: con pocos casos la media engaña; hay que ganar o perder por más que ese margen
+    p = (ganan + 1) / (n + 2)
+    corte = max(0.05 * (1 + t3.RR), 1.64 * (1 + t3.RR) * (p * (1 - p) / max(n, 1)) ** 0.5)
     if n < 20:
         que = "pocos casos, no alcanza para decidir"
     elif real <= -corte:
         que = "en contra: mejor NO entrar"
-    elif real >= corte and media - coste >= corte:
+    elif real >= corte and media - coste >= 0.05 * (1 + t3.RR):
         que = "a favor: busca la entrada"
     else:
         que = "moneda al aire: ESPERA"
     return {"obj": ganan, "sl": pierden, "real": real, "po": po, "ps": ps, "media": media - coste,
-            "p5": p5, "p50": p50, "p95": p95, "que": que}
+            "sube": 100 * float((fin > 0).mean()), "cambio": 100 * (p50 / u["e"] - 1), "p5": p5, "p50": p50, "p95": p95, "que": que}
 
 
 def texto(nombre, tf, d, favor, df, fmt=str):
     r = leer(nombre, tf, d, favor, df)
     if not r:
         return None
-    return (f"⏳ MÁQUINA DEL TIEMPO\n· Casos iguales: {r['obj']} objetivo, {r['sl']} SL\n"
-            f"· {ESCENARIOS:,} escenarios: {r['po']:.0f}% objetivo, {r['ps']:.0f}% SL, {100 - r['po'] - r['ps']:.0f}% sigue abierta\n"
-            f"· En {VELAS * PASOS} velas: {fmt(r['p50'])} (entre {fmt(r['p5'])} y {fmt(r['p95'])})\n· {r['que']}")
+    horas = VELAS * PASOS * t3.MIN_TF[tf] / 60
+    return (f"⏳ MÁQUINA DEL TIEMPO ({ESCENARIOS:,} escenarios)\n"
+            f"· 📈 Sube {r['sube']:.0f}% · 📉 Baja {100 - r['sube']:.0f}%\n"
+            f"· 🎯 Proyección en {horas:.0f} horas: {fmt(r['p50'])} ({r['cambio']:+.2f}%)\n"
+            f"· Rango: {fmt(r['p5'])} a {fmt(r['p95'])}\n"
+            f"· Llega al objetivo {r['po']:.0f}% · al SL {r['ps']:.0f}% · sigue abierta {100 - r['po'] - r['ps']:.0f}%\n"
+            f"· Casos reales iguales: {r['obj']} objetivo, {r['sl']} SL\n· {r['que']}")

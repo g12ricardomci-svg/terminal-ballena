@@ -67,3 +67,22 @@ def test_sale_en_el_mensaje_y_si_falla_sale_igual(monkeypatch):
             t3.ronda(mem, lambda m, x: msgs.append(m) or True, True, lambda n: n, lambda c, tf, k=k: df.iloc[:k],
                      ahora=df.index[k - 1] + pd.Timedelta(minutes=15, seconds=5), maquina=maquina)
         assert len(msgs) == 1 and ("⏳ PRUEBA" in msgs[0]) is esta
+
+
+def test_porcentaje_proyeccion_y_margen_de_suerte():
+    df = velas()
+    s = [x for x in t3.calcular(df)["sucesos"] if x["tipo"] == "senal"][-3]
+    corte = df.iloc[:s["i"] + 1]
+    mt.preparar(["Bitcoin"], ["15m"], lambda n, tf, limite=None: corte)
+    k = mt._CASOS["Bitcoin", "15m"][1]
+    iguales = [x for x in k if x["d"] == s["d"] and x["favor"] == s["favor"] and x["t"] < corte.index[-1]]
+    assert len(iguales) >= 26
+    for i, x in enumerate(iguales):                    # 9 de 26 (+0,38R) con 3R puede ser suerte
+        x["res"] = 0 if i >= 26 else 1 if i < 9 else -1
+    r = mt.leer("Bitcoin", "15m", s["d"], s["favor"], corte)
+    assert r["real"] > 0.2 and r["que"].startswith("moneda al aire") and 0 <= r["sube"] <= 100
+    tx = mt.texto("Bitcoin", "15m", s["d"], s["favor"], corte)
+    assert "Sube" in tx and "Baja" in tx and "Proyección en 15 horas" in tx
+    for x in iguales:
+        x["res"] = -1
+    assert mt.leer("Bitcoin", "15m", s["d"], s["favor"], corte)["que"].startswith("en contra")
