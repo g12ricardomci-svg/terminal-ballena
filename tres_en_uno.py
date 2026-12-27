@@ -543,7 +543,7 @@ def _vigila(st, nombre, ahora, enviar, mandar):
                                       "Puede ser feriado o una falla.\nMira tu gráfico: por ahora no te puedo avisar de este mercado.", mandar))
 
 
-def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=lambda m: True, noticia=None):
+def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=lambda m: True, noticia=None, maquina=None):
     """Revisa la última vela cerrada de cada mercado y manda lo nuevo. `enviar(msg, mandar)` devuelve True si salió."""
     if not ACTIVO:
         return 0
@@ -557,7 +557,7 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
         for tf in TFS:
             st = memoria.setdefault(nombre if tf == TF else f"{nombre}|{tf}", {})
             try:                                              # que falle un mercado no deja a los demás sin revisar
-                total += _ronda_tf(st, nombre, registrar(nombre), tf, enviar, mandar, velas, fmt, ahora, noticia)
+                total += _ronda_tf(st, nombre, registrar(nombre), tf, enviar, mandar, velas, fmt, ahora, noticia, maquina)
             except Exception as e:  # noqa: BLE001
                 print(f"  ! 🤖 3 en 1 · {nombre} {tf}: {type(e).__name__}: {str(e)[:160]}", flush=True)
             if tf == TF:
@@ -565,7 +565,7 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
     return total
 
 
-def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora, noticia=None):
+def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora, noticia=None, maquina=None):
     paso, total = pd.Timedelta(minutes=MIN_TF[tf]), 0
     if "ult" in st and ahora < pd.Timestamp(st["ult"]) + 2 * paso:
         return 0                                              # todavía no cierra otra vela
@@ -602,6 +602,12 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora, noticia=
                 lugar, gatillo = (_bajar(velas, clave, x) for x in CLASE[tf])
                 bruj, esp, tira = brujula(velas, clave, tf, r), espacio(df), estirado(df)
             msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp, tira)
+            if maquina and ev["tipo"] == "senal":
+                try:
+                    tm = maquina(nombre, tf, ev["d"], ev["favor"], df.iloc[:ev["i"] + 1], fmt)
+                except Exception as e:  # noqa: BLE001
+                    tm = print(f"  ! ⏳ {nombre} {tf}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+                msg += f"\n{tm}" if tm else ""               # sin historia o con falla, el mensaje sale igual
             aviso = noticia(nombre) if noticia and ev["tipo"] == "senal" else None
             if aviso:
                 msg += f"\n📰 {aviso}"
