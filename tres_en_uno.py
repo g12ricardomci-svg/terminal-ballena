@@ -44,6 +44,7 @@ SPREAD = {"Bitcoin": 17.10, "Ethereum": 2.50}     # el de Vantage del usuario (f
 SPREAD_MAX = 0.10               # regla de la clase: el spread no pasa del 10 % del SL
 PIV, MIN_VELAS = 10, 400
 ESTIRADO = 2.0                  # bandas de Keltner: a más de 2 ATR de la EMA 20 el precio está estirado (solo avisa)
+SIN_DATOS_MIN = 60              # avisa UNA vez si un mercado abierto lleva esto sin velas nuevas (0 = apagado)
 TARDE_MIN = 20                  # una señal con más minutos que esto ya no se manda
 
 
@@ -530,7 +531,19 @@ def resumen(registrar, velas, fmt=str, abierto=lambda m: True):
     return "\n\n".join(t + ["🧪 Solo demo: en las pruebas este método todavía no ganó."])
 
 
-def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=lambda m: True):
+def _vigila(st, nombre, ahora, enviar, mandar):
+    """El silencio no debe engañar: si el mercado está abierto y no llegan velas de 15m, un solo aviso."""
+    if "ult" in st and ahora < pd.Timestamp(st["ult"]) + 3 * pd.Timedelta(minutes=MINUTOS):
+        st.pop("sin", None)
+        st.pop("sin_aviso", None)
+        return
+    desde = pd.Timestamp(st.setdefault("sin", str(ahora)))
+    if SIN_DATOS_MIN and not st.get("sin_aviso") and ahora - desde >= pd.Timedelta(minutes=SIN_DATOS_MIN):
+        st["sin_aviso"] = bool(enviar(f"⚠️ SIN DATOS · {nombre.split(' (')[0]}\nLlevo más de {SIN_DATOS_MIN} min sin velas nuevas. "
+                                      "Puede ser feriado o una falla.\nMira tu gráfico: por ahora no te puedo avisar de este mercado.", mandar))
+
+
+def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=lambda m: True, noticia=None):
     """Revisa la última vela cerrada de cada mercado y manda lo nuevo. `enviar(msg, mandar)` devuelve True si salió."""
     if not ACTIVO:
         return 0
@@ -538,14 +551,21 @@ def ronda(mem, enviar, mandar, registrar, velas, fmt=str, ahora=None, abierto=la
     total, memoria = 0, mem.d.setdefault(CLAVE, {})
     for nombre in MERCADOS:
         if not abierto(nombre):
+            for k in ("sin", "sin_aviso"):
+                memoria.get(nombre, {}).pop(k, None)
             continue
         for tf in TFS:
             st = memoria.setdefault(nombre if tf == TF else f"{nombre}|{tf}", {})
-            total += _ronda_tf(st, nombre, registrar(nombre), tf, enviar, mandar, velas, fmt, ahora)
+            try:                                              # que falle un mercado no deja a los demás sin revisar
+                total += _ronda_tf(st, nombre, registrar(nombre), tf, enviar, mandar, velas, fmt, ahora, noticia)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ! 🤖 3 en 1 · {nombre} {tf}: {type(e).__name__}: {str(e)[:160]}", flush=True)
+            if tf == TF:
+                _vigila(st, nombre, ahora, enviar, mandar)
     return total
 
 
-def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
+def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora, noticia=None):
     paso, total = pd.Timedelta(minutes=MIN_TF[tf]), 0
     if "ult" in st and ahora < pd.Timestamp(st["ult"]) + 2 * paso:
         return 0                                              # todavía no cierra otra vela
@@ -582,6 +602,9 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora):
                 lugar, gatillo = (_bajar(velas, clave, x) for x in CLASE[tf])
                 bruj, esp, tira = brujula(velas, clave, tf, r), espacio(df), estirado(df)
             msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp, tira)
+            aviso = noticia(nombre) if noticia and ev["tipo"] == "senal" else None
+            if aviso:
+                msg += f"\n📰 {aviso}"
         else:
             if marcos is None:
                 marcos, m = _marcos(velas, clave), mapa(df)

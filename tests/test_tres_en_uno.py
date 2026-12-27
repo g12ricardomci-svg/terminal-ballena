@@ -330,3 +330,49 @@ def test_precio_estirado_solo_avisa():
     si = [("15m", True, "a"), ("5m", True, "b"), ("1m", True, "c")]
     b = {"15m": 1, "1h": 0, "1D": -1}
     assert t3.conclusion(1, si, b, True, True) == "👉 POSIBLE COMPRA en demo (ojo: 1D en contra y precio estirado)"
+
+
+def test_si_el_calculo_de_un_mercado_falla_siguen_los_demas(monkeypatch):
+    monkeypatch.setattr(t3, "MERCADOS", ["Oro (XAU)", "Bitcoin", "Ethereum"])
+    vistos = []
+
+    def falla(st, nombre, *a):
+        vistos.append(nombre)
+        if nombre == "Bitcoin":
+            raise ValueError("dato raro")
+        return 0
+    monkeypatch.setattr(t3, "_ronda_tf", falla)
+    t3.ronda(Mem(), lambda m, x: True, True, lambda n: n, lambda c, tf: None)
+    assert vistos == ["Oro (XAU)", "Bitcoin", "Ethereum"]
+
+
+def test_avisa_una_vez_si_no_hay_datos():
+    mem, msgs, t = Mem(), [], pd.Timestamp("2026-12-23 12:00", tz="UTC")
+
+    def r(minutos, velas_=lambda c, tf: None, abierto=True):
+        t3.ronda(mem, lambda m, x: msgs.append(m) or True, True, lambda n: n, velas_,
+                 ahora=t + pd.Timedelta(minutes=minutos), abierto=lambda m: abierto)
+    for k in (0, 30, 55):
+        r(k)
+    assert not msgs
+    for k in (60, 65, 300):
+        r(k)
+    assert len(msgs) == 1 and "SIN DATOS · Bitcoin" in msgs[0]
+    r(305, abierto=False)                                     # cerró: la cuenta empieza de cero
+    r(310)
+    assert len(msgs) == 1 and mem.d[t3.CLAVE]["Bitcoin"]["sin"] == str(t + pd.Timedelta(minutes=310))
+
+
+def test_noticia_fuerte_sale_en_el_mensaje(monkeypatch):
+    import ballena_analista as ba
+    t = pd.Timestamp("2026-12-23 13:18", tz="UTC")
+    monkeypatch.setattr(ba, "_EVENTOS_3EN1", [{"titulo": "CPI", "pais": "USD", "hora": t + pd.Timedelta(minutes=12)}])
+    assert ba.noticia_3en1("Bitcoin", t) == "Noticia fuerte en 12 min: CPI (USD) → mejor esperar"
+    assert ba.noticia_3en1("Bitcoin", t - pd.Timedelta(hours=1)) is None
+    df = velas()
+    i = [e for e in t3.calcular(df)["sucesos"] if e["tipo"] == "senal" and e["i"] > 600][0]["i"]
+    mem, msgs = Mem(), []
+    for k in (i, i + 1):
+        t3.ronda(mem, lambda m, x: msgs.append(m) or True, True, lambda n: n, lambda c, tf, k=k: df.iloc[:k],
+                 ahora=df.index[k - 1] + pd.Timedelta(minutes=15, seconds=5), noticia=lambda m: "Noticia fuerte ahora: CPI")
+    assert any("\n📰 Noticia fuerte ahora: CPI" in m for m in msgs)
