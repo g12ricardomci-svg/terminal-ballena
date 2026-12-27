@@ -3353,15 +3353,34 @@ def velas_3en1(nombre, tf, ahora=None):
     return df[[bd.mercado_abierto(_familia(nombre), t) for t in df.index]]
 
 
+_EVENTOS_3EN1 = []
+
+
+def noticia_3en1(nombre, ahora=None):
+    """Noticia fuerte de 30 min antes a 15 después. Usa el calendario ya bajado: nunca retrasa el mensaje."""
+    try:
+        ahora = pd.Timestamp(ahora) if ahora is not None else pd.Timestamp.now(tz="UTC")
+        e, _ = noticia_cerca(nombre, _EVENTOS_3EN1, ahora, antes=30, despues=15)
+        if not e:
+            return None
+        m = round((e["hora"] - ahora).total_seconds() / 60)
+        return f"Noticia fuerte {f'en {m} min' if m > 0 else f'hace {-m} min' if m else 'ahora'}: {e['titulo']} ({e['pais']}) → mejor esperar"
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! 📰 3 en 1: {type(e).__name__}: {e}", flush=True)
+        return None
+
+
 def ronda_3en1(mem, mandar=True, ahora=None):
     """🤖 BOT 3 EN 1 (tres_en_uno.py = indicador 3EN1 v1.6): Buy y Sell de 15m en Oro, Bitcoin y Ethereum."""
     try:
         import tres_en_uno as t3
         n = t3.ronda(mem, enviar_3en1, mandar, lambda n: n, lambda c, tf: velas_3en1(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
-                     abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
+                     abierto=lambda m: bd.mercado_abierto(_familia(m), ahora), noticia=lambda m: noticia_3en1(m, ahora))
         mem.guardar()
         if n:
             print(f"  -> 🤖 3 en 1: {n} aviso(s)", flush=True)
+        if ahora is None:
+            _EVENTOS_3EN1[:] = calendario()                   # después de mandar, para la próxima ronda
         return n
     except Exception as e:  # noqa: BLE001
         print(f"  ! 🤖 3 en 1: {type(e).__name__}: {e}", flush=True)
