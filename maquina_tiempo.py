@@ -181,26 +181,28 @@ def leer(nombre, tf, d, favor, df):
 
 
 def texto(nombre, tf, d, favor, df, fmt=str):
-    """(TP y SL para arriba del mensaje, lectura para abajo), o None si la vela no tiene señal."""
+    """(TP y SL, lectura completa, freno) o None si la vela no tiene señal. El freno es la razón para no entrar, si hay una."""
     r = leer(nombre, tf, d, favor, df)
     if not r:
         return None
-    horas = VELAS * PASOS * t3.MIN_TF[tf] / 60
     riesgo = t3._usd(nombre, r)
-    caro = " ⚠️" if riesgo > t3.CUENTA * t3.RIESGO_PCT / 100 else ""
-    if r["tp"]:
-        gana = t3._usd(nombre, {"e": r["e"], "sl": r["tp"]})
-        plan = (f"🎯 TP {fmt(r['tp'])} (línea amarilla)\n🛑 SL {fmt(r['sl'])}\n"
-                f"💵 Arriesgas ${riesgo:.2f}{caro} para ganar ${gana:.2f}" + (" · ganas menos de lo que arriesgas" if gana < riesgo else ""))
-    elif "p50" in r:
-        en_contra = (r["p50"] - r["e"]) * d <= 0
-        plan = (f"🎯 Sin TP: la línea amarilla {'va en contra' if en_contra else 'queda pegada a la entrada'} ({fmt(r['p50'])})"
-                f" → mejor NO entrar\n🛑 SL {fmt(r['sl'])} · Riesgo ${riesgo:.2f}{caro}")
-    else:
-        return f"🎯 TP: la Máquina del Tiempo todavía está cargando\n🛑 SL {fmt(r['sl'])} · Riesgo ${riesgo:.2f}{caro}", None
-    t = (f"⏳ MÁQUINA DEL TIEMPO ({ESCENARIOS:,} escenarios, {horas:.0f} horas)\n"
+    caro = riesgo > t3.TOPE_USD
+    sl, arriesgas = f"🛑 SL {fmt(r['sl'])}", f"💵 Arriesgas ${riesgo:.2f}{' ⚠️' if caro else ''}"
+    mucho = f"NO ENTRES: arriesgas más de ${t3.TOPE_USD:g}" if caro else None
+    if "p50" not in r:
+        return f"🎯 TP: cargando\n{sl}", arriesgas, mucho
+    horas = VELAS * PASOS * t3.MIN_TF[tf] / 60
+    t = (f"{arriesgas}\n⏳ MÁQUINA DEL TIEMPO ({ESCENARIOS:,} escenarios, {horas:.0f} horas)\n"
          f"· 📈 Sube {r['sube']:.0f}% · 📉 Baja {100 - r['sube']:.0f}%\n· Rango: {fmt(r['p5'])} a {fmt(r['p95'])}")
-    if r["tp"]:
-        t += (f"\n· Toca primero: TP {r['po']:.0f}% · SL {r['ps']:.0f}% · ninguno {max(0, 100 - r['po'] - r['ps']):.0f}%\n"
-              f"· Casos reales iguales: {r['ganan']} TP, {r['pierden']} SL, {r['n'] - r['ganan'] - r['pierden']} ninguno\n· {r['que']}")
-    return plan, t
+    if not r["tp"]:
+        en_contra = (r["p50"] - r["e"]) * d <= 0
+        return (f"🎯 Sin TP\n{sl}", t,
+                "NO ENTRES: la línea amarilla va en contra" if en_contra else "NO ENTRES: el TP queda pegado a la entrada")
+    gana = t3._usd(nombre, {"e": r["e"], "sl": r["tp"]})
+    t = t.replace(arriesgas, f"{arriesgas} · Ganas ${gana:.2f}", 1)
+    t += (f"\n· Toca primero: TP {r['po']:.0f}% · SL {r['ps']:.0f}% · ninguno {max(0, 100 - r['po'] - r['ps']):.0f}%\n"
+          f"· Casos reales iguales: {r['ganan']} TP, {r['pierden']} SL, {r['n'] - r['ganan'] - r['pierden']} ninguno\n· {r['que']}")
+    freno = mucho or ("NO ENTRES: ganas menos de lo que arriesgas" if gana < riesgo else
+                      "NO ENTRES: los casos iguales perdieron" if r["que"].startswith("en contra") else
+                      "ESPERA: la Máquina del Tiempo no ve ventaja" if r["que"].startswith("moneda") else None)
+    return f"🎯 TP {fmt(r['tp'])}\n{sl}", t, freno

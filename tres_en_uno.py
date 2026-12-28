@@ -34,6 +34,8 @@ PREPARATE_MIN = 30              # minutos mínimos entre dos avisos 📍 del mis
 AVISO_GATILLO = False           # 26-dic-2026: "el 5 min buscas el dónde y en el 1 el gatillo" → ronda_gatillo
 RR_GATILLO, TOQUE_MIN = 1.5, 15 # objetivo del gatillo · minutos que vale el toque de la zona de 5m
 MENSAJE_CORTO = True            # 26-dic-2026: "sencillo y entendible, no tan largo". False = el mensaje completo
+MENSAJE_MINI = True             # 27-dic-2026: "quiero un mensaje corto". False = con los 3 puntos y la Máquina del Tiempo
+TOPE_USD = 5.0                  # lo máximo que el usuario acepta perder en una operación
 CLAVE = "tres_en_uno"
 ETIQUETA = "3 EN 1"
 CUENTA, RIESGO_PCT, LOTE_MIN, RR = 10.0, 2.0, 0.01, 3.0
@@ -443,6 +445,21 @@ def _puntos_txt(puntos):
     return " · ".join(f"✅ {t}" if p else f"{'❔' if p is None else '❌'} {t} {_corto(x).removeprefix(f'el {t} ')}" for t, p, x in puntos)
 
 
+def texto_mini(nombre, ev, r, ts, fmt, df5, df1, tf, bruj, esp, tira, plan=None, freno=None):
+    """Lo que pidió el usuario: BUY o SELL, TP y SL. Más el precio y una frase de qué hacer."""
+    d, p = ev["d"], ev.get("plan")
+    puntos = tres_puntos(d, r, ev["i"], df5, df1, fmt, tf)
+    que = conclusion(d, puntos, bruj, _espacio(d, esp, PIP.get(nombre))[1], tira is not None and tira * d >= ESTIRADO)
+    if freno and (freno.startswith("NO") or "ESPERA" not in que):
+        que = f"👉 {freno}"
+    if not plan and p:
+        plan = f"🎯 Objetivo {fmt(p['tp'])}\n🛑 SL {fmt(p['sl'])}"
+    cab = f"{('🟩' if d == 1 else '🟥') if ev['favor'] else '⬜'} {'BUY' if d == 1 else 'SELL'}{'' if ev['favor'] else ' gris'}"
+    abre = (ts - pd.Timedelta(minutes=MIN_TF[tf])).tz_convert("America/Bogota")
+    return "\n".join(x for x in (f"{cab} · {nombre.split(' (')[0]} {tf.upper()} {_estrellas(puntos)}",
+                                 f"Entrada {fmt(ev['precio'])} · vela {abre:%H:%M}", plan, que) if x)
+
+
 def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None, esp=None, tira=None, plan=None):
     """Lo justo para decidir y aprender. La hora de la vela es la que muestra TradingView (cuando abre)."""
     corto, marca = nombre.split(" (")[0], tf.upper()
@@ -607,9 +624,12 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora, noticia=
                     tm = maquina(nombre, tf, ev["d"], ev["favor"], df.iloc[:ev["i"] + 1], fmt)
                 except Exception as e:  # noqa: BLE001
                     print(f"  ! ⏳ {nombre} {tf}: {type(e).__name__}: {str(e)[:120]}", flush=True)
-            plan, lectura = tm or (None, None)               # con una falla, el mensaje sale igual
-            msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp, tira, plan)
-            msg += f"\n{lectura}" if lectura else ""
+            plan, lectura, freno = tm or (None, None, None)  # con una falla, el mensaje sale igual
+            if MENSAJE_MINI and ev["tipo"] == "senal":
+                msg = texto_mini(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp, tira, plan, freno)
+            else:
+                msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp, tira, plan)
+                msg += f"\n{lectura}" if lectura else ""
             aviso = noticia(nombre) if noticia and ev["tipo"] == "senal" else None
             if aviso:
                 msg += f"\n📰 {aviso}"
