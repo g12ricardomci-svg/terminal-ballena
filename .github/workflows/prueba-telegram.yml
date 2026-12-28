@@ -4,7 +4,13 @@ name: Prueba Telegram
 # "Prueba si llegan los mensajes al telegram"). Usa el mismo camino que la jefa (enviar + filtro de avisos + sus
 # chats). Los mensajes dicen PRUEBA: son la última señal real de BTC, ya pasada, no para operar. No toca el bot.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      cual:
+        description: "Qué mensaje probar"
+        type: choice
+        options: ["3en1", "mapa-y-mecha"]
+        default: "3en1"
 
 permissions:
   contents: read
@@ -19,7 +25,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
+      - name: Mensaje de prueba del 3 en 1
+        if: inputs.cual == '3en1'
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          JEFA_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
+          JEFA_FINBERT: "0"
+        run: python prueba_3en1.py --enviar
       - name: Enviar mensajes de prueba
+        if: inputs.cual == 'mapa-y-mecha'
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           JEFA_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}

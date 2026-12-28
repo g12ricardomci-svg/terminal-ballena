@@ -56,7 +56,8 @@ def test_plan_solo_con_color_y_bien_puesto():
             assert (p["tp"] - p["e"]) == pytest.approx(3 * (p["e"] - p["sl"]))
 
 
-def test_ronda_manda_cada_senal_una_vez():
+def test_ronda_manda_cada_senal_una_vez(monkeypatch):
+    monkeypatch.setattr(t3, "MENSAJE_MINI", False)          # aquí se revisa el mensaje con los 3 puntos
     df, mem, msgs = velas(), Mem(), []
     for k in range(600, 900):
         correr(df, mem, k, lambda m, x: msgs.append(m) or True)
@@ -275,6 +276,7 @@ def test_preparate_llega_antes_del_gatillo_y_sin_repetir():
 
 
 def test_senales_de_una_hora(monkeypatch):
+    monkeypatch.setattr(t3, "MENSAJE_MINI", False)          # aquí se revisa el mensaje con los 3 puntos
     monkeypatch.setattr(t3, "TFS", ["15m", "1h"])
     h1, mem, msgs = velas(900, freq="1h"), Mem(), []
     otros = velas(900)
