@@ -3,8 +3,9 @@
 ⏳ MÁQUINA DEL TIEMPO del 3 en 1 (pedido 27-dic-2026: "instálale Time Machine al bot"). Igual que en TradingView (TODO1 v3.1):
   · Casos: las señales pasadas con el mismo patrón (mismo lado y mismo color) en ese mercado y temporalidad, y su final real.
   · 10.000 escenarios de 60 velas, armados con pedazos reales de 6 velas de esos casos, medidos en ATR.
-  · Proyección (camino del medio y franja donde quedan 9 de cada 10) y una sugerencia.
-La historia se baja en ratos libres con `preparar`: nunca retrasa un mensaje. Si aún no está, el mensaje sale sin estas líneas.
+  · Proyección: el camino del medio (línea amarilla en TradingView) y la franja donde quedan 9 de cada 10.
+  · 27-dic-2026: "que eso sea el TP y tú me mandes stop loss" → el TP es la línea amarilla y el SL va detrás del último giro.
+La historia se baja en ratos libres con `preparar`: nunca retrasa un mensaje. Si aún no está, el mensaje sale con el SL y sin TP.
 """
 import time
 
@@ -121,50 +122,85 @@ def simular(trozos, d, a_sl, a_obj, n=ESCENARIOS, semilla=SEMILLA):
     return 100 * es_obj.mean(), 100 * es_sl.mean(), float(r.mean()), fin[:, -1]
 
 
+def _reales(iguales, d, a_sl, a_tp):
+    """Lo que pasó de verdad en cada caso con este SL y este TP (en ATR), en orden y contando primero el SL: lista de R."""
+    out = []
+    for k in iguales:
+        antes, r = 0.0, None
+        for paso, alto, bajo in k["trozos"]:
+            peor, mejor = (-(antes + bajo), antes + alto) if d == 1 else (antes + alto, -(antes + bajo))
+            if peor >= a_sl or mejor >= a_tp:
+                r = -1.0 if peor >= a_sl else a_tp / a_sl
+                break
+            antes += paso
+        out.append((r is not None and r > 0, r == -1.0, antes * d / a_sl if r is None else r))
+    return out
+
+
 def leer(nombre, tf, d, favor, df):
-    """Lectura completa para la señal de la última vela de df, o None si todavía no hay historia."""
-    if not ACTIVO or (nombre, tf) not in _CASOS:
+    """Lectura para la señal de la última vela de df. El TP es la línea amarilla: el camino del medio a las 60 velas.
+    None si esa vela no tiene señal. Sin historia solo trae la entrada y el SL."""
+    if not ACTIVO:
         return None
-    ts = df.index[-1]
-    todos = [k for k in _CASOS[nombre, tf][1] if k["t"] < ts and k["d"] == d]
-    iguales = [k for k in todos if k["favor"] == favor]
-    ganan, pierden = (sum(k["res"] == x for k in iguales) for x in (1, -1))
-    completos = [k for k in iguales if k["trozos"]]
-    fuente = completos if len(completos) >= 10 else [k for k in todos if k["trozos"]]
-    trozos = [x for k in fuente for x in k["trozos"]]
-    ult = casos(df)[-1:]
-    if len(trozos) < 100 or not ult or ult[0]["t"] != ts:
+    ts, ult = df.index[-1], casos(df)[-1:]
+    if not ult or ult[0]["t"] != ts or ult[0]["d"] != d:
         return None
     u = ult[0]
     dist = abs(u["e"] - u["sl"])
-    coste = t3.SPREAD.get(nombre, SPREAD.get(nombre, 0.0)) / dist
-    po, ps, media, fin = simular(trozos, d, dist / u["atr"], t3.RR * dist / u["atr"])
-    n = ganan + pierden
-    real = (ganan * t3.RR - pierden) / n - coste if n else None
-    p5, p50, p95 = (u["e"] + x * u["atr"] for x in np.percentile(fin, [5, 50, 95]))
+    base = {"e": u["e"], "sl": u["sl"], "tp": None}
+    todos = [k for k in _CASOS.get((nombre, tf), (0, []))[1] if k["t"] < ts and k["d"] == d and k["trozos"]]
+    iguales = [k for k in todos if k["favor"] == favor]
+    trozos = [x for k in (iguales if len(iguales) >= 10 else todos) for x in k["trozos"]]
+    if len(trozos) < 100:
+        return base
+    coste, a_sl = t3.SPREAD.get(nombre, SPREAD.get(nombre, 0.0)), dist / u["atr"]
+    fin = simular(trozos, d, a_sl, 1e9)[3]
+    p5, p50, p95 = (u["e"] + float(x) * u["atr"] for x in np.percentile(fin, [5, 50, 95]))
+    base.update(sube=100 * float((fin > 0).mean()), cambio=100 * (p50 / u["e"] - 1), p5=p5, p50=p50, p95=p95)
+    gana = (p50 - u["e"]) * d
+    if gana <= coste:                                          # la línea va en contra, o no paga ni el spread
+        return base
+    a_tp = gana / u["atr"]
+    po, ps, media, _ = simular(trozos, d, a_sl, a_tp)
+    rs, n = _reales(iguales, d, a_sl, a_tp), len(iguales)
+    v = np.array([x[2] for x in rs]) - coste / dist
+    real = float(v.mean()) if n else None
     # Margen de suerte: con pocos casos la media engaña; hay que ganar o perder por más que ese margen
-    p = (ganan + 1) / (n + 2)
-    corte = max(0.05 * (1 + t3.RR), 1.64 * (1 + t3.RR) * (p * (1 - p) / max(n, 1)) ** 0.5)
+    corte = max(0.05 * (1 + gana / dist), 1.64 * float(v.std(ddof=1)) / n ** 0.5) if n >= 20 else None
     if n < 20:
         que = "pocos casos, no alcanza para decidir"
     elif real <= -corte:
         que = "en contra: mejor NO entrar"
-    elif real >= corte and media - coste >= 0.05 * (1 + t3.RR):
+    elif real >= corte and media - coste / dist > 0:
         que = "a favor: busca la entrada"
     else:
         que = "moneda al aire: ESPERA"
-    return {"obj": ganan, "sl": pierden, "real": real, "po": po, "ps": ps, "media": media - coste,
-            "sube": 100 * float((fin > 0).mean()), "cambio": 100 * (p50 / u["e"] - 1), "p5": p5, "p50": p50, "p95": p95, "que": que}
+    base.update(tp=p50, po=po, ps=ps, media=media - coste / dist, real=real, n=n, ganan=sum(x[0] for x in rs),
+                pierden=sum(x[1] for x in rs), que=que)
+    return base
 
 
 def texto(nombre, tf, d, favor, df, fmt=str):
+    """(TP y SL para arriba del mensaje, lectura para abajo), o None si la vela no tiene señal."""
     r = leer(nombre, tf, d, favor, df)
     if not r:
         return None
     horas = VELAS * PASOS * t3.MIN_TF[tf] / 60
-    return (f"⏳ MÁQUINA DEL TIEMPO ({ESCENARIOS:,} escenarios)\n"
-            f"· 📈 Sube {r['sube']:.0f}% · 📉 Baja {100 - r['sube']:.0f}%\n"
-            f"· 🎯 Proyección en {horas:.0f} horas: {fmt(r['p50'])} ({r['cambio']:+.2f}%)\n"
-            f"· Rango: {fmt(r['p5'])} a {fmt(r['p95'])}\n"
-            f"· Llega al objetivo {r['po']:.0f}% · al SL {r['ps']:.0f}% · sigue abierta {100 - r['po'] - r['ps']:.0f}%\n"
-            f"· Casos reales iguales: {r['obj']} objetivo, {r['sl']} SL\n· {r['que']}")
+    riesgo = t3._usd(nombre, r)
+    caro = " ⚠️" if riesgo > t3.CUENTA * t3.RIESGO_PCT / 100 else ""
+    if r["tp"]:
+        gana = t3._usd(nombre, {"e": r["e"], "sl": r["tp"]})
+        plan = (f"🎯 TP {fmt(r['tp'])} (línea amarilla)\n🛑 SL {fmt(r['sl'])}\n"
+                f"💵 Arriesgas ${riesgo:.2f}{caro} para ganar ${gana:.2f}" + (" · ganas menos de lo que arriesgas" if gana < riesgo else ""))
+    elif "p50" in r:
+        en_contra = (r["p50"] - r["e"]) * d <= 0
+        plan = (f"🎯 Sin TP: la línea amarilla {'va en contra' if en_contra else 'queda pegada a la entrada'} ({fmt(r['p50'])})"
+                f" → mejor NO entrar\n🛑 SL {fmt(r['sl'])} · Riesgo ${riesgo:.2f}{caro}")
+    else:
+        return f"🎯 TP: la Máquina del Tiempo todavía está cargando\n🛑 SL {fmt(r['sl'])} · Riesgo ${riesgo:.2f}{caro}", None
+    t = (f"⏳ MÁQUINA DEL TIEMPO ({ESCENARIOS:,} escenarios, {horas:.0f} horas)\n"
+         f"· 📈 Sube {r['sube']:.0f}% · 📉 Baja {100 - r['sube']:.0f}%\n· Rango: {fmt(r['p5'])} a {fmt(r['p95'])}")
+    if r["tp"]:
+        t += (f"\n· Toca primero: TP {r['po']:.0f}% · SL {r['ps']:.0f}% · ninguno {max(0, 100 - r['po'] - r['ps']):.0f}%\n"
+              f"· Casos reales iguales: {r['ganan']} TP, {r['pierden']} SL, {r['n'] - r['ganan'] - r['pierden']} ninguno\n· {r['que']}")
+    return plan, t

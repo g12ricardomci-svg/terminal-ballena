@@ -443,7 +443,7 @@ def _puntos_txt(puntos):
     return " · ".join(f"✅ {t}" if p else f"{'❔' if p is None else '❌'} {t} {_corto(x).removeprefix(f'el {t} ')}" for t, p, x in puntos)
 
 
-def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None, esp=None, tira=None):
+def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None, esp=None, tira=None, plan=None):
     """Lo justo para decidir y aprender. La hora de la vela es la que muestra TradingView (cuando abre)."""
     corto, marca = nombre.split(" (")[0], tf.upper()
     if ev["tipo"] == "fin":
@@ -458,7 +458,7 @@ def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None,
         cab = f"{('🟩' if d == 1 else '🟥') if ev['favor'] else '⬜'} {'BUY' if d == 1 else 'SELL'}{'' if ev['favor'] else ' gris'}"
     puntos = tres_puntos(d, r, ev["i"], df5, df1, fmt, tf)
     t = [f"{cab} · {corto} {marca} {_estrellas(puntos)}",
-         f"{fmt(ev['precio'])} · vela {abre.tz_convert('America/Bogota'):%H:%M} · demo", _puntos_txt(puntos)]
+         f"{fmt(ev['precio'])} · vela {abre.tz_convert('America/Bogota'):%H:%M} · demo"] + ([plan] if plan else []) + [_puntos_txt(puntos)]
     if bruj is not None and esp is not None:
         esp_txt, alcanza = _espacio(d, esp, PIP.get(nombre))
         lejos = tira is not None and tira * d >= ESTIRADO
@@ -466,7 +466,7 @@ def texto_corto(nombre, ev, r, ts, fmt, df5=None, df1=None, tf="15m", bruj=None,
         if lejos:
             t.append(f"🎈 Precio estirado: {abs(tira):.1f} ATR de la naranja → puede devolverse")
         t.append(conclusion(d, puntos, bruj, alcanza, lejos))
-    if ev.get("plan"):
+    if ev.get("plan") and not plan:                          # con la Máquina del Tiempo, el TP y el SL ya van arriba
         p = ev["plan"]
         riesgo = _usd(nombre, p)
         t.append(f"📋 SL {fmt(p['sl'])} · Objetivo {fmt(p['tp'])} · Riesgo ${riesgo:.2f}"
@@ -601,13 +601,15 @@ def _ronda_tf(st, nombre, clave, tf, enviar, mandar, velas, fmt, ahora, noticia=
             if ev["tipo"] != "fin" and gatillo is None:
                 lugar, gatillo = (_bajar(velas, clave, x) for x in CLASE[tf])
                 bruj, esp, tira = brujula(velas, clave, tf, r), espacio(df), estirado(df)
-            msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp, tira)
+            tm = None
             if maquina and ev["tipo"] == "senal":
                 try:
                     tm = maquina(nombre, tf, ev["d"], ev["favor"], df.iloc[:ev["i"] + 1], fmt)
                 except Exception as e:  # noqa: BLE001
-                    tm = print(f"  ! ⏳ {nombre} {tf}: {type(e).__name__}: {str(e)[:120]}", flush=True)
-                msg += f"\n{tm}" if tm else ""               # sin historia o con falla, el mensaje sale igual
+                    print(f"  ! ⏳ {nombre} {tf}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+            plan, lectura = tm or (None, None)               # con una falla, el mensaje sale igual
+            msg = texto_corto(nombre, ev, r, cierre, fmt, lugar, gatillo, tf, bruj, esp, tira, plan)
+            msg += f"\n{lectura}" if lectura else ""
             aviso = noticia(nombre) if noticia and ev["tipo"] == "senal" else None
             if aviso:
                 msg += f"\n📰 {aviso}"
