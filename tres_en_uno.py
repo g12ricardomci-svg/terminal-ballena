@@ -79,7 +79,7 @@ def _signo(x):
     return 1 if x > 0 else -1 if x < 0 else 0
 
 
-def chandelier(h, l, c, n=22, k=3.0):
+def chandelier(h, l, c, n=22, k=3.0, lineas=False):
     a = k * _rma(_tr(h, l, c), n)
     larga, corta = _max(c, n) - a, _min(c, n) + a
     d, dirs = 1, np.ones(len(c), int)
@@ -91,7 +91,7 @@ def chandelier(h, l, c, n=22, k=3.0):
             corta[i] = min(corta[i], pc)
         d = 1 if c[i] > pc else -1 if c[i] < pl else d
         dirs[i] = d
-    return dirs
+    return (dirs, larga, corta) if lineas else dirs
 
 
 def _linreg(y, n):

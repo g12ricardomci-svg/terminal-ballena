@@ -11,6 +11,8 @@ Ideas de: ORDER BLOCKS (nico66fx), Chandelier Exit (everget), 3 EMA (Jesus Merca
 
 AVISO: todavía no hay prueba de que gane. Solo demo. Apagar: ACTIVO = False.
 """
+import sys
+
 import numpy as np
 import pandas as pd
 
@@ -150,35 +152,37 @@ def texto(nombre, tf, s, ts, fmt=str):
             + (f"Falta: {', '.join(s['falta'])}\n" if s["falta"] else "") + f"👉 {frase(nombre, tf, s, ts)}")
 
 
-def ronda(mem, enviar, mandar, velas, fmt=str, ahora=None, abierto=lambda m: True, noticia=None):
-    """Revisa la última vela cerrada de cada mercado y manda las flechas nuevas, una sola vez."""
-    if not ACTIVO:
+def ronda(mem, enviar, mandar, velas, fmt=str, ahora=None, abierto=lambda m: True, noticia=None, regla=None):
+    """Revisa la última vela cerrada de cada mercado y manda las flechas nuevas, una sola vez.
+    `regla`: módulo con ACTIVO, MERCADOS, TFS, CLAVE, ETIQUETA, calcular y texto (por defecto, este)."""
+    regla = regla or sys.modules[__name__]
+    if not regla.ACTIVO:
         return 0
     ahora = pd.Timestamp(ahora) if ahora is not None else pd.Timestamp.now(tz="UTC")
-    total, memoria = 0, mem.d.setdefault(CLAVE, {})
-    for nombre in MERCADOS:
+    total, memoria = 0, mem.d.setdefault(regla.CLAVE, {})
+    for nombre in regla.MERCADOS:
         if not abierto(nombre):
             for k in ("sin", "sin_aviso"):
                 memoria.get(f"{nombre}|15m", {}).pop(k, None)
             continue
-        for tf in TFS:
+        for tf in regla.TFS:
             st = memoria.setdefault(f"{nombre}|{tf}", {})
             try:                                              # que falle un mercado no deja a los demás sin revisar
-                total += _ronda_tf(st, nombre, tf, enviar, mandar, velas, fmt, ahora, noticia)
+                total += _ronda_tf(st, nombre, tf, enviar, mandar, velas, fmt, ahora, noticia, regla)
             except Exception as e:  # noqa: BLE001
-                print(f"  ! 🤖 4 en 1 · {nombre} {tf}: {type(e).__name__}: {str(e)[:160]}", flush=True)
+                print(f"  ! 🤖 {regla.ETIQUETA} · {nombre} {tf}: {type(e).__name__}: {str(e)[:160]}", flush=True)
             if tf == "15m":
                 t3._vigila(st, nombre, ahora, enviar, mandar)
     return total
 
 
-def _ronda_tf(st, nombre, tf, enviar, mandar, velas, fmt, ahora, noticia=None):
+def _ronda_tf(st, nombre, tf, enviar, mandar, velas, fmt, ahora, noticia, regla):
     paso, total = pd.Timedelta(minutes=t3.MIN_TF[tf]), 0
     if "ult" in st and ahora < pd.Timestamp(st["ult"]) + 2 * paso:
         return 0                                              # todavía no cierra otra vela
     df = t3._bajar(velas, nombre, tf)
     if df is None or len(df) < t3.MIN_VELAS:
-        print(f"  ! 🤖 4 en 1 · {nombre} {tf}: sin velas suficientes ({0 if df is None else len(df)})", flush=True)
+        print(f"  ! 🤖 {regla.ETIQUETA} · {nombre} {tf}: sin velas suficientes ({0 if df is None else len(df)})", flush=True)
         return 0
     if "ult" not in st:                                       # primera vez: no manda señales viejas
         st["ult"] = str(df.index[-1])
@@ -186,21 +190,21 @@ def _ronda_tf(st, nombre, tf, enviar, mandar, velas, fmt, ahora, noticia=None):
     ult, fmt = pd.Timestamp(st["ult"]), t3._fmt(nombre, fmt)
     if df.index[-1] <= ult:
         return 0
-    for s in calcular(df):
+    for s in regla.calcular(df):
         ts = df.index[s["i"]]
         if ts <= ult:
             continue
         if ahora - (ts + paso) > pd.Timedelta(minutes=t3.TARDE_MIN):
-            print(f"  -> 🤖 4 en 1 · {nombre} {tf}: señal de {ts} vieja, no se manda", flush=True)
+            print(f"  -> 🤖 {regla.ETIQUETA} · {nombre} {tf}: señal de {ts} vieja, no se manda", flush=True)
             continue
-        msg = texto(nombre, tf, s, ts, fmt)
+        msg = regla.texto(nombre, tf, s, ts, fmt)
         aviso = noticia(nombre) if noticia else None
         if not enviar(msg + (f"\n📰 {aviso}" if aviso else ""), mandar):
             return total                                      # falló Telegram: se reintenta en la próxima vuelta
         total += 1
         st["ult"] = str(ts)                                   # ya salió: si falla la siguiente, esta no se repite
     st["ult"] = str(df.index[-1])
-    print(f"  🤖 4 en 1 · {nombre} {tf} {df.index[-1]} · revisado", flush=True)
+    print(f"  🤖 {regla.ETIQUETA} · {nombre} {tf} {df.index[-1]} · revisado", flush=True)
     return total
 
 

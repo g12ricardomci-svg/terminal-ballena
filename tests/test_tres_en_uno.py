@@ -116,6 +116,7 @@ def test_la_jefa_corre_solo_el_3en1(monkeypatch):
     monkeypatch.setattr(ba, "ronda_gatillo_3en1", lambda *a, **k: vistos.append("gatillo"))
     for f in ("ronda_jefa", "ronda_estrella", "ronda_mapa_divino", "ronda_vela_mecha", "ronda_la_trampa", "preparar_riki"):
         monkeypatch.setattr(ba, f, lambda *a, _f=f, **k: vistos.append(_f))
+    monkeypatch.setattr(ba, "SOLO_SENCILLO", False)
     monkeypatch.setattr(ba, "SOLO_4EN1", False)              # el 3 en 1 está guardado: aquí se prende para probarlo
     ba.correr_jefa(argparse.Namespace(estado="/tmp/no-existe-3en1.json", estado_riki="", ping=False, enviar=False,
                                       una_vez=True, minutos=0, panel=0))
