@@ -2540,6 +2540,9 @@ AVISOS_PERMITIDOS = AVISOS_PERMITIDOS + ("LA TRAMPA",)
 # corre ÚNICAMENTE el 3 en 1; todo lo demás queda guardado y apagado. Para volver a la jefa completa: SOLO_3EN1 = False
 # (y la variable JEFA_COMPLETA = 1 en GitHub, que instala la IA de noticias).
 SOLO_3EN1 = True
+# 🤖 29-dic-2026: "apaga todo en el bot y deja solo este cuatro en uno" → BOT 4 EN 1 (cuatro_en_uno.py). Con SOLO_4EN1 = True
+# corre ÚNICAMENTE el 4 en 1; el 3 en 1 queda guardado y apagado. Para volver al 3 en 1: SOLO_4EN1 = False
+SOLO_4EN1 = True
 
 
 def aviso_permitido(msg):
@@ -3315,12 +3318,12 @@ def ronda_la_trampa(mem, mandar=True, ahora=None):
         print(f"  ! 🪤 La Trampa: {e}", flush=True)
 
 
-def enviar_3en1(msg, mandar=True):
-    """Manda con el nombre del BOT 3 EN 1. True si llegó al menos a un chat (así no se repite en el que ya llegó)."""
+def enviar_3en1(msg, mandar=True, encabezado="🤖 BOT 3 EN 1"):
+    """Manda con el nombre del bot. True si llegó al menos a un chat (así no se repite en el que ya llegó)."""
     print("\n" + msg, flush=True)
     if not mandar:
         return True
-    bd.ENCABEZADO = "🤖 BOT 3 EN 1"
+    bd.ENCABEZADO = encabezado
     llegaron = 0
     for chat in chats_jefa():
         ok, r = bd.enviar_telegram(msg, chats=[chat])
@@ -3443,7 +3446,66 @@ def correr_3en1(a):
         time.sleep(seg - time.time() % seg + 2)
 
 
+def enviar_4en1(msg, mandar=True):
+    return enviar_3en1(msg, mandar, "🤖 BOT 4 EN 1")
+
+
+def ronda_4en1(mem, mandar=True, ahora=None):
+    """🤖 BOT 4 EN 1 (cuatro_en_uno.py = indicador Cuatro en Uno PRO v1.0): BUY y SELL de 15m y 1h."""
+    try:
+        import cuatro_en_uno as c4
+        n = c4.ronda(mem, enviar_4en1, mandar, lambda c, tf: velas_3en1(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
+                     abierto=lambda m: bd.mercado_abierto(_familia(m), ahora), noticia=lambda m: noticia_3en1(m, ahora))
+        mem.guardar()
+        if n:
+            print(f"  -> 🤖 4 en 1: {n} aviso(s)", flush=True)
+        if ahora is None:
+            _EVENTOS_3EN1[:] = calendario()                   # después de mandar, para la próxima ronda
+        return n
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! 🤖 4 en 1: {type(e).__name__}: {e}", flush=True)
+        return 0
+
+
+def preparar_tiempo_4en1(margen=60):
+    """⏳ Baja la historia del 4 en 1 solo si falta más de `margen` segundos para el próximo cierre de 5m."""
+    try:
+        import cuatro_en_uno as c4
+        import maquina_tiempo
+        limite = (time.time() // 300 + 1) * 300 - margen
+        while time.time() < limite and maquina_tiempo.preparar(c4.MERCADOS, c4.TFS, limite=limite, calc=c4.casos):
+            pass
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! ⏳ Máquina del Tiempo: {type(e).__name__}: {e}", flush=True)
+
+
+def correr_4en1(a):
+    """La jefa corriendo SOLO el 4 en 1: revisa 2 s después de cada cierre de 5m."""
+    mem, t0, seg, bloque = Memoria(a.estado), time.time(), 60, None
+    if a.ping:
+        import cuatro_en_uno as c4
+        enviar_4en1(c4.resumen(lambda m: bd.mercado_abierto(_familia(m))), a.enviar)
+    while True:
+        if int(time.time() // 300) != bloque:
+            bloque = int(time.time() // 300)
+            print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa el 4 en 1", flush=True)
+            ronda_4en1(mem, a.enviar)
+        if a.una_vez:
+            break
+        if a.minutos and time.time() - t0 + seg > a.minutos * 60:
+            print("Fin del bucle: me relanzo.", flush=True)
+            break
+        if a.minutos and bd.hay_version_nueva():
+            print("Versión nueva en GitHub: me relanzo con ella.", flush=True)
+            break
+        preparar_tiempo_4en1()
+        time.sleep(seg - time.time() % seg + 2)
+
+
 def correr_jefa(a):
+    if SOLO_4EN1:
+        correr_4en1(a)
+        return
     if SOLO_3EN1:
         correr_3en1(a)
         return
