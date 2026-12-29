@@ -102,5 +102,6 @@ def test_la_jefa_corre_solo_el_4en1(monkeypatch):
     monkeypatch.setattr(ba, "ronda_4en1", lambda *a, **k: llamadas.append("4en1"))
     for otra in ("ronda_3en1", "ronda_gatillo_3en1", "ronda_jefa", "ronda_estrella", "ronda_mapa_divino", "ronda_vela_mecha", "ronda_la_trampa"):
         monkeypatch.setattr(ba, otra, lambda *a, _n=otra, **k: llamadas.append(_n))
+    monkeypatch.setattr(ba, "SOLO_SENCILLO", False)          # el 4 en 1 está guardado: aquí se prende para probarlo
     ba.correr_jefa(argparse.Namespace(estado="/tmp/no-existe-4en1.json", estado_riki="", ping=False, enviar=False, una_vez=True, minutos=0))
     assert ba.SOLO_4EN1 and llamadas == ["4en1"]
