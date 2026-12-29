@@ -83,8 +83,9 @@ def casos(df):
     return out
 
 
-def preparar(mercados, tfs, descargar=historia, limite=None):
-    """Baja la historia de UN mercado y temporalidad que falte o esté vieja. Se llama entre rondas."""
+def preparar(mercados, tfs, descargar=historia, limite=None, calc=None):
+    """Baja la historia de UN mercado y temporalidad que falte o esté vieja. Se llama entre rondas.
+    `calc` saca los casos de las velas: por defecto, las señales del 3 en 1."""
     if not ACTIVO:
         return None
     ahora = time.time()
@@ -95,7 +96,7 @@ def preparar(mercados, tfs, descargar=historia, limite=None):
                 continue
             _INTENTO[k] = ahora
             try:
-                cs = casos(descargar(nombre, tf, limite=limite))
+                cs = (calc or casos)(descargar(nombre, tf, limite=limite))
                 _CASOS[k] = (ahora, cs)
                 print(f"  ⏳ {nombre} {tf}: {len(cs)} casos en la Máquina del Tiempo", flush=True)
             except TimeoutError as e:
