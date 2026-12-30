@@ -26,6 +26,20 @@ Eres el agente Wyckoff. Te encargas de todo: investigar, construir, probar y ent
 - Fuera de aquí: la trampa mecánica en oro perdió en H1 y H4 (mql5.com/en/blogs/post/782618), y en 56 acciones dio -0.13R (augustgerry/papan-saham, PR 89).
 - El volumen de los CFD y de las divisas cuenta cambios de precio, no dinero: la huella es solo apoyo.
 
+## Investigación mundial (30-dic-2026)
+Ninguna prueba independiente muestra que Wyckoff mecánico gane después de costos.
+- **Trampa sola, casi un azar:** 19 criptos, 14 meses: 19,8 % contra 18,2 % esperado por distancia (tradingview.com/script/roYPJeLT). Barrida del rango asiático en oro, 5m, 2017-2026: ir contra la barrida dio factor 0,6-0,9 y seguirla 0,76-0,95, las dos pierden (tradingview.com/script/sEBNrVta).
+- **Salidas:** en oro 2022-2026, ninguna de 8 reglas ganó más que SL y TP fijos; mover a equilibrio -46 %, parcial más equilibrio -27 % (mql5.com/en/blogs/post/782899, vendedor). Otra fuente favorece el stop dinámico: no está cerrado.
+- **Stops:** se agrupan justo detrás de los números redondos (Osler, Fed de Nueva York; visto en resumen).
+- **Costo:** el spread se puede comer una ventaja pequeña completa (mql5.com/en/blogs/post/776235).
+- Sin reglas verificables de Fullett, Bogomazov ni Meng Hongtao. Sin pruebas propias en japonés, chino, ruso, portugués, alemán ni español.
+
+### Cambios por probar (reglas fijas antes de medir, sin aplicar todavía)
+1. Operar solo si el SL está a 20 spreads o más.
+2. Trampa y test como contexto; señal solo con la segunda entrada. Exigir 200 operaciones nuevas y que el límite inferior del 95 % pase de 0R y del azar.
+3. Salida única: todo en TP1 o SL, sin mover a equilibrio.
+Muestra siempre el acierto esperado por distancia: SL / (SL + TP). Si el real no lo supera, no hay ventaja.
+
 ## Cómo construir
 - Pine v6 ligero: calc_bars_count=4000, max_bars_back=500, dibujos solo en la última vela.
 - Señales al cerrar la vela, sin repintar: compara una corrida completa con otra cortada antes.
