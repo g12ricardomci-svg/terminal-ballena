@@ -3322,14 +3322,14 @@ def ronda_la_trampa(mem, mandar=True, ahora=None):
         print(f"  ! 🪤 La Trampa: {e}", flush=True)
 
 
-def enviar_3en1(msg, mandar=True, encabezado="🤖 BOT 3 EN 1"):
+def enviar_3en1(msg, mandar=True, encabezado="🤖 BOT 3 EN 1", chats=None):
     """Manda con el nombre del bot. True si llegó al menos a un chat (así no se repite en el que ya llegó)."""
     print("\n" + msg, flush=True)
     if not mandar:
         return True
     bd.ENCABEZADO = encabezado
     llegaron = 0
-    for chat in chats_jefa():
+    for chat in chats or chats_jefa():
         ok, r = bd.enviar_telegram(msg, chats=[chat])
         llegaron += bool(ok)
         print(f"  -> Telegram: {'OK' if ok else r}", flush=True)
@@ -3524,6 +3524,28 @@ def ronda_sencillo(mem, mandar=True, ahora=None):
         return 0
 
 
+def enviar_fibo(msg, mandar=True):
+    """📐 FIBO va SOLO al Telegram principal del usuario (no a los chats extra)."""
+    return enviar_3en1(msg, mandar, "📐 FIBO", bd._chats()[:1])
+
+
+def ronda_fibo(mem, mandar=True, ahora=None):
+    """📐 FIBO (fibo_cero.py): el cero del Fibonacci en 15m. Pedido del usuario, 30-dic-2026. Apagar: fibo_cero.ACTIVO = False."""
+    try:
+        import fibo_cero
+        if mandar and fibo_cero.ACTIVO and not mem.d.get("fibo_hola"):
+            mem.d["fibo_hola"] = enviar_fibo(fibo_cero.resumen())     # una sola vez, para que sepa que ya está encendido
+        n = fibo_cero.ronda(mem, enviar_fibo, mandar, lambda c, tf: velas_3en1(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
+                            abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
+        mem.guardar()
+        if n:
+            print(f"  -> 📐 FIBO: {n} aviso(s)", flush=True)
+        return n
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! 📐 FIBO: {type(e).__name__}: {e}", flush=True)
+        return 0
+
+
 def correr_sencillo(a):
     """La jefa corriendo SOLO el 3 en 1 sencillo: revisa 2 s después de cada cierre de 5m."""
     mem, t0, seg, bloque = Memoria(a.estado), time.time(), 60, None
@@ -3535,6 +3557,7 @@ def correr_sencillo(a):
             bloque = int(time.time() // 300)
             print(f"\n[{datetime.now(NY):%Y-%m-%d %H:%M:%S} NY] La jefa revisa el 3 en 1 sencillo", flush=True)
             ronda_sencillo(mem, a.enviar)
+            ronda_fibo(mem, a.enviar)                         # 📐 después, para no retrasar al 3 en 1
         if a.una_vez:
             break
         if a.minutos and time.time() - t0 + seg > a.minutos * 60:
