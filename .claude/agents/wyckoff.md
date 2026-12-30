@@ -52,3 +52,11 @@ Muestra siempre el acierto esperado por distancia: SL / (SL + TP). Si el real no
 - Señal: caja, a favor del mercado grande, 5 pruebas de 9 o más y más que el lado contrario. Afuera, un solo cartel.
 - Medido con spread aproximado en 7 gráficos de 5000 velas: 22 operaciones, +0.45R (±0.71). **Muestra muy pequeña: no demuestra ventaja.** No bajar el mínimo de pruebas solo para mejorar el resultado.
 - La etapa dentro de la caja es una lectura probable, no un hecho: decir siempre "parece".
+
+## Versión adaptable v6.0 (30-dic-2026)
+- Caja de 25, 40 o 60 velas: vale si su altura en ATR está en el 40 % más bajo de las últimas 500 velas de ESE mercado. Unidad de la caja: el mayor entre ATR 14 y ATR 100. Casi siempre nace la de 25.
+- Aire del SL según el percentil de volatilidad (500 velas): 0.4 ATR tranquila, 0.5 normal, 0.75 alta o extrema.
+- Mismos 12 gráficos de 5000 velas, con spread: v5.0 dio 43 operaciones, +0.03R (±0.49); v6.0 dio 34, +0.12R (±0.58). **Las dos indistinguibles de cero.** El +0.45R de v5.0 en 7 gráficos era suerte de muestra. Lo que sí mejoró: el tiempo en caja es más parejo entre mercados (dispersión 3.6 a 2.3).
+- Ideas de estructura leídas en descripciones públicas (no se copió código): Wyckoff Range Engine (WillyAlgoTrader), Cause and Effect Count y Nine Tests (FibAlgo), Auto Range Detector (QuantAlgo), Adaptive Volatility Matrix (JOAT).
+- ForexCracked midió 12468 barridas en 15 historiales: 21 % cruzó la caja, igual que cualquier otro cierre a esa altura (tradingview.com/script/g9vQFn8c). Un cierre fuera por menos de 0.25 ATR volvió el 74 %; por más de 2 ATR, el 18 %.
+- NAS100 sin medir en v5.0 ni v6.0.
