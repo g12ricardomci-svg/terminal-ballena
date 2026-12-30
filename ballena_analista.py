@@ -3530,11 +3530,13 @@ def enviar_fibo(msg, mandar=True):
 
 
 def ronda_fibo(mem, mandar=True, ahora=None):
-    """📐 FIBO (fibo_v61.py): lo mismo que el indicador v6.1 en 15m. Pedido del usuario, 30-dic-2026. Apagar: fibo_v61.ACTIVO = False.
-    El aviso anterior, el del cero adelantado (fibo_cero.py), sigue guardado y apagado."""
+    """📐 FIBO (fibo_cero.py): el cero del Fibonacci en 15m, como el indicador v6.4. Apagar: fibo_cero.ACTIVO = False.
+    El aviso como el indicador v6.1 (fibo_v61.py) sigue guardado y apagado."""
     try:
         import fibo_cero
         import fibo_v61
+        if mandar and fibo_cero.ACTIVO and not mem.d.get("fibo_cero_vuelta"):
+            mem.d["fibo_cero_vuelta"] = enviar_fibo(fibo_cero.resumen())
         if mandar and fibo_v61.ACTIVO and not mem.d.get("fibo_v61_hola"):
             mem.d["fibo_v61_hola"] = enviar_fibo(fibo_v61.resumen())     # una sola vez, para que sepa que ya está encendido
         n = 0
