@@ -9,7 +9,7 @@ on:
       cual:
         description: "Qué mensaje probar"
         type: choice
-        options: ["sencillo", "4en1", "3en1", "mapa-y-mecha"]
+        options: ["fibo", "sencillo", "4en1", "3en1", "mapa-y-mecha"]
         default: "sencillo"
 
 permissions:
@@ -25,6 +25,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy requests ccxt yfinance
+      - name: Mensaje de prueba de FIBO
+        if: inputs.cual == 'fibo'
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          JEFA_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
+          JEFA_FINBERT: "0"
+        run: python prueba_fibo.py --enviar
       - name: Mensaje de prueba del 3 en 1 sencillo
         if: inputs.cual == 'sencillo'
         env:
