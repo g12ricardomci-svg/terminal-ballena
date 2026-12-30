@@ -60,3 +60,7 @@ Muestra siempre el acierto esperado por distancia: SL / (SL + TP). Si el real no
 - Ideas de estructura leídas en descripciones públicas (no se copió código): Wyckoff Range Engine (WillyAlgoTrader), Cause and Effect Count y Nine Tests (FibAlgo), Auto Range Detector (QuantAlgo), Adaptive Volatility Matrix (JOAT).
 - ForexCracked midió 12468 barridas en 15 historiales: 21 % cruzó la caja, igual que cualquier otro cierre a esa altura (tradingview.com/script/g9vQFn8c). Un cierre fuera por menos de 0.25 ATR volvió el 74 %; por más de 2 ATR, el 18 %.
 - NAS100 sin medir en v5.0 ni v6.0.
+
+## Wyckoff + Fibonacci v6.1 (30-dic-2026)
+- Agrega el Fibonacci del último tramo (0 = origen, 1 = nivel roto, meta 1.618 y extensiones) con giros de 4 velas y al cierre. No cambia las señales de v6.0.
+- Medido en 12 gráficos de 5000 velas: tras la ruptura llegó a 1.618 antes de volver al 0 en 70.5 % de 2674 casos; por pura distancia se esperaba 71.5 %. Tras retroceder a 0.618: 38.7 % de 1161, esperado 38 a 39 %. **Sirve como mapa de metas, no como ventaja.** No mostrar el 70 % solo: engaña.
