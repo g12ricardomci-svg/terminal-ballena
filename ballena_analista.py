@@ -3535,8 +3535,8 @@ def ronda_fibo(mem, mandar=True, ahora=None):
     try:
         import fibo_cero
         import fibo_v61
-        if mandar and fibo_cero.ACTIVO and not mem.d.get("fibo_cero_vuelta"):
-            mem.d["fibo_cero_vuelta"] = enviar_fibo(fibo_cero.resumen())
+        if mandar and fibo_cero.ACTIVO and not mem.d.get("fibo_cero_todos"):
+            mem.d["fibo_cero_todos"] = enviar_fibo(fibo_cero.resumen())
         if mandar and fibo_v61.ACTIVO and not mem.d.get("fibo_v61_hola"):
             mem.d["fibo_v61_hola"] = enviar_fibo(fibo_v61.resumen())     # una sola vez, para que sepa que ya está encendido
         n = 0
