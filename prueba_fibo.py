@@ -11,6 +11,7 @@ import fibo_cero as f
 
 def main(mandar):
     nombre, tf = "Bitcoin", "15m"
+    f.A_FAVOR_4H = False                                      # solo prueba el envío: no mira las 4 horas
     df = a.velas_3en1(nombre, tf)
     senales = [s for s in f.calcular(df) if f.pasa(nombre, s)] if df is not None else []
     if not senales:
