@@ -17,6 +17,7 @@ import pandas as pd
 # mercado → [(exchange de ccxt, símbolo), ...] en orden de preferencia
 FUENTES = {
     "Oro (XAU)": [("hyperliquid", "XYZ-GOLD/USDC:USDC"), ("bitget", "XAU/USDT:USDT")],
+    "Plata (XAG)": [("hyperliquid", "XYZ-SILVER/USDC:USDC")],   # solo para comparar la fuerza del oro (FIBO v6.1)
     # ⏱️ índices EN VIVO: Yahoo da los futuros con ~10 min de atraso (medido 11-dic-2026: la vela no llegaba a tiempo y no
     # se avisaba); Hyperliquid entrega la vela 5 s después del cierre. Se corre al contado con ajuste(base=...).
     "S&P 500": [("hyperliquid", "XYZ-SP500/USDC:USDC")],

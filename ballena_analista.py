@@ -3530,13 +3530,17 @@ def enviar_fibo(msg, mandar=True):
 
 
 def ronda_fibo(mem, mandar=True, ahora=None):
-    """📐 FIBO (fibo_cero.py): el cero del Fibonacci en 15m. Pedido del usuario, 30-dic-2026. Apagar: fibo_cero.ACTIVO = False."""
+    """📐 FIBO (fibo_v61.py): lo mismo que el indicador v6.1 en 15m. Pedido del usuario, 30-dic-2026. Apagar: fibo_v61.ACTIVO = False.
+    El aviso anterior, el del cero adelantado (fibo_cero.py), sigue guardado y apagado."""
     try:
         import fibo_cero
-        if mandar and fibo_cero.ACTIVO and not mem.d.get("fibo_hola"):
-            mem.d["fibo_hola"] = enviar_fibo(fibo_cero.resumen())     # una sola vez, para que sepa que ya está encendido
-        n = fibo_cero.ronda(mem, enviar_fibo, mandar, lambda c, tf: velas_3en1(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
-                            abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
+        import fibo_v61
+        if mandar and fibo_v61.ACTIVO and not mem.d.get("fibo_v61_hola"):
+            mem.d["fibo_v61_hola"] = enviar_fibo(fibo_v61.resumen())     # una sola vez, para que sepa que ya está encendido
+        n = 0
+        for regla in (fibo_v61, fibo_cero):                   # la que esté apagada no hace nada
+            n += regla.ronda(mem, enviar_fibo, mandar, lambda c, tf: velas_3en1(c, tf, ahora), fmt=bd.fmt, ahora=ahora,
+                             abierto=lambda m: bd.mercado_abierto(_familia(m), ahora))
         mem.guardar()
         if n:
             print(f"  -> 📐 FIBO: {n} aviso(s)", flush=True)
