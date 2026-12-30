@@ -23,6 +23,7 @@ LADO = 4                        # velas a cada lado del giro (igual que el Fibon
 AIRE = 0.1                      # aire del SL detrás del cero, en ATR
 DESDE = 250
 A_FAVOR_4H = True
+MANDAR_TODOS = True             # 30-dic-2026: "que me mandes el mensaje cuando aparezca un cero". Llegan todos; el que no cumple dice "Espera" y por qué
 EMA_4H = 50
 # Bitcoin y Ethereum: el spread real de Vantage. Los demás son aproximados.
 SPREAD = {"Oro (XAU)": 0.30, "EUR/USD": 0.00015, "GBP/USD": 0.00015, "USD/JPY": 0.015, **t3.SPREAD}
@@ -53,6 +54,12 @@ def pasa(nombre, s):
     return SPREAD.get(nombre, 0.0) <= t3.SPREAD_MAX * abs(s["e"] - s["sl"]) and t3._usd(nombre, s) < t3.TOPE_USD
 
 
+def motivos(nombre, s):
+    """Lo mismo que pasa(), pero dicho en palabras para el mensaje."""
+    out = ["el spread es caro"] if SPREAD.get(nombre, 0.0) > t3.SPREAD_MAX * abs(s["e"] - s["sl"]) else []
+    return out + ([f"pasa de tu límite de ${t3.TOPE_USD:g}"] if t3._usd(nombre, s) >= t3.TOPE_USD else [])
+
+
 def tendencia_4h(nombre, h1):
     """1 sube, -1 baja, en cada cierre de vela de 4h (índice = la hora del cierre). Oro y forex cortan el día a las 17:00 de NY."""
     c = h1["close"] if nombre in ("Bitcoin", "Ethereum") else h1["close"].tz_convert("America/New_York")
@@ -78,7 +85,29 @@ class Mercado:
     def __init__(self, nombre, velas=None):
         self.nombre, self.velas = nombre, velas
 
+    def todos(self, df):
+        """Todos los ceros nuevos, cada uno con los motivos para esperar. Que falten las 4 horas no frena el aviso: lo dice."""
+        out = [s for s in calcular(df) if s["i"] >= len(df) - 8]
+        t = None
+        if out and A_FAVOR_4H:
+            try:
+                h1 = self.velas(self.nombre, "1h")
+                t = tendencia_4h(self.nombre, h1) if h1 is not None and len(h1) >= 400 else None
+            except Exception as e:  # noqa: BLE001
+                print(f"  ! 📐 FIBO · 4 horas de {self.nombre}: {type(e).__name__}: {str(e)[:100]}", flush=True)
+        for s in out:
+            s["espera"] = motivos(self.nombre, s)
+            if A_FAVOR_4H:
+                try:
+                    if not a_favor(self.nombre, s, df.index[s["i"]] + pd.Timedelta(minutes=15), t if t is not None else pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"))):
+                        s["espera"].insert(0, "4 horas va al revés")
+                except ValueError:
+                    s["espera"].insert(0, "no pude leer 4 horas")
+        return out
+
     def calcular(self, df):
+        if MANDAR_TODOS:
+            return self.todos(df)
         out = [s for s in calcular(df) if pasa(self.nombre, s) and s["i"] >= len(df) - 8]      # las viejas no se mandan
         if not A_FAVOR_4H or not out:
             return out
@@ -92,11 +121,12 @@ class Mercado:
 def texto(nombre, tf, s, ts, fmt=str):
     """Mensaje corto. La hora es la que muestra TradingView (cuando abre la vela)."""
     gana = abs(s["tp"] - s["e"]) / abs(s["e"] - s["sl"])
-    return (f"{'🟩 BUY' if s['d'] == 1 else '🟥 SELL'} · {nombre.split(' (')[0]} {tf.upper()}\n"
+    espera, lado = s.get("espera") or [], "BUY" if s["d"] == 1 else "SELL"
+    return (f"{('🟨 CERO ' if espera else '🟩 ' if s['d'] == 1 else '🟥 ') + lado} · {nombre.split(' (')[0]} {tf.upper()}\n"
             f"Entrada {fmt(s['e'])} · vela {ts.tz_convert('America/Bogota'):%H:%M}\n🎯 TP {fmt(s['tp'])} (nivel 1)\n"
             f"🛑 SL {fmt(s['sl'])} (detrás del cero {fmt(s['cero'])})\nMeta larga 1.618: {fmt(s['meta'])}\n"
             f"👉 Arriesgas ${t3._usd(nombre, s):.2f} con {t3.LOTE_MIN:g} · por cada $1 buscas ${gana:.1f}\n"
-            f"{'✅ 4 horas a favor' + chr(10) if A_FAVOR_4H else ''}🧪 Solo demo")
+            f"{'✋ ESPERA: ' + ' · '.join(espera) + chr(10) if espera else '✅ 4 horas a favor' + chr(10) if A_FAVOR_4H else ''}🧪 Solo demo")
 
 
 def ronda(mem, enviar, mandar, velas, fmt=str, ahora=None, abierto=lambda m: True):
@@ -118,4 +148,4 @@ def ronda(mem, enviar, mandar, velas, fmt=str, ahora=None, abierto=lambda m: Tru
 
 def resumen():
     return (f"✅ FIBO ACTIVO · {', '.join(m.split(' (')[0] for m in MERCADOS)}\nTe aviso cada cero del Fibonacci en "
-            f"{' y '.join(x.upper() for x in TFS)}, 4 velas después del giro{', solo a favor de 4 horas' if A_FAVOR_4H else ''}.\n🧪 Solo demo: todavía no hay prueba de que gane")
+            f"{' y '.join(x.upper() for x in TFS)}, 4 velas después del giro{', solo a favor de 4 horas' if A_FAVOR_4H and not MANDAR_TODOS else ''}.\n{'🟩🟥 = cumple todo · 🟨 = espera, y te digo por qué' + chr(10) if MANDAR_TODOS else ''}🧪 Solo demo: todavía no hay prueba de que gane")
