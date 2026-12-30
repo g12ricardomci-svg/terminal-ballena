@@ -46,3 +46,9 @@ Muestra siempre el acierto esperado por distancia: SL / (SL + TP). Si el real no
 - Escribe las reglas ANTES de ver resultados y no las acomodes después. Cuenta el SL primero si una vela toca SL y TP. Resta el spread.
 - Revisa cada operación con un cálculo independiente y compárala con entradas al azar.
 - No borres versiones anteriores. No cambies el bot en vivo sin un sí claro. Nunca escribas claves ni datos personales en el repositorio.
+
+## Versión profesional v5.0 (30-dic-2026)
+- El método completo: 5 pasos (tendencia, fuerza comparada, causa y meta por punto y figura, nueve pruebas, momento), 3 leyes, 4 etapas, fases A-E y eventos (SC/BC, AR, ST, Spring/UT, Test, SOS/SOW, LPS/LPSY).
+- Señal: caja, a favor del mercado grande, 5 pruebas de 9 o más y más que el lado contrario. Afuera, un solo cartel.
+- Medido con spread aproximado en 7 gráficos de 5000 velas: 22 operaciones, +0.45R (±0.71). **Muestra muy pequeña: no demuestra ventaja.** No bajar el mínimo de pruebas solo para mejorar el resultado.
+- La etapa dentro de la caja es una lectura probable, no un hecho: decir siempre "parece".
