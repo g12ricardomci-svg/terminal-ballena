@@ -13,7 +13,7 @@ import urllib.request
 import pandas as pd
 
 ACTIVO = True                      # False = vuelve a Yahoo
-PARES = {"EUR/USD": "EURUSD", "GBP/USD": "GBPUSD", "USD/JPY": "USDJPY"}
+PARES = {"EUR/USD": "EURUSD", "GBP/USD": "GBPUSD", "USD/JPY": "USDJPY", "USD/CHF": "USDCHF"}      # el CHF solo sirve para comparar (FIBO v6.1)
 TFS = {"1m": ("M1", 60), "5m": ("M5", 300), "15m": ("M15", 900), "1h": ("H1", 3600), "1d": ("D1", 86400)}
 URL = "https://ttlivewebapi.fxopen.net/api/v2/public/quotehistory/{par}/{tf}/bars/bid?timestamp={ms}&count=-1000"
 COLCHON = 2                        # segundos tras el cierre, para que entre el último precio de la vela
