@@ -14,7 +14,7 @@ import fibo_cero as f0
 import tres_en_uno as t3
 import wyckoff_v61 as w
 
-ACTIVO = True
+ACTIVO = False                  # apagado 30-dic-2026: el usuario pidió volver al último código (fibo_cero.py)
 MERCADOS, TFS = list(t3.MERCADOS), ["15m"]
 CLAVE, ETIQUETA = "fibo_v61", "FIBO"
 A_FAVOR_4H = True

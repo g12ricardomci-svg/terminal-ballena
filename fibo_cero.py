@@ -15,7 +15,7 @@ import pandas as pd
 
 import tres_en_uno as t3
 
-ACTIVO = False                  # apagado 30-dic-2026: FIBO va ahora como el indicador v6.1 (fibo_v61.py)
+ACTIVO = True                   # encendido otra vez 30-dic-2026: coincide con el cero del indicador v6.4
 MERCADOS = list(t3.MERCADOS)
 TFS = ["15m"]
 CLAVE, ETIQUETA = "fibo_cero", "FIBO"
